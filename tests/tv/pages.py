@@ -79,7 +79,7 @@ async def lists(r):
     ok("a playlist: room round the picture for the ring", gap[0] > 18 and gap[1] > 12 and gap[2] > 300, gap)
     await r.page.evaluate("document.querySelector('.pl-btns .ren').focus()")
     await r.key("Enter"); await r.wait(300); ok("a new name is asked for in a box of its own", await r.count("#modal .asktext input") == 1 and await r.page.evaluate("document.activeElement.matches('.asktext input')")); await r.shot("ask")
-    await r.key("Escape"); ok("Back leaves it", await r.count("#modal.show") == 0)
+    await r.key("Escape"); ok("Back leaves it, and is on its button again", await r.count("#modal.show") == 0 and "ren" in await cls(r), await cls(r))
     # offline: said so, and tried again with OK
     await r.page.context.set_offline(True); await go(r, "/channel/UC%022d" % 5); ok("no connection: Try again is in focus", "again" in await cls(r), await cls(r)); await r.shot("offline")
     await r.page.context.set_offline(False); await r.key("Enter"); await r.wait(1800); ok("and it loads", await r.count(".again") == 0 and await r.count(".ch-head") == 1)
@@ -205,6 +205,12 @@ async def end(r):
     ok("the next of the list is in focus", await cls(r) == "on", await cls(r))
     await r.key("ArrowLeft", "Enter"); await r.wait(900); ok("Watch again", not await showing() and await r.time() < 5, await r.time())
     await over("/watch?v=vid00000003&list=HP1&index=4"); await r.key("Enter"); await r.wait(2500); ok("on with the list", "vid00000004" in r.page.url, r.page.url)
+    # opened on a video: one chosen at its end takes its place, and there is only Home to go back to.
+    await setting(r, "autoplay", True); u = urllib.parse.urlparse(r.page.url); f = await watch.open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/watch?v=vid00000003")
+    await f.player("(player.play(), player.video.currentTime = player.video.duration - 1)"); await f.wait(2800); await f.key("ArrowDown"); v = (await at(f))["vid"]
+    await f.key("Enter"); await f.wait(2500); ok("chosen at the end of the first page", v and v in f.page.url, (v, f.page.url))
+    await f.player("(player.play(), player.video.currentTime = player.video.duration - 1)"); await f.wait(2800); await f.key("Escape"); await f.wait(1500)
+    ok("Back from it: Home", path(f) == "/", f.page.url); await f.page.context.close(); await setting(r, "autoplay", False)
     # it ends while the details are open
     await go(r, "/watch?v=vid00000003", 3000); await r.key("ArrowDown", "ArrowDown"); await r.wait(500); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(2500)
     ok("the details stay open over the end", await r.count("#tvd") == 1 and not await showing()); await r.key("Escape"); await r.wait(300)
@@ -232,6 +238,25 @@ async def arabic(r):
     await r.key("Escape"); await r.player("(player.video.currentTime = player.video.duration - 1)"); await setting(r, "autoplay", False); await r.wait(2600); await r.shot("arabic-end"); ok("Arabic: the end", await r.count(".ytp-end.show") == 1)
 
 
+async def bell(r):
+    """the notifications: what was watched is not new, and what happens while the server is slow or away"""
+    new = lambda: r.page.evaluate("[...document.querySelectorAll('.bl-it.new')].map((x) => x.dataset.id)")
+    forget = lambda: r.page.evaluate("async () => (await import('/y/util.js')).dropCache('/yt/feed')")
+    press = lambda: r.page.evaluate("document.querySelector('.tv-bell').focus(); document.querySelector('.tv-bell').click()")
+    await go(r, "/feed/history"); await press(); await r.wait(500); a = await new(); ok("new ones are listed", len(a) > 3, a); await r.key("Escape")
+    await r.page.evaluate("async (id) => (await import('/y/core.js')).setPosCache(id, 300, 300)", a[1]); await r.wait(300)
+    await press(); await r.wait(500); b = await new(); ok("one that was watched is not new", b == [x for x in a if x != a[1]], (a, b)); await r.key("Escape")
+    feed = re.compile(r"/api/p/yt/feed")
+    await r.page.route(feed, lambda x: x.abort()); await forget(); await press(); await r.wait(500)
+    ok("the server is away: it says so, Try again is in focus", "again" in await cls(r) and await r.count(".bl-it") == 0, await cls(r)); await r.shot("bell-away")
+    await r.page.unroute(feed); await r.key("Enter"); await r.wait(600); ok("and there they are", len(await new()) == len(b) and "bl-it" in await cls(r), await cls(r)); await r.key("Escape")
+    async def late(x): await asyncio.sleep(1.5); await x.continue_()
+    await r.page.route(feed, late); await forget(); await press(); await r.wait(300)
+    ok("a slow answer: the box is there at once", await r.count("#modal.show .bell .spinner") == 1); await r.key("Escape")
+    ok("Back closes it", await r.count("#modal.show") == 0); await r.wait(1800); ok("and the answer does not open it again", await r.count("#modal.show") == 0)
+    await r.page.unroute(feed)
+
+
 async def pointer(r):
     """the pointer of an LG remote: held on a video it opens the menu, and letting go opens nothing"""
     await go(r, "/feed/history"); b = await r.page.locator("#page .card .th").first.bounding_box(); x, y = b["x"] + 90, b["y"] + 60; m = r.page.mouse
@@ -242,7 +267,7 @@ async def pointer(r):
     await m.move(x, y); await m.down(); await m.up(); await r.wait(1500); ok("a short press: the video", path(r) == "/watch", r.page.url)
 
 
-PARTS = {"lists": lists, "search": search, "posts": posts, "shorts": shorts, "details": details, "end": end, "arabic": arabic, "pointer": pointer}
+PARTS = {"lists": lists, "search": search, "posts": posts, "shorts": shorts, "details": details, "end": end, "arabic": arabic, "bell": bell, "pointer": pointer}
 
 async def main():
     watch.media()

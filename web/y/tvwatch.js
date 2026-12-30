@@ -610,6 +610,7 @@ export function initTvWatch() {
     if (!a) return;
     e.preventDefault();
     e.stopPropagation();
+    player.hideEnd();                                    // and its countdown with it
     navigate(a.getAttribute("href"), { replace: true });
   });
   // no next one, or autoplay is off: the related videos (not when a list goes on, or waits for its next page)

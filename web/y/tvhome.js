@@ -35,7 +35,8 @@ export function openSearch(at) {
 }
 export function closeSearch() {
   document.body.classList.remove("tvsearch");
-  $("#q").value = new URLSearchParams(location.search).get("search_query") || "";   // what was typed was not searched for
+  const u = new URLSearchParams(location.search);
+  $("#q").value = u.get("search_query") || u.get("q") || "";   // what was typed was not searched for
   (opener?.isConnected ? opener : $(".tv-search", menu())).focus({ preventScroll: true });
 }
 
@@ -117,7 +118,7 @@ export function initTvHome() {
   m.addEventListener("click", (e) => {
     const a = e.target.closest("a");
     if (!a) return;
-    if (a.pathname + a.search === location.pathname + location.search && fromMenu()) return;
+    if (a.pathname + a.search === location.pathname + location.search && fromMenu()) { e.preventDefault(); e.stopPropagation(); return; }      // (main.js would scroll to the top)
     document.activeElement.blur();
   });
   // searched, or the pointer went elsewhere

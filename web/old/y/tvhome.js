@@ -30,7 +30,8 @@ function openSearch(at) {
 }
 function closeSearch() {
   document.body.classList.remove("tvsearch");
-  $("#q").value = new URLSearchParams(location.search).get("search_query") || "";
+  const u = new URLSearchParams(location.search);
+  $("#q").value = u.get("search_query") || u.get("q") || "";
   ((opener == null ? void 0 : opener.isConnected) ? opener : $(".tv-search", menu())).focus({ preventScroll: true });
 }
 const NOT_HERE = ["360", "vr180", "3d", "location", "purchased"];
@@ -125,7 +126,11 @@ function initTvHome() {
   m.addEventListener("click", (e) => {
     const a = e.target.closest("a");
     if (!a) return;
-    if (a.pathname + a.search === location.pathname + location.search && fromMenu()) return;
+    if (a.pathname + a.search === location.pathname + location.search && fromMenu()) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     document.activeElement.blur();
   });
   $("#sform").addEventListener("focusout", () => setTimeout(() => {

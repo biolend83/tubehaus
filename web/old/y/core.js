@@ -314,9 +314,8 @@ function ensurePos(id) {
   posInflight.set(id, p);
   return p;
 }
-async function fillProgress(root) {
-  const cards = $$(".card[data-vid]", root).filter((c) => !c.dataset.pos);
-  const ids = [...new Set(cards.map((c) => c.dataset.vid))].filter((id) => !posStore.has(id));
+async function loadPos(list) {
+  const ids = [...new Set(list)].filter((id) => !posStore.has(id));
   for (let i = 0; i < ids.length; i += 100) {
     const batch = ids.slice(i, i + 100);
     const tokens = new Map(batch.map((id) => [id, posStore.token(id)]));
@@ -329,6 +328,10 @@ async function fillProgress(root) {
       break;
     }
   }
+}
+async function fillProgress(root) {
+  const cards = $$(".card[data-vid]", root).filter((c) => !c.dataset.pos);
+  await loadPos(cards.map((c) => c.dataset.vid));
   if (root !== document && !root.isConnected) return;
   for (const c of cards) {
     if (!posStore.has(c.dataset.vid)) continue;
@@ -336,10 +339,13 @@ async function fillProgress(root) {
     paintCardProgress(c);
   }
 }
+const watchedChanged = () => dispatchEvent(new Event("watchedchange"));
 function setPosCache(id, t, len) {
+  const was = isWatched(id);
   posInflight.delete(id);
   posStore.set(id, [t, len]);
   paintVideoProgress(id);
+  if (isWatched(id) !== was) watchedChanged();
 }
 function dropPos(id) {
   if (id) posInflight.delete(id);
@@ -355,6 +361,7 @@ function clearWatchedCache(id) {
   paintVideoProgress(id);
   removeContinueItem(id);
   watchedListener == null ? void 0 : watchedListener(id || null, false);
+  watchedChanged();
 }
 async function setWatched(v, on) {
   var _a;
@@ -371,6 +378,7 @@ async function setWatched(v, on) {
       paintVideoProgress(v.id);
       removeContinueItem(v.id);
       watchedListener == null ? void 0 : watchedListener(v.id, true);
+      watchedChanged();
       toast($t("시청함으로 표시했어요"));
     } else {
       $$(`[data-ctx="hist"] .card[data-vid="${CSS.escape(v.id)}"]`).forEach((c) => {
@@ -705,8 +713,15 @@ function askText(title, value = "") {
   if (!document.documentElement.classList.contains("tv")) return Promise.resolve(prompt(title, value) || "");
   return new Promise((resolve) => {
     let out = "";
-    const { box, close } = dialog(`<div class="dh"><b>${esc(title)}</b><button data-close>${icon("close")}</button></div>
-      <form class="asktext"><input maxlength="150" value="${esc(value)}" aria-label="${esc(title)}"><button class="pill">OK</button></form>`, { cls: "narrow", onClose: () => resolve(out) });
+    const opener = document.activeElement;
+    const { box, close } = dialog(
+      `<div class="dh"><b>${esc(title)}</b><button data-close>${icon("close")}</button></div>
+      <form class="asktext"><input maxlength="150" value="${esc(value)}" aria-label="${esc(title)}"><button class="pill">${$t("저장")}</button></form>`,
+      { cls: "narrow", onClose: () => {
+        if (opener == null ? void 0 : opener.isConnected) opener.focus({ preventScroll: true });
+        resolve(out);
+      } }
+    );
     $("form", box).onsubmit = (e) => {
       e.preventDefault();
       out = $("input", box).value;
@@ -1020,13 +1035,14 @@ function renderGuideSubs() {
 }
 let renderSeq = 0;
 function navigate(url, { replace = false } = {}) {
+  var _a;
   const u = new URL(url, location.origin);
   if (u.origin !== location.origin) {
     open(url, "_blank", "noopener");
     return;
   }
   saveScroll();
-  const st = { k: Math.random().toString(36).slice(2) };
+  const st = { k: replace && ((_a = history.state) == null ? void 0 : _a.k) === "first" ? "first" : Math.random().toString(36).slice(2) };
   if (replace) history.replaceState(st, "", u.pathname + u.search + u.hash);
   else history.pushState(st, "", u.pathname + u.search + u.hash);
   render();
@@ -1258,6 +1274,7 @@ export {
   keysDialog,
   known,
   loadLib,
+  loadPos,
   markRestore,
   metaLine,
   mi,

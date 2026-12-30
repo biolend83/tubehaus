@@ -722,6 +722,7 @@ function initTvWatch() {
     if (!a) return;
     e.preventDefault();
     e.stopPropagation();
+    player.hideEnd();
     navigate(a.getAttribute("href"), { replace: true });
   });
   const ended = player.on.ended;

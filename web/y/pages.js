@@ -57,6 +57,7 @@ function topicFallback(chip) {
 // TV mode: the videos Home showed when it was left. It mixes them anew each time and leaves out the one just watched, so
 // Back would find neither that video nor its place
 let homeLeft = null;
+const homeSet = () => JSON.stringify(["recLanguages", "hideUnknownLanguage", "homeRelated", "homeTrending", "homeMusic"].map((k) => settings[k]));      // what its mix is made with
 
 export async function home(page, m, alive, restoring) {
   // calm mode: the home screen is just your subscriptions, newest first
@@ -72,7 +73,7 @@ export async function home(page, m, alive, restoring) {
   // a topic: YouTube's shelves for it; when the region has none (News in some countries) or the
   // server can't reach YouTube, the search or trending list below as before
   if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
-  const key = window.history.state?.k, was = restoring && key && homeLeft?.k === key ? homeLeft : null;
+  const key = window.history.state?.k, was = restoring && key && homeLeft?.k === key && homeLeft.set === homeSet() ? homeLeft : null;
   if (was) pool = was.pool;
   else if (chip === "all") {
     pool = (await homeMix()).filter((v) => matchesLanguage(v, settings));
@@ -109,7 +110,7 @@ export async function home(page, m, alive, restoring) {
   let i = 0;
   const step = () => { const part = pool.slice(i, i + 24); i += 24; if (homeLeft?.pool === pool) homeLeft.n = i; append(box, part, "grid", ""); return i < pool.length; };
   const upTo = was?.n || 0;
-  if (chip === "all" && document.documentElement.classList.contains("tv")) homeLeft = { k: key, pool, n: 0 };
+  if (chip === "all" && document.documentElement.classList.contains("tv")) homeLeft = { k: key, set: homeSet(), pool, n: 0 };
   step();
   while (i < upTo && i < pool.length) step();
   infinite(box, async () => (i < pool.length ? step() : more ? more() : false));
@@ -317,6 +318,7 @@ export async function search(page, m, alive) {
       nf.min_views = nf.max_views = "";
       if (LOCAL_SORTS.has(nf.sort)) nf.sort = "relevance";
     }
+    if (k === "min_views" && nf.max_views !== "" && +nf.min_views > +nf.max_views) nf.max_views = "";      // (a TV shows no maximum to correct)
     if (LOCAL_SORTS.has(nf.sort) || nf.min_views !== "" || nf.max_views !== "") nf.type = "video";
     return nf;
   };

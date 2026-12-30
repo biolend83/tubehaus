@@ -7,7 +7,7 @@ import * as P from "./pages.js";
 import * as MU from "./music.js";
 import { watch, shorts, initMini, dockMini, stopPlayer, playMini } from "./watch.js";
 import { initTV } from "./tv.js";
-import { unread } from "./bell.js";
+import { unread, knowWatched } from "./bell.js";
 import { initDeArrow } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
 import { startReceiver, deviceName } from "./cast.js";
@@ -332,6 +332,7 @@ addEventListener("click", (e) => {
 async function bell() {
   try {
     const f = await lib("feed", { ttl: 12e4, quiet: true });
+    await knowWatched(f.items);
     const fresh = f.items.filter((x) => !x.short && unread(x));
     const b = $("#bell .badge");
     b.textContent = fresh.length > 9 ? "9+" : fresh.length;
@@ -362,6 +363,9 @@ $("#bell").onclick = async (e) => {
 };
 setInterval(bell, 10 * 6e4);
 addEventListener("bellread", bell);
+addEventListener("watchedchange", () => {
+  if (document.documentElement.classList.contains("tv")) bell();
+});
 incognito.set(incognito.on);
 $("#incog").onclick = () => {
   incognito.set(false);

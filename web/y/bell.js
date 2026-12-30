@@ -1,12 +1,14 @@
 // The header's bell: which new videos of the subscriptions count as unread, and on a TV its list as a dialog of its own.
 import { $t } from "./i18n.js";
 import { $, $$, esc, icon, lib, local, thumb, ago } from "./util.js";
-import { state, dialog, isWatched } from "./core.js";
+import { state, dialog, isWatched, loadPos } from "./core.js";
 
 const seen = () => local.get("bellSeen", 0), read = () => local.get("bellRead", []);
 // (on a TV, where the list can be looked at without marking it, a video watched from somewhere else is not new either)
 const tv = () => document.documentElement.classList.contains("tv");
 export const unread = (x) => x.published > seen() && !read().includes(x.id) && !(tv() && isWatched(x.id));
+/** on a TV: which of the newest ones were watched has to be known before they are counted */
+export const knowWatched = async (items) => { if (tv()) await loadPos(items.filter((x) => !x.short && unread(x)).slice(0, 100).map((x) => x.id)); };
 const changed = () => dispatchEvent(new Event("bellread"));
 function markRead(id) { local.set("bellRead", [...read().filter((x) => x !== id), id].slice(-200)); changed(); }
 function markAll() { local.set("bellSeen", Math.floor(Date.now() / 1000)); local.set("bellRead", []); changed(); }
@@ -14,21 +16,44 @@ function markAll() { local.set("bellSeen", Math.floor(Date.now() / 1000)); local
 /** on a TV: in the middle of the screen. Looking at it does not mark anything, opening a video or the button does */
 export async function bellDialog() {
   const back = document.activeElement;
-  let items = [];
-  try { items = (await lib("feed", { ttl: 120000, quiet: true })).items.filter((x) => !x.short).slice(0, 25); } catch { }
-  const some = items.some(unread);
-  const { box, close } = dialog(`<div class="dlg-h"><b>${$t("알림")}</b>${some ? `<button class="pill allread">${icon("check")}<span>${$t("모두 읽음으로 표시")}</span></button>` : ""}<button class="x" data-close aria-label="${$t("닫기")}">${icon("close")}</button></div>
-    <div class="bl">${items.map((x) => `<a class="bl-it${unread(x) ? " new" : ""}" href="/watch?v=${esc(x.id)}" data-nav data-id="${esc(x.id)}">
-      <img class="bl-th" src="${thumb(x.id, "mqdefault")}" alt=""><span class="bl-tx"><b dir="auto">${esc(x.title)}</b>
-      <span class="bl-by"><img src="${esc(state.lib.subs[x.authorId]?.thumb || "")}" alt=""><span><bdi>${esc(x.author)}</bdi> · ${ago(x.published)}</span></span></span><i class="dot"></i></a>`).join("") || `<p class="sub">${$t("새 소식이 없어요")}</p>`}</div>`,
+  // there at once, so that a slow answer never closes something opened meanwhile, and Back has something to close
+  const { box, close } = dialog(`<div class="dlg-h"><b>${$t("알림")}</b><button class="x" data-close aria-label="${$t("닫기")}">${icon("close")}</button></div>
+    <div class="bl"><div class="spinner"></div></div>`,
   { cls: "tvwide bell", onClose: () => { if (back?.isConnected) back.focus({ preventScroll: true }); } });
-  $$(".bl-it", box).forEach((a) => a.addEventListener("click", () => { markRead(a.dataset.id); setTimeout(close, 0); }));
-  const all = $(".allread", box);
-  if (all) all.onclick = () => {
-    markAll();
-    $$(".new", box).forEach((a) => a.classList.remove("new"));
-    ($(".bl-it", box) || $(".x", box)).focus({ preventScroll: true });
-    all.remove();
+  const list = $(".bl", box), x = $(".x", box);
+  x.focus({ preventScroll: true });
+  const load = async () => {
+    let feed;
+    try {
+      feed = (await lib("feed", { ttl: 120000, quiet: true })).items.filter((v) => !v.short);
+      await knowWatched(feed);
+    } catch { }
+    if (!box.isConnected) return;
+    const waiting = box.contains(document.activeElement);
+    if (!feed) {
+      list.innerHTML = `<div class="sub"><p>${$t("서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요")}</p><button class="pill again">${$t("다시 시도")}</button></div>`;
+      const again = $(".again", list);
+      again.onclick = () => { x.focus({ preventScroll: true }); list.innerHTML = `<div class="spinner"></div>`; load(); };
+      if (waiting) again.focus({ preventScroll: true });
+      return;
+    }
+    list.innerHTML = feed.slice(0, 25).map((v) => `<a class="bl-it${unread(v) ? " new" : ""}" href="/watch?v=${esc(v.id)}" data-nav data-id="${esc(v.id)}">
+      <img class="bl-th" src="${esc(thumb(v.id, "mqdefault"))}" alt=""><span class="bl-tx"><b dir="auto">${esc(v.title)}</b>
+      <span class="bl-by"><img src="${esc(state.lib.subs[v.authorId]?.thumb || "")}" alt=""><span><bdi>${esc(v.author)}</bdi> · ${ago(v.published)}</span></span></span><i class="dot"></i></a>`).join("") || `<p class="sub">${$t("새 소식이 없어요")}</p>`;
+    $$(".bl-it", list).forEach((a) => a.addEventListener("click", () => { markRead(a.dataset.id); setTimeout(close, 0); }));
+    const first = () => ($(".bl-it.new", list) || $(".bl-it", list) || x).focus({ preventScroll: true });
+    // counted over all of them, as at the bell: an unread one may be further down than the list goes
+    if (feed.some(unread)) {
+      x.insertAdjacentHTML("beforebegin", `<button class="pill allread">${icon("check")}<span>${$t("모두 읽음으로 표시")}</span></button>`);
+      const all = $(".allread", box);
+      all.onclick = () => {
+        markAll();
+        $$(".new", list).forEach((a) => a.classList.remove("new"));
+        first();
+        all.remove();
+      };
+    }
+    if (waiting) first();
   };
-  ($(".bl-it.new", box) || $(".bl-it", box) || $(".x", box)).focus({ preventScroll: true });
+  await load();
 }

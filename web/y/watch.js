@@ -160,12 +160,13 @@ player.on.prev = () => {
   const p = prevItem();
   if (p) goWatch(p);
 };
+const stopsHere = () => !settings.autoplay && document.documentElement.classList.contains("tv");
 player.on.ended = () => {
   W.watchedSession.add(W.id);
   saveProgress(true);
   flushRecSig();
   // on a TV off means off, in a playlist and the queue too: the video stays at its end (tvwatch.js)
-  if (!settings.autoplay && document.documentElement.classList.contains("tv")) return;
+  if (stopsHere()) return;
   // its place in the list not found yet, or the next one's page still coming: on to it when it's there (placeInList)
   if (W.plWait || (W.pl?.more && W.pl.next && !nextItem())) {
     W.plEnded = W.id;
@@ -442,7 +443,8 @@ export async function watch(page, m, alive, inMini) {
         place();
         if (W.plEnded === id && player.ended && !player.yielded) {   // it ended while its place wasn't known (and wasn't replayed since): on to the next
           const n = nextItem();
-          if (n) { W.plEnded = null; return goWatch(n.href); }
+          if (stopsHere()) { W.plEnded = null; player.on.ended(); }      // switched off meanwhile
+          else if (n) { W.plEnded = null; return goWatch(n.href); }
         }
         if (!waited && pl.videos.length === shown && W.plIndex === was) return;
         shown = pl.videos.length;
@@ -768,7 +770,7 @@ addEventListener("queuechange", () => {
 addEventListener("plmore", (e) => {
   if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended || player.yielded) return;
   const n = nextItem();
-  if (n) { W.plEnded = null; goWatch(n.href); }
+  if (stopsHere()) { W.plEnded = null; player.on.ended(); } else if (n) { W.plEnded = null; goWatch(n.href); }
 });
 
 // "12/321" (the playing one's place, "–" before it's found), and the mini player's "list • 12/321"

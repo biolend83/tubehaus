@@ -975,6 +975,6 @@ export default {
  "설명 · 댓글 · 채널": "Açıklama, yorumlar ve kanal",
  "설명이 없어요": "Açıklama yok",
  "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "Sunucuya ulaşılamıyor. Ağı kontrol edip yeniden deneyin",
- "모두 읽음으로 표시": "Tümünü okundu işaretle",
+ "모두 읽음으로 표시": "Tümünü okundu olarak işaretle",
  "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Menüsünü açmak için bir videoda OK'i basılı tutun",
 };

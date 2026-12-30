@@ -190,12 +190,13 @@ player.on.prev = () => {
   const p = prevItem();
   if (p) goWatch(p);
 };
+const stopsHere = () => !settings.autoplay && document.documentElement.classList.contains("tv");
 player.on.ended = () => {
   var _a;
   W.watchedSession.add(W.id);
   saveProgress(true);
   flushRecSig();
-  if (!settings.autoplay && document.documentElement.classList.contains("tv")) return;
+  if (stopsHere()) return;
   if (W.plWait || ((_a = W.pl) == null ? void 0 : _a.more) && W.pl.next && !nextItem()) {
     W.plEnded = W.id;
     if (!W.plWait) W.pl.more().catch(() => {
@@ -489,7 +490,10 @@ async function watch(page, m, alive, inMini) {
         place();
         if (W.plEnded === id && player.ended && !player.yielded) {
           const n = nextItem();
-          if (n) {
+          if (stopsHere()) {
+            W.plEnded = null;
+            player.on.ended();
+          } else if (n) {
             W.plEnded = null;
             return goWatch(n.href);
           }
@@ -857,7 +861,10 @@ addEventListener("queuechange", () => {
 addEventListener("plmore", (e) => {
   if (!W.plEnded || e.detail !== W.pl || W.plEnded !== W.id || W.plWait || !player.ended || player.yielded) return;
   const n = nextItem();
-  if (n) {
+  if (stopsHere()) {
+    W.plEnded = null;
+    player.on.ended();
+  } else if (n) {
     W.plEnded = null;
     goWatch(n.href);
   }

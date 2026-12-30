@@ -57,6 +57,7 @@ function topicFallback(chip) {
   }, settings, 12);
 }
 let homeLeft = null;
+const homeSet = () => JSON.stringify(["recLanguages", "hideUnknownLanguage", "homeRelated", "homeTrending", "homeMusic"].map((k) => settings[k]));
 async function home(page, m, alive, restoring) {
   var _a;
   const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
@@ -69,7 +70,7 @@ async function home(page, m, alive, restoring) {
   let pool = [];
   let more = null;
   if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
-  const key = (_a = window.history.state) == null ? void 0 : _a.k, was = restoring && key && (homeLeft == null ? void 0 : homeLeft.k) === key ? homeLeft : null;
+  const key = (_a = window.history.state) == null ? void 0 : _a.k, was = restoring && key && (homeLeft == null ? void 0 : homeLeft.k) === key && homeLeft.set === homeSet() ? homeLeft : null;
   if (was) pool = was.pool;
   else if (chip === "all") {
     pool = (await homeMix()).filter((v) => matchesLanguage(v, settings));
@@ -112,7 +113,7 @@ async function home(page, m, alive, restoring) {
     return i < pool.length;
   };
   const upTo = (was == null ? void 0 : was.n) || 0;
-  if (chip === "all" && document.documentElement.classList.contains("tv")) homeLeft = { k: key, pool, n: 0 };
+  if (chip === "all" && document.documentElement.classList.contains("tv")) homeLeft = { k: key, set: homeSet(), pool, n: 0 };
   step();
   while (i < upTo && i < pool.length) step();
   infinite(box, async () => i < pool.length ? step() : more ? more() : false);
@@ -325,6 +326,7 @@ async function search(page, m, alive) {
       nf.min_views = nf.max_views = "";
       if (LOCAL_SORTS.has(nf.sort)) nf.sort = "relevance";
     }
+    if (k === "min_views" && nf.max_views !== "" && +nf.min_views > +nf.max_views) nf.max_views = "";
     if (LOCAL_SORTS.has(nf.sort) || nf.min_views !== "" || nf.max_views !== "") nf.type = "video";
     return nf;
   };
