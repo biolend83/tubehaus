@@ -10395,13 +10395,13 @@ class RefusedAddress(unittest.TestCase):
         from tubehaus.youtube import video
         way = os.path.join(STATE, "tunnel-settle")
         open(way, "w").close()
-        turns, slept, ready, works = [], [], [], [9]
-        left = [6, 0, 3]                                    # how many new addresses each round may ask for
+        turns, slept, ready, works = [], [], [], [2]
+        left = [6, 0, 3, 3]                                 # how many new addresses it could have; it takes one each time
 
         def rotate(why, started, gap=0):
-            if not left[min(len(slept), 2)]:
+            if not left[len(slept)]:
                 return False
-            left[min(len(slept), 2)] -= 1
+            left[len(slept)] -= 1
             turns.append(why)
             return True
 
@@ -10418,7 +10418,8 @@ class RefusedAddress(unittest.TestCase):
             self.assertTrue(warp.warp_missing())
             video.warp_settle()
             self.assertFalse(warp.warp_missing())
-            self.assertEqual((len(turns), slept, set(ready)), (9, [60, 120], {False}))
+            self.assertEqual((left, set(ready), len(slept)), ([5, 0, 2, 3], {False}, 3))
+            self.assertTrue(all(0.7 * w <= s <= 1.5 * w for s, w in zip(slept, (60, 120, 240))), slept)
             seen = []
             with mock.patch.object(video, "warp_settle", lambda: seen.append(warp.settled["ok"])):
                 video.warp_doubt()                          # it still works: nothing changes

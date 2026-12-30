@@ -1,6 +1,7 @@
 """A video: streams, details, related videos, and the SABR helper."""
 import json
 import os
+import random
 import re
 import threading
 import time
@@ -139,10 +140,13 @@ def yt_open(url, headers, timeout):
 def warp_settle(tries=6):
     """at the start: an address YouTube refuses (some WARP ranges get 403 for every video) is changed before a viewer
     meets it. A box's worker that has none that works says so (warp_missing) and looks again later, and later each
-    time; it asks for no more new addresses than any other worker (ROTATE_BURST)"""
+    time, with one new address for each look: fifteen workers that each took six in a row (2026-12-30: ninety in twelve
+    seconds, from one machine) were refused all the more. Not all of them at the same moment either"""
     if not (WARP_ROTATE and YT_WAY):
         return
     wait = 60
+    if YT_FROM:
+        tries = 1
     while True:
         while YT_FROM and not os.path.exists(YT_FROM):       # its tunnel isn't up yet
             time.sleep(1)
@@ -157,7 +161,7 @@ def warp_settle(tries=6):
             settled["ok"] = True
             return
         settled["ok"] = False
-        time.sleep(wait)
+        time.sleep(wait * random.uniform(0.7, 1.5))
         wait = min(1800, wait * 2)
 
 
