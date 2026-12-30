@@ -1725,6 +1725,8 @@ class Player {
         this.native ? this.nativeHeights().length > 1 ? row("go:quality", "tune", $t("화질"), ((_a2 = this.nativeHeights().find((x) => x.q === this.nativeQ())) == null ? void 0 : _a2.label) || "") : "" : this.live && !this.tracks().length ? "" : row("go:quality", "tune", $t("화질"), this.qLabel(t)),
         auds.length > 1 ? row("go:audio", "audio", $t("오디오 트랙"), esc(((_b = this.curAudio()) == null ? void 0 : _b.label) || "")) : "",
         row("go:sleep", "timer", $t("수면 타이머"), sleepTxt),
+        // the bar for a remote (tvwatch.js) has no room for these two
+        onTV() ? tog("autoplay", "next", $t("자동재생"), settings.autoplay) + tog("mute", "mute", $t("음소거"), v.muted) : "",
         tog("loop", "loop", $t("반복 재생"), v.loop),
         tog("stats", "info", $t("전문가용 통계"), this.statsOn)
       ].join("");
@@ -1761,6 +1763,16 @@ class Player {
     if (a === "ambient") {
       settings.ambient = !settings.ambient;
       (_b = (_a2 = this.on).ambient) == null ? void 0 : _b.call(_a2);
+      return this.openMenu("main");
+    }
+    if (a === "autoplay") {
+      settings.autoplay = !settings.autoplay;
+      this.setIcons();
+      return this.openMenu("main");
+    }
+    if (a === "mute") {
+      if (v.muted) this.unmute();
+      else v.muted = true;
       return this.openMenu("main");
     }
     if (a === "loop") {

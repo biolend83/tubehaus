@@ -561,7 +561,10 @@ async function watch(page, m, alive, inMini) {
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
     player.next = ((_c2 = nextItem()) == null ? void 0 : _c2.v) || null;
     player.setIcons();
-    if (document.documentElement.classList.contains("tv")) return;
+    if (document.documentElement.classList.contains("tv")) {
+      dispatchEvent(new Event("watchinfo"));
+      return;
+    }
     renderInfo(page, f);
     renderRelated(page);
     if (f.chatToken) {
@@ -1593,11 +1596,15 @@ async function shorts(page, first, alive, automatic = false) {
 export {
   dockMini,
   expandMini,
+  fillOwner,
   initMini,
   playMini,
+  relatedCards,
+  renderComments,
   shorts,
   stopPlayer,
   transcriptCues,
+  vote,
   watch,
   watchState
 };

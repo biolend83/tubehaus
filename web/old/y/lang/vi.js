@@ -966,7 +966,12 @@ var stdin_default = {
   "없는 계정 이름": "Tên tài khoản không tồn tại",
   "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "Xóa tài khoản {0} cùng kênh đăng ký, lịch sử và danh sách phát? Không thể hoàn tác.",
   "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "Đặt mật khẩu mới cho {0}? Tài khoản sẽ bị đăng xuất trên mọi thiết bị.",
-  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Đăng xuất {0} trên mọi thiết bị?"
+  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Đăng xuất {0} trên mọi thiết bị?",
+  "정보": "Thông tin",
+  "자세히": "Chi tiết",
+  "속도": "Tốc độ",
+  "설명 · 댓글 · 채널": "Mô tả, bình luận và kênh",
+  "설명이 없어요": "Không có mô tả"
 };
 export {
   stdin_default as default

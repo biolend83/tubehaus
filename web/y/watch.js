@@ -23,6 +23,7 @@ const W = {
   sigId: null, sigT: 0, sigAt: 0, sigSent: false, sigOn: false,   // this viewing, for the account's recommendations
 };
 export const watchState = W;
+export { relatedCards };        // tvwatch.js
 
 function applyActiveWatchedGuard(id, on) {
   if (!W.id || (id && W.id !== id)) return;
@@ -209,7 +210,7 @@ function showVote() {
   player.setVote(W.vote);
 }
 let voteN = 0;
-function vote(v, list) {
+export function vote(v, list) {
   const on = W.vote !== list, other = list === "likes" ? "dislikes" : "likes", n = ++voteN;
   if (on && W.vote === other) setList(other, v, false, true);
   W.vote = on ? list : "";
@@ -497,7 +498,7 @@ export async function watch(page, m, alive, inMini) {
     if (!W.v.authorThumb) W.v.authorThumb = pickThumb(f.authorThumbnails, 88);
     player.next = nextItem()?.v || null;
     player.setIcons();
-    if (document.documentElement.classList.contains("tv")) return;
+    if (document.documentElement.classList.contains("tv")) { dispatchEvent(new Event("watchinfo")); return; }   // tvwatch.js
     renderInfo(page, f);
     renderRelated(page);
     // the live chat: the quick answer doesn't know it, so a live stream said it had none
@@ -520,7 +521,7 @@ export async function watch(page, m, alive, inMini) {
     if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
     return;
   }
-  // TVs show only the full-page player, so skip description, related videos and comments (less work for a weak TV)
+  // a TV has the full-page player and shows the rest when it is asked for (tvwatch.js): less work for a weak TV
   if (document.documentElement.classList.contains("tv")) {
     const nx = nextItem();
     if (nx) setTimeout(() => prefetch(nx.v.id), 5000);
@@ -550,7 +551,7 @@ export async function watch(page, m, alive, inMini) {
 
 // Invidious sometimes loses a video's channel picture and subscriber count (YouTube's newer page layout
 // for some channels); the channel itself still has both
-async function fillOwner(box, info) {
+export async function fillOwner(box, info) {
   if (!/^UC[\w-]{22}$/.test(info.authorId || "")) return;
   let c;
   try { c = await api(`/api/v1/channels/${info.authorId}?fields=subCount,authorThumbnails`, { ttl: 3600000, quiet: true }); } catch { return; }
@@ -974,7 +975,7 @@ function renderChat(page, info) {
 }
 
 // ---------------------------------------------------------------- comments
-async function renderComments(page, info, sortBy = "top", target) {
+export async function renderComments(page, info, sortBy = "top", target) {
   const box = target || $(".w-comments", page);
   // first: a live stream's note that it has no chat is about comments too (#460)
   if (settings.hideComments && !target) { box.replaceChildren(); return; }

@@ -966,7 +966,12 @@ var stdin_default = {
   "없는 계정 이름": "Nom de compte inconnu",
   "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "Supprimer le compte {0} avec ses abonnements, son historique et ses playlists ? C’est irréversible.",
   "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "Définir un nouveau mot de passe pour {0} ? Le compte sera déconnecté sur tous les appareils.",
-  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Déconnecter {0} sur tous les appareils ?"
+  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Déconnecter {0} sur tous les appareils ?",
+  "정보": "Infos",
+  "자세히": "Détails",
+  "속도": "Vitesse",
+  "설명 · 댓글 · 채널": "Description, commentaires et chaîne",
+  "설명이 없어요": "Aucune description"
 };
 export {
   stdin_default as default

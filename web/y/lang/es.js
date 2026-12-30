@@ -968,4 +968,10 @@ export default {
  "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "¿Eliminar la cuenta {0} con sus suscripciones, historial y listas? No se puede deshacer.",
  "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "¿Poner una contraseña nueva a {0}? Se cerrará su sesión en todos los dispositivos.",
  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "¿Cerrar la sesión de {0} en todos los dispositivos?",
+
+ "정보": "Info",
+ "자세히": "Detalles",
+ "속도": "Velocidad",
+ "설명 · 댓글 · 채널": "Descripción, comentarios y canal",
+ "설명이 없어요": "Sin descripción",
 };

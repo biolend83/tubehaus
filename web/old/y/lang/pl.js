@@ -966,7 +966,12 @@ var stdin_default = {
   "없는 계정 이름": "Nieznana nazwa konta",
   "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "Usunąć konto {0} wraz z subskrypcjami, historią i playlistami? Tego nie można cofnąć.",
   "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "Ustawić nowe hasło dla {0}? Konto zostanie wylogowane na wszystkich urządzeniach.",
-  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Wylogować {0} na wszystkich urządzeniach?"
+  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "Wylogować {0} na wszystkich urządzeniach?",
+  "정보": "Info",
+  "자세히": "Szczegóły",
+  "속도": "Prędkość",
+  "설명 · 댓글 · 채널": "Opis, komentarze i kanał",
+  "설명이 없어요": "Brak opisu"
 };
 export {
   stdin_default as default

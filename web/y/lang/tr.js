@@ -968,4 +968,10 @@ export default {
  "{0} 계정과 그 구독, 기록, 재생목록을 모두 지울까요? 되돌릴 수 없어요.": "{0} hesabı abonelikleri, geçmişi ve oynatma listeleriyle silinsin mi? Bu geri alınamaz.",
  "{0}의 비밀번호를 새로 정할까요? 모든 기기에서 로그아웃돼요.": "{0} için yeni şifre belirlensin mi? Tüm cihazlardan çıkış yapılır.",
  "{0}을(를) 모든 기기에서 로그아웃시킬까요?": "{0} tüm cihazlardan çıkarılsın mı?",
+
+ "정보": "Bilgi",
+ "자세히": "Ayrıntılar",
+ "속도": "Hız",
+ "설명 · 댓글 · 채널": "Açıklama, yorumlar ve kanal",
+ "설명이 없어요": "Açıklama yok",
 };
