@@ -38,12 +38,13 @@ function person(me) {
     M.loaded = v; el.base = at; el.play();
   };
   const W = { id: "" }, store = {}, went = [];
+  const own = (d) => { if (!d) return d; const { from, ...rest } = d; return { ...rest, mine: from === me }; };   // as the server: no one's id but one's own
   const api = async (u, o) => {
     if (u.includes("/wait")) {
       const since = +u.match(/since=(\d+)/)[1];
       while (room.seq <= since) await new Promise((r) => room.wait.push(r));
-      return { seq: room.seq, state: room.state, now: Date.now() / 1000, members: ["A", "B"], chat: [], lead: room.lead === me, kind: room.kind,
-        ...(room.queueAt > since ? { queue: room.queue } : {}) };
+      return { seq: room.seq, state: own(room.state), now: Date.now() / 1000, members: ["A", "B"], chat: [], lead: room.lead === me, kind: room.kind,
+        ...(room.queueAt > since ? { queue: own(room.queue) } : {}) };
     }
     const b = o.body, what = u.split("/").pop();
     if (what === "create") room.kind = b.kind || "video";
@@ -53,10 +54,10 @@ function person(me) {
       if (b.queue) { room.queue = { ...b.queue, from: me }; room.queueAt = room.seq; }
     }
     news();
-    return { code: "ABCDEF", me, seq: room.seq, state: room.state, now: Date.now() / 1000, members: ["A", "B"], chat: [], lead: room.lead === me, kind: room.kind, queue: room.queue };
+    return { code: "ABCDEF", me, seq: room.seq, state: own(room.state), now: Date.now() / 1000, members: ["A", "B"], chat: [], lead: room.lead === me, kind: room.kind, queue: own(room.queue) };
   };
   const env = { $: () => ({ ...box, querySelector: () => box }), esc: String, icon: () => "", api, local: { get: () => me, set() {} }, toast() {}, el: () => box,
-    player: { video, seek(t) { video.currentTime = t; } }, navigate: (u) => went.push(u), popup() {}, mi: () => "", W, $t: (s) => s, MUSIC: T,
+    player: { video, seek(t) { video.currentTime = t; } }, navigate: (u) => went.push(u), popup() {}, mi: () => "", GUEST: false, W, $t: (s) => s, MUSIC: T,
     sessionStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, location: { origin: "", href: "" }, document: { body: box }, navigator: {} };
   return { el, video, M, T, W, went, party: new Function(...Object.keys(env), src + "\nreturn { create, join, leave, onWatch, P, paint: () => {} };")(...Object.values(env)) };
 }

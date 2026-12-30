@@ -7486,7 +7486,7 @@ class HouseholdAccounts(unittest.TestCase):
         try:
             b = ts.party_join({"code": rc, "name": "Ben"})[1]
             self.assertEqual([x["id"] for x in b["queue"]["songs"]], [x["id"] for x in songs])
-            self.assertEqual((b["queue"]["rep"], b["queue"]["from"], b["lead"]), ("all", a["me"], False))
+            self.assertEqual((b["queue"]["rep"], b["queue"]["mine"], b["lead"]), ("all", False, False))
             # a message doesn't carry the songs again
             ts.party_update({"code": rc, "me": b["me"], "say": "hi"})
             self.assertNotIn("queue", ts.party_wait({"code": rc, "me": a["me"], "since": str(b["seq"])})[1])
@@ -7508,6 +7508,23 @@ class HouseholdAccounts(unittest.TestCase):
         self.assertEqual((v["kind"], "queue" in v), ("video", False))
         with ts.party_cond:
             ts.parties.pop(v["code"], None)
+
+    def test_party_members_never_see_each_others_ids(self):
+        songs = [{"id": "song0000000", "title": "One"}]
+        a = ts.party_create({"kind": "music", "v": "song0000000", "playing": True, "name": "Ann", "queue": {"songs": songs}})[1]
+        rc = a["code"]
+        try:
+            b = ts.party_join({"code": rc, "name": "Ben"})[1]
+            ts.party_update({"code": rc, "me": a["me"], "react": ts.PARTY_REACTS[0]})
+            ts.party_update({"code": rc, "me": a["me"], "say": "hi"})
+            for me, other, mine in ((a, b, True), (b, a, False)):
+                got = ts.party_wait({"code": rc, "me": me["me"], "since": "0"})[1]
+                self.assertNotIn(other["me"], json.dumps(got))
+                self.assertEqual((got["state"]["mine"], got["queue"]["mine"], got["reacts"][0]["mine"]), (mine,) * 3)
+            self.assertNotIn(a["me"], json.dumps(b))
+        finally:
+            with ts.party_cond:
+                ts.parties.pop(rc, None)
 
     def test_party_join_evicts_stale_members(self):
         code, room = ts.party_create({"v": "dQw4w9WgXcQ", "name": "Host"})

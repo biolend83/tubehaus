@@ -218,14 +218,16 @@ def _party_lead(r):
 
 
 def _party_view(r, mid, since=0):
+    """what one member sees. A member's id is all it takes to act as them, so nobody gets another's: only "mine" """
     now = time.time()
+    own = lambda d: {**{k: v for k, v in d.items() if k != "from"}, "mine": d.get("from") == mid}
     # the songs only when they changed since: a chat message needn't carry them
-    songs = {"queue": r["queue"]} if r.get("queue") and r["queue_at"] > since else {}
-    return {"seq": r["seq"], "state": r["state"], "me": mid, "now": now, **songs,
+    songs = {"queue": own(r["queue"])} if r.get("queue") and r["queue_at"] > since else {}
+    return {"seq": r["seq"], "state": own(r["state"]), "me": mid, "now": now, **songs,
             "kind": r.get("kind", "video"), "lead": _party_lead(r) == mid,
             "members": [m["name"] for k, m in r["members"].items() if now - m["seen"] < 60],
             "chat": r["chat"][-50:],
-            "reacts": [x for x in r.get("reacts", []) if now - x["at"] < 10]}
+            "reacts": [own(x) for x in r.get("reacts", []) if now - x["at"] < 10]}
 
 
 def party_create(b):

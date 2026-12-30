@@ -182,15 +182,15 @@ async function poll() {
       P.members = d.members;
       P.chat = d.chat;
       P.lead = !!d.lead;
-      if (d.queue && d.queue.from !== P.me) P.queue = d.queue;
+      if (d.queue && !d.queue.mine) P.queue = d.queue;
       for (const x of d.reacts || []) if (x.at > P.reactAt) {
         P.reactAt = x.at;
-        if (x.from !== P.me) float(x.e);
+        if (!x.mine) float(x.e);
       }
       if (moved) {
         P.state = d.state;
         P.roomState = d.state;
-        if (d.state.from !== P.me) (music() ? hear : apply)(d.state);
+        if (!d.state.mine) (music() ? hear : apply)(d.state);
       }
       if (music()) {
         catchUp();
@@ -337,7 +337,7 @@ function say(t, playing) {
   const pendingQueue = P.queue;
   const body = { code, me, v: T.id(), t, playing, i };
   if (sig !== P.sig) body.queue = queue;
-  const nextState = { v: body.v, t: body.t, playing, i, at: now(), from: me };
+  const nextState = { v: body.v, t: body.t, playing, i, at: now(), mine: true };
   P.sig = sig;
   P.state = nextState;
   api("/api/p/yt/party/update", { method: "POST", body, quiet: true }).then(() => {
@@ -437,7 +437,7 @@ function bindMusic() {
   on("playing", () => {
     const starting = P.starting === T.id();
     P.starting = "";
-    if (starting && (!inStep() || P.state.from === P.me || T.sig() !== P.sig)) {
+    if (starting && (!inStep() || P.state.mine || T.sig() !== P.sig)) {
       tellNow();
       return;
     }
