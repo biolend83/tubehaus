@@ -125,7 +125,15 @@ async function glance(box, info) {
     <div class="gl-mo gl-x">${a.chapters.map((c) => `<button class="gl-it" data-s="${c.start}"><em>${fmtTime(c.start)}</em><span dir="auto">${esc(c.title)}</span></button>`).join("")}</div>` : ""}
     <div class="gl-find gl-x"><input type="search" placeholder="${$t("영상에서 찾기")}" aria-label="${$t("영상에서 찾기")}"><div class="gl-hits"></div></div>
   </section>`;
+  dispatchEvent(new Event("glance"));
   const sec = $(".glance", box), input = $(".gl-find input", box), hits = $(".gl-hits", box);
+  const tv = document.documentElement.classList.contains("tv");
+  const show = (x) => {
+    if (x) {
+      if (x !== input) x.focus({ preventScroll: true });
+      x.scrollIntoView({ block: "center" });
+    }
+  };
   const find = () => {
     const q = input.value.trim().toLowerCase();
     if (q.length < 2) {
@@ -146,12 +154,14 @@ async function glance(box, info) {
       $(".gl-more", sec).textContent = $t("접기");
       input.value = kw.dataset.kw;
       find();
-      input.focus();
+      if (tv) show($(".gl-it", hits));
+      else input.focus();
       return;
     }
     if (e.target.closest(".gl-h")) {
       const o = sec.classList.toggle("open");
       $(".gl-more", sec).textContent = o ? $t("접기") : $t("더 보기");
+      if (o && tv) show($(".gl-it.gl-x, .gl-mo.gl-x .gl-it", sec) || input);
     }
   });
 }

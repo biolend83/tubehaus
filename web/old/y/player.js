@@ -1719,7 +1719,7 @@ class Player {
       const auds = this.audioOpts();
       const sleepTxt = this.sleepAt === -1 ? $t("동영상 끝날 때") : this.sleepAt ? $t("{0}분", Math.ceil((this.sleepAt - Date.now()) / 6e4)) : $t("사용 안함");
       return [
-        tog("ambient", "ambient", $t("앰비언트 모드"), settings.ambient),
+        onTV() ? "" : tog("ambient", "ambient", $t("앰비언트 모드"), settings.ambient),
         caps.length ? row("go:cc", "cc", `${$t("자막 ({0})", caps.length)}`, this.capTrack ? esc(this.capTrack.label) : $t("사용 안함")) : "",
         row("go:speed", "speed", $t("재생 속도"), v.playbackRate === 1 ? $t("표준") : v.playbackRate + ""),
         this.native ? this.nativeHeights().length > 1 ? row("go:quality", "tune", $t("화질"), ((_a2 = this.nativeHeights().find((x) => x.q === this.nativeQ())) == null ? void 0 : _a2.label) || "") : "" : this.live && !this.tracks().length ? "" : row("go:quality", "tune", $t("화질"), this.qLabel(t)),
@@ -2054,9 +2054,10 @@ class Player {
         setTimeout(() => requestAnimationFrame(draw), 250);
         return;
       }
-      requestAnimationFrame(draw);
-      const now = performance.now();
-      if (this.root.classList.contains("ctl") || this.scrubbing || this.mode === "mini" || this.mode === "shorts") this.paintProgress(this.hoverT);
+      const now = performance.now(), open = this.root.classList.contains("ctl") || this.scrubbing;
+      if (this.scrubbing || !onTV()) requestAnimationFrame(draw);
+      else setTimeout(() => requestAnimationFrame(draw), this.video.paused && !open ? 250 : 100);
+      if (open || this.mode === "mini" || this.mode === "shorts") this.paintProgress(this.hoverT);
       this.renderCaption();
       if (this.statsOn && now - lastStats > 500) {
         lastStats = now;
@@ -2168,6 +2169,7 @@ class Player {
   }
   // ------------------------------------------------------------ ambient mode (video colours glowing behind it)
   ambientTo(canvas) {
+    if (onTV()) return;
     this.ambCanvas = canvas;
     if (this.ambT) return;
     this.ambT = setInterval(() => {

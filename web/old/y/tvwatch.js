@@ -1,8 +1,9 @@
 import { $t, LOCALE } from "./i18n.js";
-import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, pickThumb, safeHtml, linkify, parseT } from "./util.js";
+import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, exactTime, pickThumb, safeHtml, linkify, parseT, PUBLIC, KEEP } from "./util.js";
 import { LG_TV } from "./player.js";
-import { player, state, pageCleanup, inList, setList, avatar, subBtn, saveDialog, fillProgress, isWatched } from "./core.js";
-import { watchState as W, vote, fillOwner, renderComments, relatedCards } from "./watch.js";
+import { player, state, card, videoVisible, navigate, pageCleanup, inList, setList, avatar, subBtn, saveDialog, downloadDialog, fillProgress, popup, mi, queue, isWatched, setWatched, hasPos, ensurePos, syncWatchedMenuItem } from "./core.js";
+import { matchesLanguage } from "./recommendation-language.js";
+import { watchState as W, vote, fillOwner, renderComments, relatedCards, relatedMore, renderPlaylistPanel, transcriptInto, renderChat } from "./watch.js";
 const STAY = 5e3;
 const root = () => player.root;
 let bar = null, prog = null, lastKey = 0, menuFrom = null;
@@ -157,13 +158,17 @@ const left = () => {
     <div class="tvd-b">${subBtn(i.authorId, i.author, av)}
       <button class="b" data-vote="likes" title="${$t("좋아요")}">${icon("like")}<span>${i.likeCount ? fmtCount(i.likeCount) : ""}</span></button>
       <button class="b" data-vote="dislikes" title="${$t("싫어요")}">${icon("dislike")}<span class="dc">${esc((D == null ? void 0 : D.dis) || "")}</span></button>
-      <button class="b" data-save>${icon("save")}<span>${$t("저장")}</span></button></div>`;
+      <button class="b" data-save>${icon("save")}<span>${$t("저장")}</span></button>
+      <button class="b" data-more title="${$t("더 보기")}" aria-label="${$t("더 보기")}">${icon("moreh")}</button></div>`;
 };
 const tabList = () => [
   ["info", $t("정보")],
+  W.pl && ["list", $t("플레이리스트")],
+  !settings.hideComments && W.info.chatToken && ["chat", $t(W.info.chatReplay ? "채팅 다시 보기" : "실시간 채팅")],
   !settings.hideComments && !W.info.liveNow && ["comments", $t("댓글")],
   player.chapters.length && ["chapters", $t("챕터")],
-  !settings.calm && (W.related.length || W.lists.length) && ["related", $t("관련 콘텐츠")]
+  !settings.calm && (W.related.length || W.lists.length) && ["related", $t("관련 콘텐츠")],
+  player.captionList().some((c) => !c.liveCc) && ["words", $t("스크립트")]
 ].filter(Boolean);
 function paintLeft() {
   var _a;
@@ -230,8 +235,47 @@ function openDetails() {
       saveDialog(W.v);
       return;
     }
+    const more = e.target.closest("[data-more]");
+    if (more) {
+      moreMenu(more);
+      return;
+    }
     const c = e.target.closest(".cm");
     if (c && !e.target.closest("button")) openComment(c);
+  });
+}
+function moreMenu(b) {
+  const v = W.v;
+  let watched = isWatched(v.id);
+  const seq = popup(b, [
+    mi("queue", "playlists", $t("현재 재생목록에 추가")),
+    mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
+    KEEP && !PUBLIC && !W.info.liveNow ? mi("keep", "download", $t("오프라인 저장")) : ""
+  ].join(""), async (a) => {
+    if (a === "queue") queue.add(v);
+    if (a === "watched") {
+      await setWatched(v, !watched);
+      if (D && W.v === v) paintLeft();
+    }
+    if (a === "keep") downloadDialog(v);
+  });
+  if (!W.info.liveNow && !hasPos(v.id)) ensurePos(v.id).then(() => {
+    const n = isWatched(v.id);
+    if (n !== watched && syncWatchedMenuItem(seq, n)) watched = n;
+  });
+}
+let G = null;
+function glanceInto(place) {
+  if (settings.smart === false || W.info.liveNow) return;
+  if ((G == null ? void 0 : G.id) !== W.id) G = { id: W.id, el: document.createElement("div") };
+  const g = G;
+  place.append(g.el);
+  if (g.busy || g.done) return;
+  g.busy = true;
+  import("./glance.js").then((m) => m.glance(g.el, W.info)).catch(() => {
+  }).then(() => {
+    g.busy = false;
+    g.done = !!g.el.firstChild || g.el.isConnected;
   });
 }
 function dislikes() {
@@ -266,14 +310,16 @@ function stopNext() {
   return !!b;
 }
 function closeDetails(gone) {
-  var _a;
   if (!D) return;
   clearTimeout(tabTimer);
   D.el.remove();
   D = null;
   document.body.classList.remove("tvdet");
   hideBar();
-  if (!gone && player.ended) (_a = root().querySelector(".ytp-end.show .go")) == null ? void 0 : _a.focus({ preventScroll: true });
+  if (gone || !player.ended) return;
+  const next = root().querySelector(".ytp-end.show .go");
+  if (next) next.focus({ preventScroll: true });
+  else showRecs();
 }
 function showTab(k) {
   D.tab = k;
@@ -302,7 +348,8 @@ function fill(p, k) {
     const pub = epoch(i.published) ? new Date(epoch(i.published) * 1e3).toLocaleDateString(LOCALE) : "";
     const text = i.descriptionHtml ? safeHtml(i.descriptionHtml.replace(/\n/g, "<br>")) : linkify(i.description || "");
     const tags = (i.keywords || []).slice(0, 3).map((k2) => `<a class="tg" data-i href="/results?search_query=${encodeURIComponent(k2)}" data-nav dir="auto">#${esc(k2.replace(/\s+/g, ""))}</a>`).join("");
-    p.innerHTML = `${tags ? `<div class="tgs">${tags}</div>` : ""}<div class="txt" data-i tabindex="-1">${pub ? `<p class="dt" title="${esc(exactTime(i.published))}">${esc(pub)}</p>` : ""}${text.trim() || esc($t("설명이 없어요"))}</div><button class="txt-more">${$t("더 보기")}</button>`;
+    p.innerHTML = `${tags ? `<div class="tgs">${tags}</div>` : ""}<div class="txt" data-i tabindex="-1">${pub ? `<p class="dt" title="${esc(exactTime(i.published))}">${esc(pub)}</p>` : ""}${text.trim() || esc($t("설명이 없어요"))}</div><button class="txt-more">${$t("더 보기")}</button><div class="gl-place"></div>`;
+    glanceInto($(".gl-place", p));
     const txt = $(".txt", p), more = $(".txt-more", p);
     txt.classList.add("clamp");
     if (txt.scrollHeight < txt.clientHeight + 40) {
@@ -320,11 +367,19 @@ function fill(p, k) {
       }
     };
   }
+  if (k === "list") {
+    p.innerHTML = `<div class="w-plpanel"></div>`;
+    renderPlaylistPanel(p);
+  }
+  if (k === "chat") renderChat(null, i, p);
+  if (k === "words") transcriptInto(p);
   if (k === "comments") renderComments(null, i, "top", p);
   if (k === "chapters") p.innerHTML = player.chapters.map((c) => `<button data-i data-seek="${c.start}">${frame(c.start + 1)}<i>${fmtTime(c.start)}</i><span dir="auto">${esc(c.title)}</span></button>`).join("");
   if (k === "related") {
-    p.innerHTML = relatedCards(W.related, W.lists, /* @__PURE__ */ new Set()).html;
+    const seen = /* @__PURE__ */ new Set(), first = relatedCards(W.related, W.lists, seen);
+    p.innerHTML = `<div>${first.html}</div>`;
     fillProgress(p);
+    relatedMore(p.firstChild, seen, first.count);
   }
 }
 function frame(t) {
@@ -343,7 +398,38 @@ addEventListener("watchinfo", () => {
     }
   }
 });
-const ITEMS = { comments: ".sortb, .cm", related: ".card .th", info: ".tg, .txt:not(.clamp), .txt-more" };
+function listChanged() {
+  var _a;
+  if (!D || D.id !== W.id) return;
+  paintTabs();
+  const p = $('.tvd-p[data-p="list"]', D.el);
+  if (!p) return;
+  if (!W.pl) {
+    const had = p.contains(document.activeElement), shown = D.tab === "list";
+    p.remove();
+    if (shown) {
+      showTab("info");
+      if (had) go(tabBtn());
+    }
+    return;
+  }
+  const at = $$("a, button", p).indexOf(document.activeElement);
+  renderPlaylistPanel(p);
+  if (at >= 0) (_a = $$("a, button", p)[at]) == null ? void 0 : _a.focus({ preventScroll: true });
+}
+addEventListener("watchlist", listChanged);
+addEventListener("queuechange", listChanged);
+addEventListener("glance", () => {
+  if (D && D.id === W.id) paintTabs();
+});
+const ITEMS = {
+  comments: ".sortb, .cm",
+  related: ".card .th",
+  list: ".plp-btns button:not(.cl), .plp-it",
+  words: ".tr-pick, .tr-it",
+  chat: ".chat-list",
+  info: ".tg, .txt:not(.clamp), .txt-more, .gl-h, .gl-kw button, .gl-it, .gl-find input"
+};
 const items = () => $$(ITEMS[D.tab] || "[data-i]", pane()).filter((x) => x.offsetParent);
 const inside = (a) => {
   const u = new URL(a.href, location.origin);
@@ -406,7 +492,7 @@ function detailsKey(dir, ok, repeat) {
     if (repeat) return;
     if (onVideo) closeDetails();
     else if (cur.matches(".cm")) openComment(cur);
-    else if (D.el.contains(cur) && !cur.matches(".txt")) cur.click();
+    else if (D.el.contains(cur) && !cur.matches(".txt, .chat-list, input")) cur.click();
     return;
   }
   if (onVideo) {
@@ -436,7 +522,7 @@ function detailsKey(dir, ok, repeat) {
       if (cur.dataset.tab !== D.tab) showTab(cur.dataset.tab);
       D.at = -1;
       const I2 = items();
-      go(D.tab === "comments" && I2.find((x) => x.matches(".cm")) || I2[0]);
+      go(I2.find((x) => x.matches({ comments: ".cm", list: ".cur", words: ".cur" }[D.tab] || "*")) || I2[0]);
       return;
     }
     if (dir === "up") {
@@ -468,6 +554,11 @@ function detailsKey(dir, ok, repeat) {
   const r = at.getBoundingClientRect(), box = p.getBoundingClientRect(), page = box.height * 0.6;
   const bottom = (_e = (_d = openReplies(at)) == null ? void 0 : _d.getBoundingClientRect().top) != null ? _e : r.bottom;
   if (txt && textKey(txt, cur, dir, box, p, page)) return;
+  if (at.matches(".chat-list")) {
+    const o = at.scrollTop;
+    at.scrollBy({ top: (dir === "up" ? -1 : 1) * page });
+    if (at.scrollTop !== o || dir === "down") return;
+  }
   if (dir === "down" && bottom > box.bottom + 4) return p.scrollBy({ top: Math.min(page, bottom - box.bottom + 24) });
   if (dir === "up" && r.top < box.top - 4) return p.scrollBy({ top: -Math.min(page, box.top - r.top + 24) });
   const n = D.tab === "comments" ? I[I.indexOf(at) + (dir === "down" ? 1 : -1)] : step(I, at, dir);
@@ -495,6 +586,44 @@ function openComment(c) {
   }
   text.classList.add("clamp");
 }
+function recs(n, but) {
+  if (settings.calm) return "";
+  const L = W.related.filter((v) => v.id !== W.id && v.id !== but && videoVisible(v) && matchesLanguage(v, settings)), seen = (v) => W.watchedSession.has(v.id);
+  const html = [...L.filter((v) => !seen(v)), ...L.filter(seen)].slice(0, n).map((v) => card(v, "grid")).join("");
+  return html && `<div class="tve"><h3>${$t("관련 콘텐츠")}</h3><div class="tve-g">${html}</div></div>`;
+}
+function showRecs() {
+  var _a;
+  if (D || !player.ended || state.route !== "watch" || W.id !== ((_a = player.info) == null ? void 0 : _a.videoId)) return false;
+  const html = recs(8), next = W.pl && player.next;
+  if (!html && !next) return false;
+  const e = root().querySelector(".ytp-end");
+  clearInterval(player.endT);
+  e.innerHTML = `<div class="tve-top"><b class="tve-t" dir="auto">${titleHtml(W.info)}</b><div class="nx-b"><button class="again">${icon("replay")}<span>${$t("다시 보기")}</span></button>${next ? `<button class="on">${icon("next")}<span>${$t("다음 영상")}</span></button>` : ""}</div></div>${html}`;
+  e.classList.add("show");
+  e.querySelector(".again").onclick = (ev) => {
+    ev.stopPropagation();
+    player.replay();
+    root().focus({ preventScroll: true });
+  };
+  if (next) e.querySelector(".on").onclick = (ev) => {
+    ev.stopPropagation();
+    player.hideEnd();
+    player.on.next();
+  };
+  fillProgress(e);
+  root().classList.remove("ctl");
+  (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
+  return true;
+}
+function endBack() {
+  var _a;
+  if (!root().querySelector(".ytp-end.show") || D) return false;
+  player.hideEnd();
+  if (((_a = history.state) == null ? void 0 : _a.k) && history.state.k !== "first") history.back();
+  else navigate("/", { replace: true });
+  return true;
+}
 const DIR = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 function watchKey(e) {
   var _a, _b, _c;
@@ -502,9 +631,9 @@ function watchKey(e) {
   if (!bar || !(dir || ok) || !player.info || player.mode === "shorts") return false;
   const end = root().querySelector(".ytp-end.show");
   if (end && !D) {
-    const I = $$(".nx-b button", end), cur2 = I.find((x) => x === document.activeElement);
+    const I = $$(".nx-b button, .card .th", end), cur2 = I.find((x) => x === document.activeElement);
     if (ok) {
-      if (!e.repeat) (_a = cur2 || I.find((x) => x.matches(".go"))) == null ? void 0 : _a.click();
+      if (!e.repeat) (_a = cur2 || I.find((x) => x.matches(".go, .again"))) == null ? void 0 : _a.click();
     } else (_b = cur2 ? step(I, cur2, dir) : I[0]) == null ? void 0 : _b.focus({ preventScroll: true });
     return true;
   }
@@ -572,12 +701,34 @@ function initTvWatch() {
   };
   const showEnd = player.showEnd.bind(player);
   player.showEnd = (next, s, onGo, onCancel) => {
-    var _a;
     showEnd(next, s, onGo, () => {
       onCancel == null ? void 0 : onCancel();
-      if (!D) showBar();
+      if (!D && !showRecs()) showBar();
     });
-    if (!D) (_a = root().querySelector(".ytp-end.show .go")) == null ? void 0 : _a.focus({ preventScroll: true });
+    const end = root().querySelector(".ytp-end.show");
+    if (!end) return;
+    const pic = end.querySelector(".nx-card img");
+    pic.onerror = () => {
+      pic.onerror = null;
+      pic.src = `/vi/${next.id}/hqdefault.jpg`;
+    };
+    pic.src = `/vi/${next.id}/hq720.jpg`;
+    end.insertAdjacentHTML("beforeend", recs(4, next.id));
+    fillProgress(end);
+    if (!D) end.querySelector(".go").focus({ preventScroll: true });
+  };
+  root().querySelector(".ytp-end").addEventListener("click", (e) => {
+    const a = e.target.closest(".tve a[href]");
+    if (!a) return;
+    e.preventDefault();
+    e.stopPropagation();
+    navigate(a.getAttribute("href"), { replace: true });
+  });
+  const ended = player.on.ended;
+  player.on.ended = () => {
+    ended();
+    if (W.plEnded || player.yielded || new URLSearchParams(location.search).get("v") !== W.id || root().querySelector(".ytp-end.show")) return;
+    showRecs();
   };
   player.hideCtl = () => {
     if (player.menuOpen || player.scrubbing || D) return;
@@ -609,6 +760,7 @@ function initTvWatch() {
 export {
   closeDetails,
   detailsOpen,
+  endBack,
   hideBar,
   inTvBar,
   initTvWatch,
