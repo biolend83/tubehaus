@@ -87,14 +87,18 @@ async def menu(r):
     ok("the menu, from top to bottom", seen == NAMES, seen)
     ok("the number of new videos at the bell", await r.page.locator(".tv-bell i").inner_text() == "3")
     await choose(r, "Notifications"); await r.key("Enter"); await r.wait(400)
-    ok("the notifications open with the first in focus", (await at(r))["in"] == "popup" and await r.count("#popup .nt") == 3, await at(r))
-    ok("beside the menu, on the screen", await r.page.evaluate("""() => { const p = document.querySelector('#popup').getBoundingClientRect(), m = document.querySelector('#mguide').getBoundingClientRect();
-        return p.left >= m.right && p.top >= 0 && p.bottom <= innerHeight && p.right <= innerWidth; }""") and await is_open(r))
+    new = lambda: r.page.evaluate("[document.activeElement.matches('.bl-it.new'), document.querySelectorAll('.bl-it.new').length]")
+    ok("the notifications open with the first new one in focus", await new() == [True, 3], await new())
     await r.shot("bell")
-    await r.key("Escape"); ok("Back: the menu again", (await at(r))["name"] == "Notifications" and not await shown(r, "#popup"), await at(r))
-    ok("looked at: no number", await r.page.locator(".tv-bell i").inner_text() == "")
+    await r.key("Escape"); ok("Back: the menu again", (await at(r))["name"] == "Notifications" and not await shown(r, "#modal"), await at(r))
+    ok("looked at only: still new", await r.page.locator(".tv-bell i").inner_text() == "3")
+    await r.key("Enter"); await r.wait(400); await r.key("ArrowUp", "Enter"); await r.wait(400)
+    ok("all read: no number, and the button is gone", await r.page.locator(".tv-bell i").inner_text() == "" and await r.count(".allread") == 0 and (await new())[1] == 0, await new())
+    await r.key("Escape")
     await choose(r, "Account"); await r.key("Enter"); await r.wait(300); await r.shot("account")
     ok("the account's list", (await at(r))["in"] == "popup" and await r.count("#popup [data-a=incognito]") == 1, await at(r))
+    ok("beside the menu, on the screen", await r.page.evaluate("""() => { const p = document.querySelector('#popup').getBoundingClientRect(), m = document.querySelector('#mguide').getBoundingClientRect();
+        return p.left >= m.right && p.top >= 0 && p.bottom <= innerHeight && p.right <= innerWidth; }""") and await is_open(r))
     await r.page.evaluate("document.querySelector('#popup [data-a=incognito]').click()"); await r.wait(300)
     ok("incognito shows in the menu while it is on", await shown(r, ".tv-incog"))
     await r.page.evaluate("document.querySelector('.tv-incog').focus()")
@@ -128,6 +132,7 @@ async def search(r, out="ArrowLeft"):
 
 async def shorts(r):
     """the row of Shorts over the videos: its ring is not cut off, and it goes on beyond the screen"""
+    if not await r.page.evaluate("!!document.activeElement.closest('.shorts-row')"): await r.key("ArrowUp")      # it came after the videos
     await r.shot("shorts")
     cut = """() => { const a = document.activeElement.getBoundingClientRect(), b = document.activeElement.closest('.shorts-row').getBoundingClientRect();
         return a.left - b.left > 8 && b.right - a.right > 8 && a.top - b.top > 8; }"""
@@ -136,13 +141,14 @@ async def shorts(r):
     ok("Shorts: the last one, too", await r.page.evaluate(cut) and (await at(r))["seen"], await at(r))
 
 
-async def way_back(r):
-    await r.key("ArrowDown", "ArrowDown"); a = await at(r)
+async def way_back(r, down=2):
+    """Home mixes its videos anew each time: going back, it is the one that was left, at its place"""
+    await r.key(*["ArrowDown"] * down); a = await at(r); order = "[...document.querySelectorAll('#page .card')].slice(0, 24).map((x) => x.dataset.vid).join()"; before = await r.page.evaluate(order)
     await r.key("Enter"); await r.wait(2500)
     ok("OK plays the video, without the menu", a["vid"] in r.page.url and not await shown(r, "#mguide"), r.page.url)
     await r.key("Escape"); await r.wait(2500)
     if "/watch" in r.page.url: await r.key("Escape"); await r.wait(2500)
-    ok("Back stands on it again", (await at(r))["vid"] == a["vid"], (a, await at(r)))
+    ok("Back stands on it again", (await at(r))["vid"] == a["vid"] and await r.page.evaluate(order) == before, (a, await at(r)))
 
 
 NAMES_OF = {"tv": NAMES, "lg": NAMES, "arabic": [None, None]}      # Arabic: read from the page
@@ -159,7 +165,7 @@ async def main():
             if name not in PARTS: continue
             print("==", name)
             r = await open_page(b, origin, ua, "/", settings={"homeShorts": False})
-            await grid(r, name); await menu(r); await search(r); await way_back(r)
+            await grid(r, name); await menu(r); await search(r); await way_back(r); await way_back(r, 6)
         if "arabic" in PARTS:
             print("== Arabic")
             r = await open_page(b, origin, TV, "/", settings={"lang": "ar", "homeShorts": False})
