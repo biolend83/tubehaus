@@ -186,7 +186,8 @@ class MediaRoutes:
             self.wfile.write(data)
             return
         if p.endswith("/api/p/health"):
-            return self.send(200, health())
+            h = health()
+            return self.send(200 if h["ok"] else 503, h)       # (503: the main server sends nobody here)
         if p.endswith("/plog"):
             # the player is the only place that sees a playback failure; without this
             # beacon a video that dies mid-playback leaves no trace on the server

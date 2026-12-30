@@ -136,6 +136,7 @@ def warp_settle(tries=6):
 # reads the watch page, makes a web proof-of-origin token (BotGuard in JSDOM, no account) and speaks SABR;
 # each format is then a file on this server, /companion/sabr?v=&itag=, with byte ranges like any other.
 SABR_DIR = os.path.join(SERVER_DIR, "sabr")
+SABR_BOX_WAIT = 12
 SABR_BOX = env("HT_SABR_BOX", "")      # server/box.py: where this worker asks for its thread of the shared helper
 _sabr = {"proc": None, "ok": False, "fails": 0}
 
@@ -152,14 +153,18 @@ def sabr_loop():
     """keeps the SABR helper running (deno with the npm packages it names, cached under STATE/deno)"""
     import subprocess
     rt = _deno()
+    misses = 0
     if SABR != "0" and SABR_BOX:     # one deno for every worker of this machine, looked after by server/box.py
         while True:
             try:
                 with urllib.request.urlopen(SABR_BOX.split("/start")[0] + "/health", timeout=10):
                     _sabr["ok"] = True
             except Exception:
-                _sabr["ok"] = False
-            time.sleep(30 if _sabr["ok"] else 1)
+                misses += 1
+                _sabr["ok"] = _sabr["ok"] and misses < 3     # (it may just be beginning again: sabr_get waits for it)
+            else:
+                misses = 0
+            time.sleep(30 if _sabr["ok"] and not misses else 2)
     if SABR == "0" or not rt:
         log("sabr", "off" if SABR == "0" else "no deno: SABR off", every=0)
         return
@@ -212,16 +217,21 @@ def sabr_live_first(vid):
 
 def sabr_get(path, rng=None, timeout=60):
     h = {"Range": rng} if rng else {}
-    for last in (not SABR_BOX, True):
+    until = time.time() + (SABR_BOX_WAIT if SABR_BOX else 0)
+    while True:
         try:
-            if SABR_BOX:             # this worker's thread there: begun now, or it runs already
-                urllib.request.urlopen(SABR_BOX, timeout=25).close()
-            return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (SABR_PORT, path), headers=h), timeout=timeout)
+            port = SABR_PORT
+            if SABR_BOX:             # this worker's thread there: begun now, or it runs already. It says on which port
+                with urllib.request.urlopen(SABR_BOX, timeout=50) as r:
+                    port = int(r.read())
+            return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), headers=h), timeout=timeout)
         except urllib.error.HTTPError:
             raise
-        except OSError as ex:        # it was just ending because nobody had watched: once more
-            if last or not isinstance(getattr(ex, "reason", ex), ConnectionError):
+        except OSError as ex:
+            # nobody there: the thread was just ending because nobody had watched, or its deno begins again (a few seconds)
+            if time.time() > until or not isinstance(getattr(ex, "reason", ex), ConnectionError):
                 raise
+            time.sleep(0.3)
 
 
 def warp_sorry():

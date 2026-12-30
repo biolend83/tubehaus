@@ -45,24 +45,31 @@ def _own_mb():
         return 0
 
 
-def leave_loop(srv, idle):
+def serve(srv):
+    t = threading.Thread(target=srv.serve_forever, name="serve", daemon=True)
+    t.start()
+    return t
+
+
+def leave_loop(srv, idle, t):
     """a box's worker (server/box.py) whose viewers have left ends and begins anew: its memory is the shared copy's
     again. The box holds the listening socket, so whoever comes in that moment waits a little and is served"""
     time.sleep(60)
     start = _own_mb()
     while True:
         time.sleep(10)
+        if not t.is_alive():                 # it stopped taking connections (no file left to open, ...): the box begins it again
+            log("start", "no longer listening: begun again", every=0)
+            os._exit(1)
         if srv.busy or not srv.last or time.time() - srv.last < idle or _own_mb() < start + 8:
             continue
         srv.shutdown()                       # takes no new connection
-        for _ in range(50):
-            if not srv.busy:
-                break
-            time.sleep(0.1)
-        if srv.busy:                         # somebody came after all, on a connection that was open
-            while srv.busy:
-                time.sleep(0.5)
-        os._exit(AGAIN)
+        for _ in range(10):
+            time.sleep(0.05)
+            with srv.busy_lk:                # (nothing can begin while this is held)
+                if not srv.busy:
+                    os._exit(AGAIN)
+        t = serve(srv)                       # somebody came after all, on a connection that was open: another time
 
 
 def main():
@@ -88,5 +95,4 @@ def main():
     srv.socket.close()
     srv.socket = socket.socket(fileno=int(fd))
     srv.server_name, srv.server_port = "box", BIND[1]
-    threading.Thread(target=srv.serve_forever, name="serve", daemon=True).start()
-    leave_loop(srv, int(os.environ.get("HT_SABR_IDLE_SEC") or 120))
+    leave_loop(srv, int(os.environ.get("HT_SABR_IDLE_SEC") or 120), serve(srv))

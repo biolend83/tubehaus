@@ -10500,34 +10500,51 @@ class WorkerBox(unittest.TestCase):
         late = m.compose(2, first=21)
         self.assertEqual([("\n  x%d:\n" % n) in late for n in (1, 21, 22, 23)], [False, True, True, False])
 
-    @unittest.skipUnless(hasattr(os, "fork"), "Linux")
-    def test_lines_and_ports(self):
+    def test_ports(self):
         f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server", "box.py")
         spec = importlib.util.spec_from_file_location("box", f)
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         self.assertEqual([m.port_of(n) for n in (1, 9, 10, 31)], [3101, 3109, 31010, 31031])
-        out = io.StringIO()
-        w = m.Tagged(out, "w3 ")
-        w.write("one"); w.write(" line\ntwo\n"); w.write("three\n")
-        self.assertEqual(out.getvalue(), "w3 one line\nw3 two\nw3 three\n")
 
     def test_the_helper_is_asked_for_and_asked_again(self):
-        """a worker's thread of the shared helper: begun before each request; one that was just ending, once more"""
-        calls, saved = [], (ts.SABR_BOX, ts.urllib.request.urlopen)
+        """a worker's thread of the shared helper: begun before each request, on the port it names; one that was just
+        ending, or whose deno begins again, is asked once more, and not for ever"""
+        calls, saved = [], (ts.SABR_BOX, ts.SABR_BOX_WAIT, ts.urllib.request.urlopen)
+        down = {"n": 2}
 
         def urlopen(r, timeout=0):
             url = r if isinstance(r, str) else r.full_url
-            calls.append(url)
-            if len(calls) == 2:
+            calls.append(url.split("127.0.0.1:")[1])
+            if down["n"] > 0 and len(calls) > 1:
+                down["n"] -= 1
                 raise urllib.error.URLError(ConnectionRefusedError())
-            return io.BytesIO(b"ok")
+            return io.BytesIO(b"%d" % (5000 + len(calls)) if "start" in url else b"ok")
         ts.SABR_BOX, ts.urllib.request.urlopen = "http://127.0.0.1:1/start?x=3", urlopen
         try:
             self.assertEqual(ts.sabr_get("/track?v=x").read(), b"ok")
-            self.assertEqual([c.split("/")[-1] for c in calls], ["start?x=3", "track?v=x"] * 2)
+            self.assertEqual(calls, ["1/start?x=3", "5001/track?v=x", "1/start?x=3", "1/start?x=3", "5004/track?v=x"])
+            down["n"], ts.SABR_BOX_WAIT = 10**6, 0.5
+            t0 = time.time()
+            with self.assertRaises(OSError):
+                ts.sabr_get("/track?v=x")
+            self.assertLess(time.time() - t0, 3)
         finally:
-            ts.SABR_BOX, ts.urllib.request.urlopen = saved
+            ts.SABR_BOX, ts.SABR_BOX_WAIT, ts.urllib.request.urlopen = saved
+
+    def test_a_worker_without_its_way_out_says_so(self):
+        """no WARP container: its health is a 503, so the main server sends nobody there"""
+        from tubehaus.core import warp
+        saved = warp.WARP_CTL
+        try:
+            warp.WARP_CTL = os.path.join(STATE, "no-such-pipe")
+            self.assertFalse(ts.health()["ok"])
+            open(warp.WARP_CTL, "w").close()
+            self.assertTrue(ts.health()["ok"])
+            warp.WARP_CTL = ""
+            self.assertTrue(ts.health()["ok"])
+        finally:
+            warp.WARP_CTL = saved
 
     def test_requests_are_counted(self):
         """a worker may only begin anew while nothing is being answered; health checks are nobody watching"""

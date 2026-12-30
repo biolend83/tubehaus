@@ -46,6 +46,11 @@ def yt_sorry(body):
     return b"<title>sorry...</title>" in b or b"google.com/sorry" in b or b"unusual traffic from your computer" in b
 
 
+def warp_missing():
+    """a box's worker whose WARP container isn't up (yet): it can't play anything"""
+    return bool(WARP_CTL) and not os.path.exists(WARP_CTL)
+
+
 def warp_order(what):
     """a box's worker (server/box.py): its WARP runs in a container of its own (deploy/warp-exit.sh), which takes
     orders through a pipe and writes the order's word down when it is done"""

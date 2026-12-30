@@ -39,7 +39,7 @@ class SabrStream {
 }
 const build = new Function("SabrStream", "buildSabrFormat", "prepare", "fetch", "Deno", "tracks", "sessions", "forbidden", "fkey", "log", "wake", "timeOf", "learnIndex",
   "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "OPEN_IDLE_MS", "IDLE_MS", "DISK_MAX", "SESSION_MS", "SESSION_IDLE_MS", "setInterval", "lives", "liveSweep",
-  code + "\nreturn { ensure, until, sweep, track, want };");
+  code + "\nreturn { ensure, until, sweep, track, want, onDisk, room: (n) => { DISK_MAX = n; } };");
 const tracks = new Map(), logs = [];
 const written = [];      // (what was written to the disk, and whether anything still holds it)
 const fh = { seek: async () => { }, write: async (b) => { written.push(new WeakRef(b.buffer)); return b.length; }, close() { } };
@@ -85,10 +85,28 @@ for (const m of ["none", "same"]) {
   gc();
   const held = written.filter((x) => x.deref()).length;
   assert.ok(written.length > 250 && held < 10, held + " of " + written.length + " pieces still in memory");
+  // more on the disk than there is room for: what was watched long ago goes, the video plays on
+  {
+    const held = () => t.ranges.reduce((a, [x, y]) => a + y - x, 0), had = held(), first = t.ranges[0][0];
+    for (const k of t.blocks.keys()) t.blocks.set(k, Date.now() - 60e3);
+    S.room(100e6);
+    await S.sweep();
+    S.room(3e9);
+    assert.ok(had > 200e6 && held() <= 100e6, had + " -> " + held());
+    assert.equal(t.dead, false);
+    assert.equal(running(), 1);
+    assert.equal(t.ranges[0][0], first, "the file's beginning went");
+    assert.ok(S.onDisk(t, 1000 + 257 * PIECE), "what is being watched went");
+    // back to a part that went: fetched again
+    assert.equal(S.onDisk(t, 1000 + 40 * PIECE), 0);
+    S.want(t, 1000 + 40 * PIECE, 999); await S.until(t, 1000 + 40 * PIECE, 999);
+    assert.ok(S.onDisk(t, 1000 + 40 * PIECE));
+  }
   t.used = 0;
   await S.sweep();
   await pause(50);
   assert.equal(running(), 0);
+  assert.equal(t.blocks.size, 0);
 }
 // 2. the format is swept while its fetch waits for a piece that never comes
 mode = "quiet";

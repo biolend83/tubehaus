@@ -13,7 +13,7 @@ worker's WARP registration is a small container of its own, x1 ... x30, and stay
 import sys
 
 
-def compose(n, checkout=False, disk_mb=800, first=1):
+def compose(n, checkout=False, disk_mb=6000, first=1):
     each = range(first, first + n)
     out = ["services:",
            "  caddy:",
@@ -25,7 +25,7 @@ def compose(n, checkout=False, disk_mb=800, first=1):
            "    entrypoint: [python3, /app/server/box.py]",
            "    cap_add: !reset []",
            "    cap_drop: [ALL]",
-           "    stop_grace_period: 5s",
+           "    stop_grace_period: 10s",
            "    mem_limit: ${TUBEHAUS_BOX_MEM:-%dm}" % (1500 + 90 * n),
            "    pids_limit: %d" % (1000 + 300 * n),
            "    depends_on: [%s]" % ", ".join("x%d" % i for i in each),
@@ -41,7 +41,7 @@ def compose(n, checkout=False, disk_mb=800, first=1):
             "      HT_BOX_URL: https://${TUBEHAUS_WORKER_SITE}",
             "      HT_BOX_EGRESS: /egress",
             "      HT_STATE: /data",
-            "      HT_SABR_DISK_MB: \"%d\"" % disk_mb,
+            "      HT_BOX_DISK_MB: \"%d\"" % disk_mb,
             "      MALLOC_ARENA_MAX: \"2\"",
             "      MALLOC_TRIM_THRESHOLD_: \"131072\""]
     for i in each:

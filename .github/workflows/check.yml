@@ -51,7 +51,9 @@ jobs:
         run: node tests/test_legacy_engine.mjs
 
       - name: SABR stop tests
-        run: node --expose-gc tests/test_sabr_stops.mjs
+        run: |
+          node --expose-gc tests/test_sabr_stops.mjs
+          node tests/test_sabr_makers.mjs
 
       - name: Watched state tests
         run: node tests/test_watched.mjs
