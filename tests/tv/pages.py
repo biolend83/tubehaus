@@ -235,6 +235,11 @@ async def late(r):
     await go(r, "/watch?v=vid00000003&list=HP1&index=4", 3500); await late_page()
     await r.player("(player.play(), player.video.currentTime = player.video.duration - 1)"); await r.wait(2200); ok("calm: no end screen yet", not await showing())
     await r.wait(3000); ok("calm: the late one is offered", await showing() and await cls(r) == "on", await cls(r)); await setting(r, "calm", False)
+    # a dialog is open meanwhile
+    await go(r, "/watch?v=vid00000003&list=HP1&index=4", 3500); await late_page(); await r.player("(player.play(), player.video.currentTime = player.video.duration - 1)"); await r.wait(1800)
+    await r.page.evaluate("async () => { (await import('/y/core.js')).askText('Name'); }"); await r.wait(3500)
+    ok("the late one under a dialog: the focus stays in it", await r.count(".ytp-end.show .on") == 1 and await r.page.evaluate("document.activeElement.matches('#modal input')"), await cls(r))
+    await r.key("Escape"); await r.key("ArrowLeft"); ok("closed: the end has the keys", await r.page.evaluate("!!document.activeElement.closest('.ytp-end')"), await cls(r))
     # opened on a video: one chosen at its end takes its place, and there is only Home to go back to.
     await setting(r, "autoplay", True); u = urllib.parse.urlparse(r.page.url); f = await watch.open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/watch?v=vid00000003")
     await f.player("(player.play(), player.video.currentTime = player.video.duration - 1)"); await f.wait(2800); await f.key("ArrowDown"); v = (await at(f))["vid"]

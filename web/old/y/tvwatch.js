@@ -596,6 +596,7 @@ const upNext = () => (W.pl || queue.get().some((x) => {
   var _a;
   return x.id === ((_a = player.next) == null ? void 0 : _a.id);
 })) && player.next;
+const covered = () => !!$("#modal.show, #popup.show");
 function showRecs() {
   var _a;
   if (D || !player.ended || state.route !== "watch" || W.id !== ((_a = player.info) == null ? void 0 : _a.videoId)) return false;
@@ -617,7 +618,7 @@ function showRecs() {
   };
   fillProgress(e);
   root().classList.remove("ctl");
-  (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
+  if (!covered()) (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
 function endChanged(ev) {
@@ -631,10 +632,10 @@ function endChanged(ev) {
   const at = (_c = (_b = (_a = document.activeElement).closest) == null ? void 0 : _b.call(_a, ".tve a[href]")) == null ? void 0 : _c.getAttribute("href"), moved = at && at !== ((_d = e.querySelector(".card .th")) == null ? void 0 : _d.getAttribute("href"));
   if (!showRecs()) {
     player.hideEnd();
-    root().focus({ preventScroll: true });
+    if (!covered()) root().focus({ preventScroll: true });
     return;
   }
-  if (moved) (_e = $$(".card .th", e).find((x) => x.getAttribute("href") === at)) == null ? void 0 : _e.focus({ preventScroll: true });
+  if (moved && !covered()) (_e = $$(".card .th", e).find((x) => x.getAttribute("href") === at)) == null ? void 0 : _e.focus({ preventScroll: true });
 }
 addEventListener("watchlist", endChanged);
 addEventListener("queuechange", endChanged);

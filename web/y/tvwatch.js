@@ -510,6 +510,8 @@ function recs(n, but) {
 }
 /** the next one of the list or the queue; not a suggestion, those are shown as pictures */
 const upNext = () => (W.pl || queue.get().some((x) => x.id === player.next?.id)) && player.next;
+// a dialog or a list lies over the video: the focus stays in it, whatever changes behind it
+const covered = () => !!$("#modal.show, #popup.show");
 /** nothing plays on by itself: this one again, the next of the list, and what else there is */
 function showRecs() {
   if (D || !player.ended || state.route !== "watch" || W.id !== player.info?.videoId) return false;
@@ -523,7 +525,7 @@ function showRecs() {
   if (next) e.querySelector(".on").onclick = (ev) => { ev.stopPropagation(); player.hideEnd(); player.on.next(); };
   fillProgress(e);
   root().classList.remove("ctl");
-  (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
+  if (!covered()) (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
 // its next one became known, or left the queue, while this is on the screen (not during a countdown)
@@ -533,8 +535,8 @@ function endChanged(ev) {
   if (!e) { if (ev.type === "watchlist" && player.ended && !player.yielded && !player.menuOpen && !W.plEnded && upNext()) showRecs(); return; }
   if (!e.querySelector(".again") || !e.querySelector(".nx-b .on") === !upNext()) return;
   const at = document.activeElement.closest?.(".tve a[href]")?.getAttribute("href"), moved = at && at !== e.querySelector(".card .th")?.getAttribute("href");
-  if (!showRecs()) { player.hideEnd(); root().focus({ preventScroll: true }); return; }      // nothing left to offer
-  if (moved) $$(".card .th", e).find((x) => x.getAttribute("href") === at)?.focus({ preventScroll: true });
+  if (!showRecs()) { player.hideEnd(); if (!covered()) root().focus({ preventScroll: true }); return; }      // nothing left to offer
+  if (moved && !covered()) $$(".card .th", e).find((x) => x.getAttribute("href") === at)?.focus({ preventScroll: true });
 }
 addEventListener("watchlist", endChanged);
 addEventListener("queuechange", endChanged);
