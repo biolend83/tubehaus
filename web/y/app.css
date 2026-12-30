@@ -996,8 +996,6 @@ html.tv .ytp-menu .mi, html.tv .ytp-menu .mo { height: 52px; }
 html.tv .ytp-menu [data-a]:focus { background: rgba(255,255,255,.22); outline: none; border-radius: 0; }
 html.tv .w-title { font-size: 26px; line-height: 34px; }
 html.tv .pill, html.tv .subbtn { height: 44px; font-size: 16px; }
-html.tv #popup .mi { height: 48px; font-size: 17px; }
-html.tv #popup .mi:focus { background: var(--hover); outline: none; }
 html.tv .watched-badge { font-size: 14px; padding: 4px 9px 4px 7px; border-radius: 8px; }
 html.tv .watched-badge .ic { width: 16px; height: 16px; }
 
@@ -2045,9 +2043,9 @@ html:not(.tv) .grow .gic { background: none; width: 26px; height: 26px; color: v
 .grp-add input { flex: 1; min-width: 0; }
 
 /* TV: a tick-box or switch drawn by its label shows the focus on the label (the input itself is invisible) */
-html.tv .sx-cat:focus-within, html.tv .grp-row:focus-within, html.tv .chk:focus-within { outline: 4px solid #3ea6ff; outline-offset: 3px; border-radius: 12px; }
+html.tv .sx-cat:focus-within, html.tv .grp-row:focus-within, html.tv .chk:focus-within { outline: 4px solid var(--acc); outline-offset: 3px; border-radius: 12px; }
 html.tv .sx-cat input:focus, html.tv .grp-row input:focus { outline: none; }
-html.tv .sx-row:focus-within { background: rgba(62,166,255,.12); border-radius: 12px; }
+html.tv .sx-row:focus-within { background: var(--acc-soft); border-radius: 12px; }
 
 /* ------------------------------------------------ right to left (Arabic)
    i18n.js sets <html dir="rtl">, so flex rows, grids and text already turn round; these rules move what is placed
@@ -2363,7 +2361,6 @@ html.tv .tv-bell i { position: absolute; left: calc(44 * var(--u)); top: calc(10
 html.tv .tv-bell i:empty { display: none; }
 html.tv #mguide .tv-incog:not(:focus) { color: var(--acc); }
 html.tv.calm #mguide a[data-r="trending"] { display: none; }
-html.tv #toast { left: auto; right: calc(64 * var(--u)); }
 /* the lists */
 html.tv .vgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: calc(36 * var(--u)); row-gap: calc(44 * var(--u)); }
 html.tv .card.grid .th { border-radius: calc(18 * var(--u)); }
@@ -2371,7 +2368,7 @@ html.tv .card.grid .meta { margin-top: calc(16 * var(--u)); }
 html.tv .card.grid .t { font-size: calc(28 * var(--u)); line-height: calc(36 * var(--u)); max-height: calc(72 * var(--u)); }
 html.tv .card.grid .by, html.tv .card.grid .s { font-size: calc(22 * var(--u)); line-height: calc(31 * var(--u)); }
 html.tv .card.grid .dur { font-size: calc(21 * var(--u)); line-height: calc(26 * var(--u)); }
-html.tv #page .card.grid .th:focus, html.tv #page .card.short .th:focus { outline: calc(5 * var(--u)) solid var(--acc); outline-offset: calc(5 * var(--u)); border-radius: calc(18 * var(--u)); transform: scale(1.02); box-shadow: none; }
+html.tv #page .card .th:focus { outline: calc(5 * var(--u)) solid var(--acc); outline-offset: calc(5 * var(--u)); border-radius: calc(18 * var(--u)); transform: scale(1.02); box-shadow: none; }
 /* a row of videos, and of Shorts: room for the ring */
 html.tv .hrow { grid-auto-columns: calc(400 * var(--u)); gap: calc(30 * var(--u)); margin: calc(-18 * var(--u)); padding: calc(18 * var(--u)); scroll-padding: calc(18 * var(--u)); }
 html.tv .shorts-row { grid-auto-columns: calc(270 * var(--u)); gap: calc(30 * var(--u)); margin: calc(-18 * var(--u)); padding: calc(18 * var(--u)); scroll-padding: calc(18 * var(--u)); }
@@ -2392,14 +2389,162 @@ html.tv body.tvsearch #sugg { top: calc(100% + 16px); left: 0; right: 0; box-sha
 html.tv body.tvsearch .sg { height: calc(72 * var(--u)); padding: 0 calc(26 * var(--u)); border-radius: calc(16 * var(--u)); font-size: calc(28 * var(--u)); }
 html.tv body.tvsearch .sg.on { background: #fff; color: #0f0f0f; }
 html.tv[data-theme="light"] body.tvsearch .sg.on { background: #0f0f0f; color: #fff; }
+/* what is chosen: a button turns to the opposite of the page */
 html.tv { --on: #fff; --on-fg: #0f0f0f; --on-acc: #0f766e; --tacc: #2dd4bf; --acc-fg: #0f0f0f; }
 html.tv[data-theme="light"] { --on: #0f0f0f; --on-fg: #fff; --on-acc: #5eead4; --tacc: #0f766e; --acc-fg: #fff; }
+html.tv body.tvsearch .sg-x { opacity: .75; font-size: calc(23 * var(--u)); padding: calc(8 * var(--u)) calc(20 * var(--u)); border-radius: calc(26 * var(--u)); }
+html.tv body.tvsearch .sg-x.on { opacity: 1; background: #0f766e; color: #fff; }
+/* a TV's processor: no blur behind things, and nothing that moves without a reason */
+html.tv *, html.tv *::before, html.tv *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.tv #page *, html.tv #mast *, html.tv #popup *, html.tv #modal * { transition: none !important; }
+html.tv .sk .skt, html.tv .sk .skl { animation: none; }
+/* settings, "you" and the other pages with text: to be read from the sofa */
+html.tv .youpage { max-width: calc(1440 * var(--u)); }
+html.tv .you-top h1 { font-size: calc(46 * var(--u)); line-height: calc(56 * var(--u)); }
+html.tv .you-top .s, html.tv #page .sub, html.tv .sx-tx small { font-size: calc(21 * var(--u)); line-height: calc(30 * var(--u)); }
+html.tv .you-h h3, html.tv .settings .sx-card h3 { font-size: calc(30 * var(--u)); }
+html.tv .sx-tx b { font-size: calc(25 * var(--u)); line-height: calc(34 * var(--u)); }
+html.tv .sx-sel select, html.tv .sx-in { height: calc(60 * var(--u)); min-width: calc(280 * var(--u)); max-width: calc(420 * var(--u)); font-size: calc(23 * var(--u)); }
+html.tv .sx-seg span { height: calc(54 * var(--u)); font-size: calc(21 * var(--u)); padding: 0 calc(20 * var(--u)); }
+html.tv #page input.sw { zoom: 1.4; }
+html.tv #page .pill, html.tv #page .subbtn { height: calc(56 * var(--u)); padding: 0 calc(24 * var(--u)); font-size: calc(22 * var(--u)); }
+html.tv #page .grow { min-height: calc(76 * var(--u)); font-size: calc(24 * var(--u)); }
+html.tv #page .grow b, html.tv #page .grow span { font-size: calc(24 * var(--u)); }
+html.tv #page .grow small { font-size: calc(20 * var(--u)); }
+html.tv #page .addch input { height: calc(56 * var(--u)); font-size: calc(22 * var(--u)); }
+html.tv .chrow a { font-size: calc(25 * var(--u)); }
+html.tv #page .empty { font-size: calc(26 * var(--u)); }
+html.tv #page a:focus:not(.th), html.tv #page button:focus:not(.th), html.tv #page select:focus:not(.th), html.tv #page input:focus:not(.th) { outline: calc(4 * var(--u)) solid var(--acc); outline-offset: calc(3 * var(--u)); }
+html.tv #page .card .dur .ic { width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
+/* the subscriptions' channels, and the page's heading */
+html.tv .sub-strip { gap: calc(10 * var(--u)); padding: calc(12 * var(--u)); margin: 0 calc(-12 * var(--u)) calc(20 * var(--u)); scroll-padding: calc(12 * var(--u)); scrollbar-width: none; }
+html.tv .sub-strip a { flex: none; width: calc(156 * var(--u)); padding: calc(12 * var(--u)) calc(8 * var(--u)); display: flex; flex-direction: column; align-items: center; border-radius: calc(20 * var(--u)); }
+html.tv .sub-strip .av { width: calc(104 * var(--u)); height: calc(104 * var(--u)); }
+html.tv .sub-strip span { width: 100%; max-width: none; margin-top: calc(10 * var(--u)); font-size: calc(21 * var(--u)); line-height: calc(28 * var(--u)); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.tv #page .sub-strip a:focus { outline: none; background: var(--on); color: var(--on-fg); border-radius: calc(20 * var(--u)); }
+html.tv #page .sub-strip a:hover:not(:focus) { background: var(--chip); }
+/* settings: the row the focus is in reaches a little past its text */
+html.tv .sx-rows > .sx-row { margin: 0 calc(-14 * var(--u)); padding-left: calc(14 * var(--u)); padding-right: calc(14 * var(--u)); }
+html.tv .sx-seg input:focus + span, html.tv .sx-seg input:focus-visible + span { outline: calc(4 * var(--u)) solid var(--acc); outline-offset: calc(2 * var(--u)); }
+/* one look for what is chosen: pictures get a ring, buttons turn white */
+html.tv #page *, html.tv #modal *, html.tv #popup *, html.tv .sheet * { text-transform: none !important; }
+html.tv #page .pill.white:not(:focus), html.tv #page .pill:not(.ghost):not(:focus) { background: var(--chip-h); color: var(--fg); }
+html.tv #page .chip.on:not(:focus), html.tv #page .ctabs a.on:not(:focus) { background: var(--acc-soft); color: var(--fg); }
+html.tv #page .pill:focus, html.tv #page .chip:focus, html.tv #page .subbtn:focus, html.tv #page .side-btn:focus, html.tv #page .ctabs a:focus, html.tv #page .icon-btn:focus, html.tv #page .ib:focus { outline: none; background: var(--on); color: var(--on-fg); border-color: var(--on); }
+html.tv #modal .pill:focus, html.tv #modal .lang:focus, html.tv #modal .dh button:focus, html.tv #modal .savelist button:focus { outline: none; background: var(--on); color: var(--on-fg); }
+/* headings, and lists as the same three in a row as the start page */
+html.tv #page .trend-head h1, html.tv #page .trend-head h2, html.tv #page .hist-main > h2, html.tv #page .shelf-h, html.tv #page .feedhead h2, html.tv #page .sec { font-size: calc(36 * var(--u)); line-height: calc(46 * var(--u)); font-weight: 700; margin: 0 0 calc(24 * var(--u)); }
+html.tv #page .results > .sec:not(:first-child) { margin-top: calc(12 * var(--u)); }
+html.tv #page .results { max-width: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: calc(36 * var(--u)); row-gap: calc(44 * var(--u)); }
+html.tv #page .results > :not(.card), html.tv #page .results > .card.chan { grid-column: 1 / -1; }
+html.tv #page .results > .card.row { display: block; margin: 0; padding: 0; }
+html.tv #page .results > .card.row > .th { display: block; width: 100%; max-width: none; border-radius: calc(18 * var(--u)); }
+html.tv #page .results > .card.row > .tx { padding: 0; margin-top: calc(16 * var(--u)); }
+html.tv #page .results > .card.row .d { display: none; }
+html.tv #page .card.row .t { font-size: calc(28 * var(--u)); line-height: calc(36 * var(--u)); max-height: calc(72 * var(--u)); font-weight: 600; }
+html.tv #page .card.row .by, html.tv #page .card.row .s, html.tv #page .card.chan .s { font-size: calc(22 * var(--u)); line-height: calc(31 * var(--u)); }
+html.tv #page .card.row .dur { font-size: calc(21 * var(--u)); line-height: calc(26 * var(--u)); }
+html.tv #page .card.row .chl { padding: 0; margin: calc(2 * var(--u)) 0 0; }
+html.tv #page .card.row .chl > a:not(.by) { display: none; }
+html.tv #page .card.chan { margin: 0; padding: calc(20 * var(--u)) calc(28 * var(--u)); border-radius: calc(24 * var(--u)); background: var(--box); display: flex; align-items: center; gap: calc(32 * var(--u)); }
+html.tv #page .card.chan .cth { width: auto; flex: none; border-radius: 50%; }
+html.tv #page .card.chan .cth .av { width: calc(128 * var(--u)); height: calc(128 * var(--u)); }
+html.tv #page .card.chan .tx { flex: 1; min-width: 0; }
+html.tv #page .card.chan .t { font-size: calc(32 * var(--u)); line-height: calc(42 * var(--u)); text-align: -webkit-match-parent; text-align: match-parent; }
+html.tv #page .card.chan .d { font-size: calc(22 * var(--u)); line-height: calc(31 * var(--u)); }
+html.tv #page .bd i { font-size: calc(18 * var(--u)); line-height: calc(26 * var(--u)); padding: 0 calc(10 * var(--u)); }
+html.tv .histpage { max-width: none; flex-direction: column-reverse; gap: calc(32 * var(--u)); }
+html.tv .hist-side { width: 100%; position: static; display: flex; flex-direction: row; align-items: center; gap: calc(16 * var(--u)); padding: 0; margin: 0; }
+html.tv .hist-side .hs { flex: 1; max-width: calc(620 * var(--u)); height: calc(60 * var(--u)); margin: 0; }
+html.tv .hist-side .hs input { font-size: calc(24 * var(--u)); }
+html.tv #page .hs input:focus, html.tv #page .m-search input:focus { outline: none; }
+html.tv #page .hs:focus-within, html.tv #page .m-search:focus-within { box-shadow: 0 0 0 calc(4 * var(--u)) var(--acc); }
+html.tv #page .side-btn { width: auto; height: calc(60 * var(--u)); margin: 0; padding: 0 calc(26 * var(--u)); border-radius: calc(30 * var(--u)); font-size: calc(22 * var(--u)); background: var(--chip); }
+html.tv #page .side-btn .ic { width: calc(30 * var(--u)); height: calc(30 * var(--u)); }
+html.tv #page .ctabs { padding: calc(8 * var(--u)) 0; margin: 0 0 calc(28 * var(--u)); gap: calc(12 * var(--u)); background: none; }
+html.tv #page .ctabs a { height: calc(60 * var(--u)); padding: 0 calc(30 * var(--u)); border-radius: calc(30 * var(--u)); font-size: calc(25 * var(--u)); }
+html.tv #page .ch-head { padding: 0 0 calc(20 * var(--u)); background: none; gap: calc(32 * var(--u)); }
+html.tv #page .ch-head .av { width: calc(140 * var(--u)); height: calc(140 * var(--u)); }
+html.tv #page .ch-head h1 { font-size: calc(46 * var(--u)); line-height: calc(56 * var(--u)); }
+html.tv #page .ch-head .s, html.tv #page .ch-head .d, html.tv #page .ch-head p { font-size: calc(22 * var(--u)); line-height: calc(31 * var(--u)); }
+/* a playlist: room round the row that is chosen */
+html.tv .plpage { gap: calc(56 * var(--u)); max-width: none; }
+html.tv #page .pl-hero { width: calc(480 * var(--u)); flex: none; }
+html.tv #page .pl-hero h1 { font-size: calc(40 * var(--u)); line-height: calc(50 * var(--u)); }
+html.tv #page .pl-hero .s, html.tv #page .pl-hero .pl-by, html.tv #page .pl-hero .pl-desc { font-size: calc(22 * var(--u)); line-height: calc(31 * var(--u)); }
+html.tv #page .pl-cover { pointer-events: none; }
+html.tv #page .pl-cover span { display: none; }
+html.tv #page .pl-btns { display: flex; flex-wrap: wrap; gap: calc(14 * var(--u)); }
+html.tv #page .pl-btns .pill { margin: 0; }
+html.tv #page .pl-btns .pill:not(:focus) { background: rgba(0,0,0,.55); color: #fff; }
+html.tv #page .pl-list { padding: calc(12 * var(--u)) 0 0; min-width: 0; }
+html.tv #page .plrow { display: flex; align-items: center; margin: 0 0 calc(40 * var(--u)); padding: 0; background: none; }
+html.tv #page .plrow .idx { flex: none; width: calc(56 * var(--u)); margin: 0 calc(28 * var(--u)) 0 0; font-size: calc(24 * var(--u)); text-align: end; }
+html.tv #page .card.row.slim { flex: 1; min-width: 0; margin: 0; padding: 0; gap: calc(36 * var(--u)); align-items: center; }
+html.tv #page .card.row.slim > .th { flex: none; width: calc(360 * var(--u)); border-radius: calc(16 * var(--u)); }
+html.tv #page .card.row.slim > .tx { flex: 1; min-width: 0; padding: 0; }
+/* the menu of a video, and small dialogs */
+html.tv #popup .mi { height: auto; min-height: calc(68 * var(--u)); padding: calc(6 * var(--u)) calc(24 * var(--u)); gap: calc(22 * var(--u)); border-radius: calc(16 * var(--u)); font-size: calc(25 * var(--u)); line-height: calc(34 * var(--u)); }
+html.tv #popup .mi:focus { outline: none; background: var(--on); color: var(--on-fg); }
+html.tv #popup { min-width: calc(520 * var(--u)); max-width: calc(760 * var(--u)); padding: calc(12 * var(--u)); border-radius: calc(24 * var(--u)); }
+html.tv #popup .mi .ic { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+html.tv #popup .mi:focus .ic { color: inherit; }
+html.tv #popup hr { margin: calc(8 * var(--u)) 0; }
 html.tv .nx { width: calc(1180 * var(--u)); max-width: none; }
 html.tv .nx-b button:focus, html.tv .ytp-err button:focus { outline: none; background: #fff; color: #0f0f0f; }
+html.tv #page .empty .pill { margin-top: calc(24 * var(--u)); }
+html.tv #page .empty > .ic { width: calc(96 * var(--u)); height: calc(96 * var(--u)); }
+/* Shorts */
 html.tv .ytp.shorts .ytp-tvhint { display: none !important; }
 html.tv .ytp.shorts:focus { outline: none; }
+html.tv .short-slide { gap: calc(36 * var(--u)); padding: calc(24 * var(--u)) 0; }
+html.tv .ss-act { gap: calc(18 * var(--u)); }
+html.tv .ss-act .shr { display: none; }
+html.tv .sa { width: calc(130 * var(--u)); font-size: calc(21 * var(--u)); line-height: calc(28 * var(--u)); }
+html.tv .sa .ic { width: calc(80 * var(--u)); height: calc(80 * var(--u)); padding: calc(20 * var(--u)); }
+html.tv #page .sa:focus { outline: none; }
+html.tv .sa.on .ic { background: var(--chip); fill: var(--acc); color: var(--acc); }
+html.tv #page .sa:focus .ic { background: var(--on); fill: var(--on-fg); color: var(--on-fg); }
+html.tv #page .sa.on:focus .ic { fill: var(--on-acc); color: var(--on-acc); }
+html.tv .ss-t { font-size: calc(26 * var(--u)); line-height: calc(36 * var(--u)); }
+html.tv .ss-ch { gap: calc(14 * var(--u)); }
+html.tv .ss-ch b { font-size: calc(24 * var(--u)); }
+html.tv .ss-ch .av { width: calc(56 * var(--u)); height: calc(56 * var(--u)); }
+html.tv #page .ss-ch .subbtn:focus { background: var(--on); color: var(--on-fg); box-shadow: 0 0 0 calc(5 * var(--u)) var(--acc); }
+html.tv .sheet .sheet-in { max-width: calc(1100 * var(--u)); }
+html.tv .sheet .cm-text, html.tv .sheet .sheet-h b { font-size: calc(26 * var(--u)); line-height: calc(37 * var(--u)); }
+html.tv .sheet .cm-a, html.tv .sheet .cm-a span, html.tv .sheet .cm-h, html.tv .sheet .cm-more, html.tv .sheet .cm-act, html.tv .sheet .rep-btn { font-size: calc(21 * var(--u)); line-height: calc(29 * var(--u)); }
+/* the rest of the pages, to the same measure */
+html.tv #page .search-page { max-width: none; }
+html.tv #page .sp-top { border: 0; margin: 0 0 calc(24 * var(--u)); padding: 0; }
+html.tv #page .ch-body { padding: calc(8 * var(--u)) 0; }
+html.tv #page .ch-btns a[target], html.tv #page .ch-search button { display: none; }
+html.tv #page .ch-desc, html.tv #page .ch-desc button { font-size: calc(22 * var(--u)); line-height: calc(31 * var(--u)); }
+html.tv #page .ch-search input { width: calc(300 * var(--u)); height: calc(60 * var(--u)); padding: 0 calc(24 * var(--u)); border-radius: calc(30 * var(--u)); font-size: calc(23 * var(--u)); }
+html.tv #page .m-search input { font-size: calc(24 * var(--u)); }
+html.tv #page .m-search { height: calc(64 * var(--u)); border-radius: calc(32 * var(--u)); }
+html.tv #page .empty p { font-size: calc(27 * var(--u)); line-height: calc(40 * var(--u)); max-width: calc(900 * var(--u)); }
+html.tv #page .trend-head { align-items: center; margin: 0 0 calc(20 * var(--u)); }
+html.tv #page .trend-head h1 { margin: 0; }
+html.tv #page .subbtn:not(.on):not(:focus) { background: var(--acc); color: var(--acc-fg); }
+html.tv #page .card.short .th { border-radius: calc(18 * var(--u)); }
+html.tv #page .card.short .t { font-size: calc(25 * var(--u)); line-height: calc(33 * var(--u)); max-height: calc(66 * var(--u)); overflow: hidden; }
+html.tv #page .card.short .meta { margin-top: calc(16 * var(--u)); padding: 0; }
+/* round things keep a round ring, and white buttons need none */
 html.tv #page .ss-act .sa:focus, html.tv #page .nx-b button:focus, html.tv #page .ytp-err button:focus, html.tv #page .tvb button:focus { outline: none; }
+/* SponsorBlock's kinds, with their choice beside them */
+html.tv #page .sx-cat { min-width: 0; font-size: calc(21 * var(--u)); line-height: calc(28 * var(--u)); padding: calc(12 * var(--u)) calc(18 * var(--u)); }
+html.tv #page .sx-acct { gap: calc(14 * var(--u)); }
+html.tv #page .sx-acct .pill { margin: 0; }
+html.tv #page .sx-cat select { flex: none; min-width: 0; width: calc(340 * var(--u)); height: calc(50 * var(--u)); margin-left: auto; padding: 0 calc(16 * var(--u)); font-size: calc(21 * var(--u)); }
+html.tv #page .sx-cat > span { min-width: 0; }
+html.tv #page .ch-head, html.tv #page .ctabs, html.tv #page .ch-body { padding-left: calc(16 * var(--u)); padding-right: calc(16 * var(--u)); }
+html.tv .sx-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(14 * var(--u)); }
+html.tv #page .sx-tiles { grid-template-columns: repeat(auto-fill, minmax(calc(260 * var(--u)), 1fr)); }
+html.tv #page .sx-tiles a, html.tv #page .sx-tiles button, html.tv #page .sx-note { font-size: calc(21 * var(--u)); line-height: calc(29 * var(--u)); }
+/* what the ordinary page has, in the bar and the details */
 #tvd .tgs a:focus, #tvd .txt a:focus, #tvd .cm a:focus { background: var(--on); color: var(--on-fg); border-radius: calc(12 * var(--u)); box-shadow: 0 0 0 calc(5 * var(--u)) var(--on); }
+/* at a glance */
 #tvd .glance { margin: calc(24 * var(--u)) calc(8 * var(--u)) 0; padding: calc(18 * var(--u)); border: 0; border-radius: calc(20 * var(--u)); background: var(--chip); box-shadow: none; }
 #tvd .gl-h { padding: calc(6 * var(--u)) calc(12 * var(--u)); border-radius: calc(14 * var(--u)); font-size: calc(25 * var(--u)); line-height: calc(36 * var(--u)); }
 #tvd .gl-sub, #tvd .gl-hits small { font-size: calc(20 * var(--u)); line-height: calc(28 * var(--u)); }
@@ -2410,6 +2555,7 @@ html.tv #page .ss-act .sa:focus, html.tv #page .nx-b button:focus, html.tv #page
 #tvd .gl-find input { height: calc(58 * var(--u)); font-size: calc(23 * var(--u)); border-radius: calc(29 * var(--u)); padding: 0 calc(24 * var(--u)); }
 #tvd .gl-h:focus, #tvd .gl-kw .chip:focus, #tvd .gl-it:focus, #tvd .plp-it:focus, #tvd .plp-btns button:focus, #tvd .tr-it:focus, #tvd .tr-pick:focus { background: var(--on); color: var(--on-fg); }
 #tvd .gl-it:focus em, #tvd .tr-it:focus em, #tvd .plp-it:focus .s { color: var(--on-acc); }
+/* the list that plays */
 #tvd .plp { border: 0; border-radius: 0; background: none; box-shadow: none; }
 #tvd .plp-h { padding: 0 calc(12 * var(--u)) calc(14 * var(--u)); background: none; }
 #tvd .plp-h b { font-size: calc(27 * var(--u)); line-height: calc(36 * var(--u)); }
@@ -2428,12 +2574,14 @@ html.tv #page .ss-act .sa:focus, html.tv #page .nx-b button:focus, html.tv #page
 #tvd .plp-it .t { font-size: calc(22 * var(--u)); line-height: calc(30 * var(--u)); max-height: calc(60 * var(--u)); }
 #tvd .plp-it .s { font-size: calc(19 * var(--u)); line-height: calc(27 * var(--u)); }
 #tvd .plp-it .dur { font-size: calc(17 * var(--u)); line-height: calc(22 * var(--u)); }
+/* the words */
 #tvd .tr-lang { padding: calc(4 * var(--u)) calc(18 * var(--u)) calc(12 * var(--u)); color: var(--fg2); font-size: calc(21 * var(--u)); }
 #tvd .tvd-p > .tr-pick { align-items: center; width: auto; background: var(--chip); }
 #tvd .tr-pick .ic { width: calc(28 * var(--u)); height: calc(28 * var(--u)); margin-right: calc(12 * var(--u)); }
 #tvd .tvd-p > .tr-it { font-weight: 400; text-align: start; }
 #tvd .tr-it em { flex: none; width: calc(104 * var(--u)); font-style: normal; font-size: calc(21 * var(--u)); color: var(--tacc); }
 #tvd .tr-it.cur:not(:focus) { background: var(--acc-soft); }
+/* the chat beside a live stream */
 #tvd .tvd-p[data-p="chat"] { overflow: hidden; }
 #tvd .chat { height: 100%; border: 0; background: none; margin: 0; padding: 0; }
 #tvd .chat summary { display: none; }
@@ -2441,6 +2589,14 @@ html.tv #page .ss-act .sa:focus, html.tv #page .nx-b button:focus, html.tv #page
 #tvd .chat-list:focus { box-shadow: inset 0 0 0 calc(4 * var(--u)) #2dd4bf; }
 #tvd .chat-line { font-size: calc(23 * var(--u)); line-height: calc(32 * var(--u)); margin-bottom: calc(12 * var(--u)); }
 #tvd .chat-line img { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+@media (min-width: 1600px) { html.tv #modal .dlg { zoom: 1.5; max-height: 62vh; } }
+html.tv #modal .dlg.narrow { max-width: 420px; }
+html.tv .asktext { display: flex; gap: 12px; margin: 8px 0 4px; }
+html.tv .asktext input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: var(--chip); color: var(--fg); font: inherit; }
+html.tv .asktext input:focus { box-shadow: 0 0 0 3px var(--acc); }
+html.tv .ss-audio:focus { opacity: 1; background: #fff; color: #0f0f0f; }
+html.tv .short-slide:focus-within .ss-audio:not([hidden]) { opacity: 1; }
+/* the end of a video: what could be next */
 html.tv .tve-top { display: flex; align-items: center; margin-bottom: calc(34 * var(--u)); }
 html.tv .tve-t { flex: 1; min-width: 0; margin-right: calc(40 * var(--u)); font-size: calc(34 * var(--u)); line-height: calc(44 * var(--u)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.tv .tve-top .nx-b { margin: 0; }
@@ -2466,8 +2622,78 @@ html.tv .tve .card .dur { font-size: calc(19 * var(--u)); line-height: calc(24 *
 #tvd .gl-it span { font-size: calc(23 * var(--u)); line-height: calc(32 * var(--u)); }
 #tvd .plp-it .ix .ic { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
 #tvd .plp-it:focus .ix, #tvd .plp-it:focus .t { color: inherit; }
+/* large dialogs in the middle: notifications, the filters of a search */
+html.tv #modal .dlg.tvwide { zoom: 1; box-sizing: border-box; width: calc(1240 * var(--u)); max-width: none; max-height: calc(940 * var(--u)); padding: calc(40 * var(--u)) calc(44 * var(--u)); border-radius: calc(32 * var(--u)); display: flex; flex-direction: column; overflow: hidden; }
+html.tv .dlg-h { flex: none; display: flex; align-items: center; gap: calc(18 * var(--u)); margin-bottom: calc(26 * var(--u)); }
+html.tv .dlg-h > b { flex: 1; font-size: calc(36 * var(--u)); line-height: calc(46 * var(--u)); }
+html.tv #modal .tvwide .pill { display: inline-flex; align-items: center; gap: calc(12 * var(--u)); height: calc(64 * var(--u)); margin: 0; padding: 0 calc(30 * var(--u)); border-radius: calc(32 * var(--u)); background: var(--chip-h); color: var(--fg); font-size: calc(25 * var(--u)); font-weight: 600; }
+html.tv .tvwide .ic { width: calc(32 * var(--u)); height: calc(32 * var(--u)); }
+html.tv #modal .tvwide .x { width: calc(64 * var(--u)); height: calc(64 * var(--u)); padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--chip); color: var(--fg); }
+html.tv #modal .tvwide .pill:focus, html.tv #modal .tvwide .x:focus, html.tv #modal .tvwide .chip:focus { outline: none; background: var(--on); color: var(--on-fg); }
+html.tv .bl { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 0 calc(-16 * var(--u)); }
+html.tv .bl-it { display: flex; align-items: center; padding: calc(16 * var(--u)); margin-bottom: calc(8 * var(--u)); border-radius: calc(22 * var(--u)); color: var(--fg); scroll-margin: calc(40 * var(--u)); }
+html.tv .bl-th { flex: none; width: calc(236 * var(--u)); height: calc(133 * var(--u)); object-fit: cover; border-radius: calc(14 * var(--u)); }
+html.tv .bl-tx { flex: 1; min-width: 0; margin: 0 calc(28 * var(--u)); }
+html.tv .bl-tx > b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: calc(28 * var(--u)); line-height: calc(37 * var(--u)); font-weight: 600; }
+html.tv .bl-by { display: flex; align-items: center; margin-top: calc(10 * var(--u)); color: var(--fg2); font-size: calc(23 * var(--u)); line-height: calc(32 * var(--u)); }
+html.tv .bl-by img { flex: none; width: calc(40 * var(--u)); height: calc(40 * var(--u)); margin-right: calc(14 * var(--u)); border-radius: 50%; }
+html.tv .bl .dot { flex: none; width: calc(16 * var(--u)); height: calc(16 * var(--u)); margin-right: calc(14 * var(--u)); border-radius: 50%; }
+html.tv .bl .new .dot { background: var(--acc); }
+html.tv #modal .bl-it:hover { background: var(--chip); }
+html.tv #modal .bl-it:focus { outline: none; border-radius: calc(22 * var(--u)); background: var(--on); color: var(--on-fg); transition: none; }
+html.tv #modal .bl-it:focus .bl-by { color: inherit; }
+html.tv #modal .bl-it.new:focus .dot { background: var(--on-acc); }
+html.tv .bl .sub { padding: calc(60 * var(--u)) 0; text-align: center; font-size: calc(27 * var(--u)); }
+html.tv .tf-r { display: flex; align-items: flex-start; margin-bottom: calc(26 * var(--u)); }
+html.tv .tf-r h4 { flex: none; width: calc(250 * var(--u)); margin: 0; padding-right: calc(20 * var(--u)); box-sizing: border-box; font-size: calc(25 * var(--u)); line-height: calc(60 * var(--u)); font-weight: 600; color: var(--fg2); }
+html.tv .tf-c { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: calc(14 * var(--u)); }
+html.tv #modal .tf .chip { height: calc(60 * var(--u)); margin: 0; padding: 0 calc(26 * var(--u)); border: 0; border-radius: calc(30 * var(--u)); background: var(--chip); color: var(--fg); font-size: calc(24 * var(--u)); font-weight: 500; }
+html.tv #modal .tf .chip.on:not(:focus) { background: var(--acc); color: var(--acc-fg); }
+html.tv #modal .tf .chip.on:focus { box-shadow: 0 0 0 calc(5 * var(--u)) var(--acc); }
+html.tv .tf-b { flex: none; display: flex; gap: calc(16 * var(--u)); margin: calc(10 * var(--u)) 0 0 calc(250 * var(--u)); }
+/* the words of a search over its results */
+html.tv #page .sp-top { display: flex; align-items: center; gap: calc(20 * var(--u)); }
+html.tv #page .sp-top .pill { flex: none; height: calc(76 * var(--u)); margin: 0; padding: 0 calc(34 * var(--u)); border-radius: calc(38 * var(--u)); }
+html.tv #page .sp-top .pill:not(:focus) { background: var(--chip); color: var(--fg); }
+html.tv #page .sp-q { flex: 1; min-width: 0; max-width: calc(1000 * var(--u)); height: calc(76 * var(--u)); display: flex; align-items: center; gap: calc(20 * var(--u)); padding: 0 calc(30 * var(--u)); border: 0; border-radius: calc(38 * var(--u)); background: var(--chip); color: var(--fg); font-size: calc(30 * var(--u)); font-weight: 600; text-align: start; }
+html.tv #page .sp-q span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.tv #page .sp-q .ic { flex: none; width: calc(34 * var(--u)); height: calc(34 * var(--u)); opacity: .75; }
+html.tv #page .sp-q:hover { background: var(--chip-h); }
+html.tv #page .sp-q:focus { outline: none; background: var(--on); color: var(--on-fg); }
+/* trends and found playlists: the same three in a row; tabs are chips, flush with the heading */
+html.tv #page .results > .rank, html.tv #page .results > .row-pl { grid-column: auto; display: block; min-width: 0; }
+html.tv #page .rank > b { display: none; }
+html.tv #page .rank > .card.row, html.tv #page .row-pl > .card.pl { display: block; margin: 0; padding: 0; }
+html.tv #page .rank > .card.row > .th, html.tv #page .row-pl > .card.pl > .th { display: block; width: 100%; max-width: none; border-radius: calc(18 * var(--u)); }
+html.tv #page .rank > .card.row > .tx, html.tv #page .row-pl .card.pl .meta { padding: 0; margin-top: calc(16 * var(--u)); }
+html.tv #page .rank .d { display: none; }
+html.tv #page .trend-head .ic, html.tv #page .trend-head .ic path { width: calc(46 * var(--u)); height: calc(46 * var(--u)); color: var(--acc) !important; fill: var(--acc) !important; }
+html.tv #page .ctabs a:not(.on):not(:focus) { background: var(--chip); color: var(--fg); }
+html.tv #page .trend-head + .ctabs { margin: 0 0 calc(32 * var(--u)); padding-left: 0; padding-right: 0; }
+html.tv #page .sp-top .pill { font-size: calc(27 * var(--u)); }
+html.tv #page .sp-top .pill .ic { width: calc(34 * var(--u)); height: calc(34 * var(--u)); margin-right: calc(8 * var(--u)); }
+html.tv body.tvsearch .sg .ic, html.tv body.tvsearch #sform .ic { width: calc(32 * var(--u)); height: calc(32 * var(--u)); flex: none; }
+html.tv body.tvsearch .sg .ic { margin-right: calc(10 * var(--u)); }
 #tvd .gl-it em { flex: none; width: calc(84 * var(--u)); min-width: 0; }
+/* the posts of a channel */
+html.tv #page .posts { max-width: calc(1240 * var(--u)); }
+html.tv #page .post { gap: calc(28 * var(--u)); margin: 0 0 calc(28 * var(--u)); padding: calc(32 * var(--u)); border-radius: calc(28 * var(--u)); font-size: calc(25 * var(--u)); line-height: calc(36 * var(--u)); }
+html.tv #page .post:focus { outline: calc(5 * var(--u)) solid var(--acc); outline-offset: calc(4 * var(--u)); }
+html.tv #page .post:hover:not(:focus) { background: var(--chip); }
+html.tv #page .post > .av { flex: none; width: calc(76 * var(--u)); height: calc(76 * var(--u)); }
+html.tv #page .post > div { flex: 1; min-width: 0; }
+html.tv #page .post .s { font-size: calc(22 * var(--u)); }
+html.tv #page .post > div > .s:last-child { display: flex; align-items: center; gap: calc(10 * var(--u)); }
+html.tv #page .post .pc { margin: calc(12 * var(--u)) 0; line-height: inherit; overflow-wrap: anywhere; }
+html.tv #page .post .pc a { color: var(--acc); }
+html.tv #page .post .pimg { display: block; max-height: calc(600 * var(--u)); margin: calc(20 * var(--u)) 0; border-radius: calc(18 * var(--u)); }
+html.tv #page .post .card.row { gap: calc(30 * var(--u)); margin: calc(20 * var(--u)) 0; padding: 0; align-items: center; }
+html.tv #page .post .card.row > .th { width: calc(400 * var(--u)); }
+html.tv #page .post .card.row .d, html.tv #page .post .card.row .bd { display: none; }
+/* short messages: the corner at the bottom, on the right; above the player's bar while that is open */
+html.tv #toast { left: auto; right: calc(48 * var(--u)); bottom: calc(48 * var(--u)); min-width: 0; max-width: calc(860 * var(--u)); box-sizing: border-box; padding: calc(22 * var(--u)) calc(34 * var(--u)); gap: calc(28 * var(--u)); border-radius: calc(24 * var(--u)); font-size: calc(26 * var(--u)); line-height: calc(36 * var(--u)); }
 html.tv body.tvfull.tvctl:not(.tvdet) #toast { right: calc(80 * var(--u)); bottom: calc(290 * var(--u)); }
+html.tv #toast button { color: var(--acc); font-size: inherit; }
 /* right to left (Arabic) */
 html[dir="rtl"].tv #page { padding-left: calc(64 * var(--u)); padding-right: calc(32 * var(--u)); }
 html[dir="rtl"].tv body[data-route="watch"] #page, html[dir="rtl"].tv body[data-route="shorts"] #page { padding: 0; }
@@ -2475,10 +2701,18 @@ html[dir="rtl"].tv body.tvsearch .sbox { border-radius: 0 calc(44 * var(--u)) ca
 html[dir="rtl"].tv body.tvsearch .sbtn { border-radius: calc(44 * var(--u)) 0 0 calc(44 * var(--u)); }
 html[dir="rtl"].tv #mguide span { margin-left: 0; margin-right: calc(26 * var(--u)); }
 html[dir="rtl"].tv .tv-bell i { left: auto; right: calc(44 * var(--u)); }
-html[dir="rtl"].tv #toast { right: auto; left: calc(64 * var(--u)); }
+html[dir="rtl"].tv #page .plrow .idx { margin: 0 0 0 calc(28 * var(--u)); }
+html[dir="rtl"].tv #page .sx-cat select { margin-left: 0; margin-right: auto; }
 [dir="rtl"] #tvd .plp-it .tx { margin-left: 0; margin-right: calc(18 * var(--u)); }
 [dir="rtl"] #tvd .tr-pick .ic { margin-right: 0; margin-left: calc(12 * var(--u)); }
 html[dir="rtl"].tv .tve-t { margin-right: 0; margin-left: calc(40 * var(--u)); }
 html[dir="rtl"].tv .tve-top .ic { margin-right: 0; margin-left: calc(12 * var(--u)); }
 html[dir="rtl"].tv .tve .card .dur { left: calc(10 * var(--u)); right: auto; }
+html[dir="rtl"].tv .bl-by img { margin-right: 0; margin-left: calc(14 * var(--u)); }
+html[dir="rtl"].tv .bl .dot { margin-right: 0; margin-left: calc(14 * var(--u)); }
+html[dir="rtl"].tv .tf-r h4 { padding-right: 0; padding-left: calc(20 * var(--u)); }
+html[dir="rtl"].tv .tf-b { margin: calc(10 * var(--u)) calc(250 * var(--u)) 0 0; }
+html[dir="rtl"].tv #page .sp-top .pill .ic { margin-right: 0; margin-left: calc(8 * var(--u)); }
+html[dir="rtl"].tv body.tvsearch .sg .ic { margin-right: 0; margin-left: calc(10 * var(--u)); }
+html[dir="rtl"].tv #toast { right: auto; left: calc(48 * var(--u)); }
 html[dir="rtl"].tv body.tvfull.tvctl:not(.tvdet) #toast { right: auto; left: calc(80 * var(--u)); }

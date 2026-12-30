@@ -971,7 +971,10 @@ var stdin_default = {
   "자세히": "Detail",
   "속도": "Kecepatan",
   "설명 · 댓글 · 채널": "Deskripsi, komentar, dan channel",
-  "설명이 없어요": "Tidak ada deskripsi"
+  "설명이 없어요": "Tidak ada deskripsi",
+  "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "Server tidak dapat dihubungi. Periksa jaringan lalu coba lagi",
+  "모두 읽음으로 표시": "Tandai semua sudah dibaca",
+  "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Tahan OK pada video untuk membuka menunya"
 };
 export {
   stdin_default as default

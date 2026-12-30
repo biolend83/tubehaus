@@ -1,5 +1,5 @@
-import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, localUrl, safeHtml, linkify, dropCache, PUBLIC, INSTANCE_PUBLIC, GUEST, signOut, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, STREAM_SERVERS, releaseUrl } from "./util.js";
-import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, hideImported, hiddenSettled, confirmDialog, refresh } from "./core.js";
+import { $, $$, el, esc, icon, api, lib, settings, local, toast, incognito, fmtTime, fmtViews, ago, thumb, normVideo, pickThumb, fmtCount, localUrl, safeHtml, linkify, dropCache, PUBLIC, INSTANCE_PUBLIC, GUEST, signOut, localLibrary, IPHONE, IPAD, siteName, KEEP, kept, modeReady, SERVER_SETTINGS, SERVER_VERSION, STREAM_SERVERS, releaseUrl } from "./util.js";
+import { state, card, metaLine, chAvatar, channelCard, playlistCard, norm, remember, known, fillProgress, clearWatchedCache, infinite, avatar, subBtn, isSub, navigate, popup, mi, videoMenu, dialog, loadLib, setList, pageCleanup, renderGuideSubs, blockChannel, hideVideos, hideImported, hiddenSettled, askText, confirmDialog, refresh } from "./core.js";
 import { SB_CATS } from "./player.js";
 import { SPEEDS } from "./speed.js";
 import { $t, LANG, LANGS, LOCALE, REGION, fmtShort, langLabel } from "./i18n.js";
@@ -56,7 +56,9 @@ function topicFallback(chip) {
     return norm(await api(`/api/v1/search?${query}`, { ttl: 3e5 }));
   }, settings, 12);
 }
-async function home(page, m, alive) {
+let homeLeft = null;
+async function home(page, m, alive, restoring) {
+  var _a;
   const chip = settings.calm ? "recent" : new URLSearchParams(location.search).get("chip") || "all";
   page.innerHTML = `<div class="chips">${CHIPS.map(([k, l]) => `<a class="chip ${k === chip ? "on" : ""}" href="/?chip=${k}" data-nav>${l}</a>`).join("")}</div>
     <div class="shorts-shelf" hidden></div><div data-ctx="home">${grid("home")}</div>`;
@@ -67,7 +69,9 @@ async function home(page, m, alive) {
   let pool = [];
   let more = null;
   if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
-  if (chip === "all") {
+  const key = (_a = window.history.state) == null ? void 0 : _a.k, was = restoring && key && (homeLeft == null ? void 0 : homeLeft.k) === key ? homeLeft : null;
+  if (was) pool = was.pool;
+  else if (chip === "all") {
     pool = (await homeMix()).filter((v) => matchesLanguage(v, settings));
   } else if (chip === "recent") {
     const f = await lib("feed", { ttl: 6e4 });
@@ -103,10 +107,14 @@ async function home(page, m, alive) {
   const step = () => {
     const part = pool.slice(i, i + 24);
     i += 24;
+    if ((homeLeft == null ? void 0 : homeLeft.pool) === pool) homeLeft.n = i;
     append(box, part, "grid", "");
     return i < pool.length;
   };
+  const upTo = (was == null ? void 0 : was.n) || 0;
+  if (chip === "all" && document.documentElement.classList.contains("tv")) homeLeft = { k: key, pool, n: 0 };
   step();
+  while (i < upTo && i < pool.length) step();
   infinite(box, async () => i < pool.length ? step() : more ? more() : false);
   if (chip === "all" && !settings.calm && !settings.hideShorts && settings.homeShorts !== false) later.push(shortsShelf($(".shorts-shelf", page), alive));
   return { settled: Promise.allSettled(later) };
@@ -296,23 +304,21 @@ async function search(page, m, alive) {
   const ranged = f.min_views !== "" || f.max_views !== "";
   const localMode = ranged || LOCAL_SORTS.has(f.sort);
   if (localMode) f.type = "video";
+  const tv = document.documentElement.classList.contains("tv");
   const query = (nf) => {
     const u = new URLSearchParams({ search_query: q });
     for (const [k, v] of Object.entries(nf)) {
       const s = Array.isArray(v) ? v.join(",") : v;
       if (s !== "" && !(k === "type" && s === "all") && !(k === "sort" && s === "relevance")) u.set(k, s);
     }
-    u.set("filters", "1");
+    if (!tv) u.set("filters", "1");
     return "/results?" + u;
   };
-  const open = sp.get("filters") === "1";
+  const open = sp.get("filters") === "1" && !tv;
   const active = (f.date ? 1 : 0) + (f.type !== "all" ? 1 : 0) + (f.duration ? 1 : 0) + f.features.length + (f.sort !== "relevance" ? 1 : 0) + (ranged ? 1 : 0);
-  page.innerHTML = `<div class="search-page"><div class="sp-top"><button class="pill ghost filt" aria-expanded="${open}">${$t("{0} 필터{1}", icon("tune"), active ? ` (${active})` : "")}</button></div>
-    <div class="filters"${open ? "" : " hidden"}></div><p class="search-note" role="status" hidden></p><div class="results"></div><button class="pill search-more" hidden>${$t("결과 더 불러오기")}</button></div>`;
-  const filt = $(".filters", page);
-  filt.innerHTML = Object.entries(FILTERS).map(([k, [title, opts]]) => `<div class="fcol"><h4>${title}</h4>${opts.map(([v, l]) => {
-    const on = k === "features" ? f.features.includes(v) : f[k] === v;
-    const nf = { ...f, features: [...f.features] };
+  const picked = (o, k, v) => {
+    const on = k === "features" ? o.features.includes(v) : o[k] === v;
+    const nf = { ...o, features: [...o.features] };
     if (k === "features") nf.features = on ? nf.features.filter((x) => x !== v) : [...nf.features, v];
     else nf[k] = on && v && k !== "type" && k !== "sort" ? "" : v;
     if (k === "type" && !["all", "video"].includes(v)) {
@@ -320,7 +326,15 @@ async function search(page, m, alive) {
       if (LOCAL_SORTS.has(nf.sort)) nf.sort = "relevance";
     }
     if (LOCAL_SORTS.has(nf.sort) || nf.min_views !== "" || nf.max_views !== "") nf.type = "video";
-    return `<a href="${esc(query(nf))}" data-nav class="${on ? "on" : ""}">${l}${on && v && k !== "type" && k !== "sort" ? " " + icon("close") : ""}</a>`;
+    return nf;
+  };
+  const words = tv ? `<button class="sp-q" aria-label="${$t("검색")}: ${esc(q)}">${icon("search")}<span dir="auto">${esc(q)}</span>${icon("keyboard")}</button>` : "";
+  page.innerHTML = `<div class="search-page"><div class="sp-top">${words}<button class="pill ghost filt" aria-expanded="${open}">${$t("{0} 필터{1}", icon("tune"), active ? ` (${active})` : "")}</button></div>
+    <div class="filters"${open ? "" : " hidden"}></div><p class="search-note" role="status" hidden></p><div class="results"></div><button class="pill search-more" hidden>${$t("결과 더 불러오기")}</button></div>`;
+  const filt = $(".filters", page);
+  filt.innerHTML = Object.entries(FILTERS).map(([k, [title, opts]]) => `<div class="fcol"><h4>${title}</h4>${opts.map(([v, l]) => {
+    const on = k === "features" ? f.features.includes(v) : f[k] === v;
+    return `<a href="${esc(query(picked(f, k, v)))}" data-nav class="${on ? "on" : ""}">${l}${on && v && k !== "type" && k !== "sort" ? " " + icon("close") : ""}</a>`;
   }).join("")}</div>`).join("") + `<form class="view-range fcol"><h4>${$t("조회수 범위")}</h4>
     <label>${$t("최소 조회수")}<input name="min_views" type="number" min="0" step="1" inputmode="numeric" value="${f.min_views}" placeholder="0"></label>
     <label>${$t("최대 조회수")}<input name="max_views" type="number" min="0" step="1" inputmode="numeric" value="${f.max_views}" placeholder="${esc($t("제한 없음"))}"></label>
@@ -340,6 +354,12 @@ async function search(page, m, alive) {
     filt.hidden = !filt.hidden;
     e.currentTarget.setAttribute("aria-expanded", String(!filt.hidden));
   };
+  if (tv) import("./tvhome.js").then((m2) => {
+    if (!alive()) return;
+    $(".sp-q", page).onclick = (e) => m2.openSearch(e.currentTarget);
+    const views = [$t("최소 조회수"), [["", $t("전체")], ...[1e4, 1e5, 1e6].map((n) => [String(n), fmtCount(n) + "+"])]];
+    $(".filt", page).onclick = () => m2.filterDialog(FILTERS, f, views, picked, (nf) => navigate(query(nf)));
+  });
   const box = $(".results", page), note = $(".search-note", page), more = $(".search-more", page);
   box.innerHTML = skelRows();
   let pg = 1;
@@ -510,7 +530,7 @@ async function channel(page, m, alive) {
       const r = await api(`/api/v1/channels/${ucid}/community`, { ttl: 6e5 });
       body.innerHTML = `<div class="posts">${(r.comments || []).map((p) => {
         var _a2, _b2, _c2;
-        return `<div class="post">${avatar(av, "sm")}<div><b dir="auto">${esc(p.author)}</b> <span class="s">${esc(p.publishedText || "")}</span>
+        return `<div class="post"${document.documentElement.classList.contains("tv") ? ` data-tvfocus tabindex="0"` : ""}>${avatar(av, "sm")}<div><b dir="auto">${esc(p.author)}</b> <span class="s">${esc(p.publishedText || "")}</span>
         <div class="pc">${safeHtml(p.contentHtml || esc(p.content))}</div>
         ${((_a2 = p.attachment) == null ? void 0 : _a2.imageThumbnails) ? `<img class="pimg" loading="lazy" src="${esc(pickThumb(p.attachment.imageThumbnails, 600))}">` : ""}
         ${((_b2 = p.attachment) == null ? void 0 : _b2.type) === "video" && p.attachment.videoId ? card(remember([normVideo(p.attachment)])[0], "row") : ""}
@@ -790,7 +810,7 @@ async function playlist(page, m, alive, restoring) {
     navigate("/feed/playlists", { replace: true });
   });
   (_h = $(".ren", page)) == null ? void 0 : _h.addEventListener("click", async () => {
-    const t = prompt($t("새 이름"), p.title);
+    const t = await askText($t("새 이름"), p.title);
     if (!t || !t.trim()) return;
     const r = await lib("pl/rename", { method: "POST", body: { id, title: t.trim() } });
     state.lib.playlists[id] = r.playlist;
@@ -899,7 +919,7 @@ async function channelsMgr(page) {
     });
     const nb = $(".grp-new", page);
     if (nb) nb.onclick = async () => {
-      const n = (prompt($t("새 그룹 이름")) || "").trim().slice(0, 100);
+      const n = (await askText($t("새 그룹 이름"))).trim().slice(0, 100);
       if (!n) return;
       if (!(state.lib.groups || []).some((g) => g.name === n)) await saveGroups([...state.lib.groups || [], { name: n, channels: [] }]);
       draw();
@@ -1186,7 +1206,7 @@ async function playlists(page) {
     navigate(b.dataset.on ? `/playlist?list=${encodeURIComponent(id)}` : "/feed/playlists", { replace: !b.dataset.on });
   });
   $(".newpl", page).onclick = async () => {
-    const t = prompt($t("새 재생목록 이름"));
+    const t = await askText($t("새 재생목록 이름"));
     if (!t || !t.trim()) return;
     const r = await lib("pl/new", { method: "POST", body: { title: t.trim() } });
     state.lib.playlists[r.id] = r.playlist;
@@ -1282,7 +1302,7 @@ function settingsPage(page) {
       ${row($t("어두울 때"), seg("themeDark", [["dark", $t("어두운 테마"), "dark"], ["spatial", $t("유리 테마"), "sparkle"]]), "", "wide sx-systh" + (S.theme === "system" ? "" : " off"))}
       ${row($t("디자인"), seg("look", [["2", "TubeHaus 1.5", "sparkle"], ["1", $t("기본"), "tune"]]), $t("유리 테마에서는 기본 디자인이에요"), "wide")}
       ${tog("smart", $t("이 영상 한눈에"), $t("영상 아래에 자주 나오는 말과 중요한 순간 · 이 브라우저에서 자막으로 만들어요"))}
-      ${tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
+      ${document.documentElement.classList.contains("tv") ? "" : tog("ambient", $t("앰비언트 모드"), $t("영상 색이 플레이어 뒤로 은은하게 번져요 (어두운 테마)"))}
       ${PUBLIC ? "" : tog("trTitles", $t("제목 번역"), $t("다른 글자로 쓰인 영상 제목을 내 언어로 보여줘요. 제목이 이 서버를 거쳐 번역기(구글)로 가요"))}
       ${tog("hideMusic", $t("음악 탭 숨기기"))}
       ${tog("hideShorts", $t("쇼츠 숨기기"), $t("쇼츠 탭과 쇼츠 영상을 어디에도 보여주지 않아요"))}

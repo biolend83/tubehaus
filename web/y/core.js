@@ -581,15 +581,16 @@ function dropCard(c) {
 export function videoMenu(anchor, v, ctx = {}) {
   const inHist = !!ctx.hist && !anchor.closest?.(".card")?.dataset.unwatched;
   let watched = isWatched(v.id, inHist);
+  const tv = document.documentElement.classList.contains("tv");      // it has no clipboard, and nowhere to put a file but the server
   const items = [
     player.info && player.info.videoId !== v.id && player.mode !== "shorts" && !queue.otherList ? mi("next", "next", $t("다음에 재생")) : "",
     mi("queue", "playlists", $t("현재 재생목록에 추가")),
     mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
     mi("wl", "later", inList("wl", v.id) ? $t("나중에 볼 동영상에서 삭제") : $t("나중에 볼 동영상에 저장")),
     mi("save", "save", $t("재생목록에 저장")),
-    v.live || PUBLIC || INSTANCE_PUBLIC ? "" : mi("dl", "download", $t("오프라인 저장 (다운로드)")),
-    mi("share", "share", $t("공유")),
-    PUBLIC ? "" : mi("cast", "tv", $t("TV로 보내기")),
+    v.live || PUBLIC || INSTANCE_PUBLIC || (tv && !KEEP) ? "" : mi("dl", "download", $t(tv ? "오프라인 저장" : "오프라인 저장 (다운로드)")),
+    tv ? "" : mi("share", "share", $t("공유")),
+    PUBLIC || tv ? "" : mi("cast", "tv", $t("TV로 보내기")),
     "<hr>",
     ctx.hist ? mi("unhist", "trash", $t("시청 기록에서 삭제")) : "",
     ctx.pl ? mi("unpl", "trash", $t("재생목록에서 삭제")) : "",
@@ -659,6 +660,17 @@ export function dialog(html, { cls = "", onClose } = {}) {
   return { box, close };
 }
 
+/** a line of text from the viewer: the browser's own box, on a TV (whose app may have none) one of ours; "" when left */
+export function askText(title, value = "") {
+  if (!document.documentElement.classList.contains("tv")) return Promise.resolve(prompt(title, value) || "");
+  return new Promise((resolve) => {
+    let out = "";
+    const { box, close } = dialog(`<div class="dh"><b>${esc(title)}</b><button data-close>${icon("close")}</button></div>
+      <form class="asktext"><input maxlength="150" value="${esc(value)}" aria-label="${esc(title)}"><button class="pill">OK</button></form>`, { cls: "narrow", onClose: () => resolve(out) });
+    $("form", box).onsubmit = (e) => { e.preventDefault(); out = $("input", box).value; close(); };
+    setTimeout(() => $("input", box).focus(), 50);
+  });
+}
 /** a yes/no question in the app's own dialog instead of the browser's confirm(), styled like YouTube's
     "Unsubscribe from …?": the question, then Cancel and the action (in blue) on the right. Resolves true only
     for the action; Cancel, Escape and a click outside resolve false */
@@ -757,7 +769,8 @@ export async function downloadDialog(v) {
   let tr = tracks[0], hd = [], direct = [];
   const picks = (tracks.length > 1 ? `<label>${$t("오디오 트랙")}<select class="dl-at">${tracks.map((t, i) => `<option value="${i}">${esc(t.label)}</option>`).join("")}</select></label>` : "") +
     (caps.length ? `<label>${$t("자막")}<select class="dl-cc"><option value="">${$t("넣지 않음")}</option>${caps.map((c, i) => `<option value="${i}">${esc(c.label)}</option>`).join("")}</select></label>` : "");
-  const keepBox = KEEP && !PUBLIC ? `<label class="dlkeep"><input type="checkbox" class="dl-keep">${$t("서버에 보관 (모든 기기에서 서버 파일로 재생)")}</label>` : "";
+  const tv = document.documentElement.classList.contains("tv");      // a TV has nowhere to put a file: the server keeps it
+  const keepBox = KEEP && !PUBLIC ? `<label class="dlkeep"><input type="checkbox" class="dl-keep"${tv ? " checked disabled" : ""}>${$t("서버에 보관 (모든 기기에서 서버 파일로 재생)")}</label>` : "";
   body.innerHTML = (picks ? `<div class="dlpick">${picks}</div>` : "") + keepBox + `<div class="dlopts"></div>` +
     `<div class="dlprog" hidden><div class="dlbar"><i></i></div><div class="dltxt"></div></div>` +
     `<p class="hint">${$t("영상과 소리를 서버가 받아서 한 파일로 합친 다음 내려줘요. 창을 닫아도 서버에서 계속 준비하고, 다 되면 알려줘요.")}</p>`;
@@ -780,8 +793,8 @@ export async function downloadDialog(v) {
       hd.push({ v: f.itag, a: a.itag, ext: webm ? "webm" : "mp4", label: `${f.qualityLabel || h + "p"}`, sub: codec, size: (+f.clen || 0) + (+a.clen || 0), h });
     }
     direct = [];
-    if (m4a) direct.push({ itag: m4a.itag, label: `${$t("음악만 · M4A {0}kbps", Math.round(m4a.bitrate / 1000))}`, ext: "m4a", size: m4a.clen });
-    if (opus) direct.push({ itag: opus.itag, label: `${$t("음악만 · Opus {0}kbps", Math.round(opus.bitrate / 1000))}`, ext: "webm", size: opus.clen });
+    if (m4a && !tv) direct.push({ itag: m4a.itag, label: `${$t("음악만 · M4A {0}kbps", Math.round(m4a.bitrate / 1000))}`, ext: "m4a", size: m4a.clen });
+    if (opus && !tv) direct.push({ itag: opus.itag, label: `${$t("음악만 · Opus {0}kbps", Math.round(opus.bitrate / 1000))}`, ext: "webm", size: opus.clen });
     // the original sound comes straight from YouTube; another track has to be picked out by the server
     opts.innerHTML =
       (hd.length ? `<div class="dlsec">${$t("동영상 (소리 포함)")}</div>` + hd.map((o, i) =>
@@ -940,7 +953,9 @@ export async function render() {
     try { await fn(page, m, () => seq === renderSeq, restoring); }   // restoring: back (or forward) to it
     catch (e) {
       console.error(e);
-      if (seq === renderSeq) page.innerHTML = `<div class="empty">${icon("info")}<p>${esc(e.message || $t("문제가 생겼어요"))}</p><button class="pill" onclick="location.reload()">${$t("다시 시도")}</button></div>`;
+      if (seq === renderSeq) page.innerHTML = `<div class="empty">${icon("info")}<p>${esc(e instanceof TypeError ? $t("서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요") : e.message || $t("문제가 생겼어요"))}</p><button class="pill again">${$t("다시 시도")}</button></div>`;
+      // only this page again: without the server a reload would leave nothing at all
+      if (seq === renderSeq) $(".again", page).onclick = () => render();
     }
     if (restoring && seq === renderSeq) restoreScroll();
     if (seq === renderSeq) dispatchEvent(new CustomEvent("routed"));

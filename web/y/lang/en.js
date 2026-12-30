@@ -974,4 +974,7 @@ export default {
  "속도": "Speed",
  "설명 · 댓글 · 채널": "Description, comments and channel",
  "설명이 없어요": "No description",
+ "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "The server can't be reached. Check the network and try again",
+ "모두 읽음으로 표시": "Mark all as read",
+ "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Hold OK on a video to open its menu",
 };

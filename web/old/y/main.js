@@ -7,6 +7,7 @@ import * as P from "./pages.js";
 import * as MU from "./music.js";
 import { watch, shorts, initMini, dockMini, stopPlayer, playMini } from "./watch.js";
 import { initTV } from "./tv.js";
+import { unread } from "./bell.js";
 import { initDeArrow } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
 import { startReceiver, deviceName } from "./cast.js";
@@ -195,6 +196,7 @@ q.addEventListener("blur", () => setTimeout(() => {
   document.body.classList.remove("searching");
 }, 150));
 q.addEventListener("keydown", (e) => {
+  var _a;
   if (sugg.hidden || !sItems.length) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
@@ -202,6 +204,21 @@ q.addEventListener("keydown", (e) => {
     if (sIdx >= sItems.length) sIdx = -1;
     $$(".sg", sugg).forEach((x, i) => x.classList.toggle("on", i === sIdx));
     if (sIdx >= 0) q.value = sItems[sIdx];
+  }
+  if (document.documentElement.classList.contains("tv") && sIdx >= 0) {
+    const x = (_a = $$(".sg", sugg)[sIdx]) == null ? void 0 : _a.querySelector(".sg-x");
+    const rtl = document.documentElement.dir === "rtl", fwd = rtl ? "ArrowLeft" : "ArrowRight", rev = rtl ? "ArrowRight" : "ArrowLeft";
+    if (x && e.key === fwd) {
+      e.preventDefault();
+      x.classList.add("on");
+    } else if ((x == null ? void 0 : x.classList.contains("on")) && e.key === "Enter") {
+      e.preventDefault();
+      q.value = "";
+      x.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    } else if (x == null ? void 0 : x.classList.contains("on")) {
+      x.classList.remove("on");
+      if (e.key === rev) e.preventDefault();
+    }
   }
   if (e.key === "Escape") {
     sugg.hidden = true;
@@ -315,8 +332,7 @@ addEventListener("click", (e) => {
 async function bell() {
   try {
     const f = await lib("feed", { ttl: 12e4, quiet: true });
-    const seen = local.get("bellSeen", 0);
-    const fresh = f.items.filter((x) => x.published > seen && !x.short);
+    const fresh = f.items.filter((x) => !x.short && unread(x));
     const b = $("#bell .badge");
     b.textContent = fresh.length > 9 ? "9+" : fresh.length;
     b.hidden = !fresh.length;
@@ -345,6 +361,7 @@ $("#bell").onclick = async (e) => {
   );
 };
 setInterval(bell, 10 * 6e4);
+addEventListener("bellread", bell);
 incognito.set(incognito.on);
 $("#incog").onclick = () => {
   incognito.set(false);

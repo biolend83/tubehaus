@@ -1,8 +1,10 @@
 // The menu at the side on a TV: it opens with its names while the focus (or the pointer) is in it, and has search,
-// notifications, settings and the account in it, so there is no header. The arrows themselves are in tv.js.
+// notifications, settings and the account in it, so there is no header. The filters of a search are here too, as one
+// dialog (the notifications are in bell.js). The arrows themselves are in tv.js.
 import { $t } from "./i18n.js";
-import { $, icon } from "./util.js";
-import { closePopup } from "./core.js";
+import { $, $$, icon } from "./util.js";
+import { closePopup, dialog } from "./core.js";
+import { bellDialog } from "./bell.js";
 
 const menu = () => $("#mguide");
 const open = (on) => document.body.classList.toggle("railopen", on);
@@ -23,7 +25,9 @@ export function fromMenu() {
 
 // ---------------------------------------------------------------- search: the header's own box, alone on the screen
 export const searchOpen = () => document.body.classList.contains("tvsearch");
-function openSearch() {
+let opener = null;              // the words over the results, when the search was opened there
+export function openSearch(at) {
+  opener = at instanceof Element ? at : null;
   document.body.classList.add("tvsearch");
   const q = $("#q");
   q.focus();
@@ -32,7 +36,27 @@ function openSearch() {
 export function closeSearch() {
   document.body.classList.remove("tvsearch");
   $("#q").value = new URLSearchParams(location.search).get("search_query") || "";   // what was typed was not searched for
-  $(".tv-search", menu()).focus({ preventScroll: true });
+  (opener?.isConnected ? opener : $(".tv-search", menu())).focus({ preventScroll: true });
+}
+
+// ---------------------------------------------------------------- the filters of a search: one dialog, applied at once
+// not on a TV: what only glasses can show, and what YouTube lists by place or purchase
+const NOT_HERE = ["360", "vr180", "3d", "location", "purchased"];
+/** groups, views: the filters (pages.js); f: what is set now; rules(f, group, value): f with one changed; go(f): search with these */
+export function filterDialog(groups, f, views, rules, go) {
+  let now = f;
+  const all = [...Object.entries(groups).map(([k, [t, o]]) => [k, t, k === "features" ? o.filter(([v]) => !NOT_HERE.includes(v) || f.features.includes(v)) : o]), ["min_views", ...views]];
+  const on = (k, v) => (k === "features" ? now.features.includes(v) : String(now[k]) === v);
+  const { box, close } = dialog(`<div class="dlg-h"><b>${$t("{0} 필터{1}", "", "").trim()}</b><button class="x" data-close aria-label="${$t("닫기")}">${icon("close")}</button></div>
+    <div class="tf">${all.map(([k, t, o]) => `<div class="tf-r"><h4>${t}</h4><div class="tf-c">${o.map(([v, l]) => `<button class="chip" data-k="${k}" data-v="${v}">${l}</button>`).join("")}</div></div>`).join("")}</div>
+    <div class="tf-b"><button class="pill go">${$t("적용")}</button><button class="pill ghost reset">${$t("처음대로")}</button></div>`,
+  { cls: "tvwide", onClose: () => $(".filt")?.focus({ preventScroll: true }) });
+  const paint = () => $$(".chip", box).forEach((b) => { const x = on(b.dataset.k, b.dataset.v); b.classList.toggle("on", x); b.setAttribute("aria-pressed", x); });
+  $$(".chip", box).forEach((b) => (b.onclick = () => { now = rules(now, b.dataset.k, b.dataset.v); paint(); }));
+  $(".go", box).onclick = () => { close(); go(now); };
+  $(".reset", box).onclick = () => { now = { date: "", type: "all", duration: "", features: [], sort: "relevance", min_views: "", max_views: "" }; paint(); };
+  paint();
+  ($(".chip.on", box) || $(".chip", box)).focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- the menu
@@ -53,24 +77,24 @@ function link(route, href, ic, label) {
 async function headerPopup(button, id) {
   await $(id).onclick({ currentTarget: button });
   if (!popupShown()) return;
-  // it came late (the notifications are fetched) and the remote has moved on
+  // the remote has moved on meanwhile
   if (!menu().contains(document.activeElement) && !$("#popup").contains(document.activeElement)) return closePopup();
   const p = $("#popup"), m = menu().getBoundingClientRect(), b = button.getBoundingClientRect();
   p.style.left = (document.documentElement.dir === "rtl" ? m.left - p.offsetWidth - 12 : m.right + 12) + "px";
   p.style.top = Math.max(12, b.bottom - p.offsetHeight) + "px";
-  ($(".mi[data-a]", p) || $("a.nt", p) || $("a", p))?.focus({ preventScroll: true });
+  $(".mi[data-a]", p)?.focus({ preventScroll: true });
 }
 
 export function initTvHome() {
   const m = menu();
   const search = item("button", "tv-search", "search", $t("검색"));
-  search.onclick = openSearch;
+  search.onclick = () => openSearch();
   m.prepend(search);
   $('a[data-r="you"]', m).before(link("trending", "/feed/trending", "trending", $t("인기 급상승")));
 
   const bell = item("button", "end tv-bell", "bell", $t("알림")), count = document.createElement("i");
   bell.append(count);
-  bell.onclick = () => headerPopup(bell, "#bell");
+  bell.onclick = bellDialog;
   // incognito shows only while it is on, as in the header; a press ends it. It is switched on in the account's list
   const incog = item("button", "tv-incog", "incognito", $t("시크릿 모드 끄기"));
   incog.onclick = () => { $("#incog").onclick(); bell.focus({ preventScroll: true }); };

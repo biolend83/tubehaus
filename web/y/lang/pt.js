@@ -974,4 +974,7 @@ export default {
  "속도": "Velocidade",
  "설명 · 댓글 · 채널": "Descrição, comentários e canal",
  "설명이 없어요": "Sem descrição",
+ "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "Não foi possível conectar ao servidor. Verifique a rede e tente novamente",
+ "모두 읽음으로 표시": "Marcar tudo como lido",
+ "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Mantenha OK pressionado em um vídeo para abrir o menu",
 };
