@@ -5979,6 +5979,8 @@ class Engine(unittest.TestCase):
                         # hl=pt; "mi" is a million there, not in hl=it's likes or at the start of a word
                         ("26,8\xa0mi de inscritos", 26800000), ("694\xa0mi de visualizações", 694000000),
                         ("1,4\xa0bi de visualizações", 1400000000), ("56.925.840 Mi piace", 56925840), ("12 miễn phí", 12),
+                        # the same with the accent as a character of its own
+                        ("12 bi\u0301ceps", 12), ("12 mi\u0300", 12),
                         ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
                         ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000),
                         ("12.616 visualizzazioni", 12616), ("7,5K visualizzazioni", 7500), ("1,1\xa0Mln di visualizzazioni", 1100000),

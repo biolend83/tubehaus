@@ -14,7 +14,7 @@ _MULT = {"k": 1e3, "m": 1e6, "b": 1e9, "천": 1e3, "만": 1e4, "억": 1e8, "千"
          "mi": 1e6, "bi": 1e9, "jt": 1e6, "rb": 1e3, "bin": 1e3, "mn": 1e6, "md": 1e9,
          "ألف": 1e3, "آلاف": 1e3, "مليون": 1e6, "ملايين": 1e6, "مليار": 1e9, "مليارات": 1e9}
 # "mi" is a million in Portuguese, but Italian likes read "1.234 Mi piace"
-_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|тис|млн|млрд|mi\b(?!\s+piace)|bi\b|jt|rb|bin|mn|md|ألف|آلاف|مليون|ملايين|مليارات|مليار|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
+_NUM = re.compile(r"(\d+(?:[.,  ]\d+)*)\s*(lakh|crore|mil|mio|mln|mrd|tys|тыс|тис|млн|млрд|mi\b(?!\s+piace|[\u0300-\u036f])|bi\b(?![\u0300-\u036f])|jt|rb|bin|mn|md|ألف|آلاف|مليون|ملايين|مليارات|مليار|[kmb천만억千万萬亿億])?(?![a-z])", re.I)
 
 # hl=ar writes "25 مليون مشاهدة" (25M views), "717 ألف مشترك" (717K subscribers); some regions in Arabic-Indic digits
 # with their own decimal and thousands marks ("١٫٢ ألف")
