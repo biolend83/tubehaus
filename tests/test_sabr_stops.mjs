@@ -38,7 +38,7 @@ class SabrStream {
   }
   async abort() { this.dead = true; for (const k of ["video", "audio"]) try { this.trackCollection[k].output.controller.error(new Error("Stream aborted")); } catch { } }
 }
-const build = new Function("SabrStream", "buildSabrFormat", "prepare", "fetch", "Deno", "tracks", "sessions", "forbidden", "fkey", "log", "wake", "timeOf", "learnIndex",
+const build = new Function("resumable", "SabrStream", "buildSabrFormat", "prepare", "fetch", "Deno", "tracks", "sessions", "forbidden", "fkey", "log", "wake", "timeOf", "learnIndex",
   "getMinter", "turnedDown", "reloaded", "minter", "UA", "DIR", "AHEAD", "NEAR", "OPEN_IDLE_MS", "IDLE_MS", "DISK_MAX", "SESSION_MS", "SESSION_IDLE_MS", "setInterval", "lives", "liveSweep", "asks",
   code + "\nreturn { ensure, until, sweep, track, want, onDisk, where, readers, room: (n) => { DISK_MAX = n; } };");
 let asked = null;       // the format the questions to where() are about
@@ -46,7 +46,7 @@ const tracks = new Map(), logs = [];
 const written = [];      // (what was written to the disk, and whether anything still holds it)
 const fh = { seek: async () => { }, write: async (b) => { written.push(new WeakRef(b.buffer)); return b.length; }, close() { } };
 const wake = (t) => { const w = t.waiters; t.waiters = []; for (const f of w) f(); };
-const S = build(SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
+const S = build((s) => s, SabrStream, (f) => ({ ...f, hasAudio: false }), async () => ({ formats: new Map([["1", { itag: 1, mimeType: "video/mp4" }]]), sabrUrl: "", ustreamer: "", ver: "1" }),
   async () => ({ status: 200 }), { open: async () => fh, SeekMode: { Start: 0 }, remove: async () => { } }, tracks, new Map(), new Map(), (f) => String(f.itag),
   (...a) => logs.push(a.join(" ")), wake, (t, n) => Math.max(0, (n - 1000) / PIECE) * 1000, () => { },
   async () => null, () => { }, async () => ({}), null, "", "", 24e6, 6e6, 20 * 60e3, 2 * 60e3, 3e9, 4 * 3600e3, 6 * 60e3, () => { }, new Map(), () => { }, async (_, u) => ({ t: asked, start: 0, end: 4e7 - 1, length: 4e7, mime: "video/mp4", m: null }));

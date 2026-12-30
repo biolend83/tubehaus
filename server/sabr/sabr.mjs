@@ -21,6 +21,7 @@
 // The npm libraries (jsdom, bgutils-js, googlevideo: MIT) are bundled in vendor.mjs, so nothing is
 // downloaded when this runs (see build-vendor.mjs). yt-dlp's EJS solver (server/ejs, Unlicense) solves n.
 import { USER_AGENT, SabrStream, buildSabrFormat } from "./vendor-sabr.mjs";
+import { resumable } from "./resume.mjs";
 import vm from "node:vm";
 import { FROM, THREAD, fetch } from "./way.mjs";
 
@@ -546,6 +547,7 @@ async function fetchFrom(t, n, back, run) {
     },
   });
   if (run.replaced || t.run !== run || t.dead) { stream.abort().catch(() => {}); return run; }   // taken over while it was being made
+  resumable(stream, (h, n) => log("format", t.vid, t.key, "cut off in piece", h.segmentNum, "- went on after", n, "of", h.segmentLengthBytes, "bytes"));
   run.stream = stream; run.startMs = startMs;
   // YouTube's first word on the token: 1 = taken; anything else = turned down (a new minter for the next fetch)
   stream.on("streamProtectionStatusUpdate", (p) => {

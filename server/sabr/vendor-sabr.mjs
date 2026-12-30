@@ -2710,10 +2710,10 @@ var BufferedRange = {
       BufferedRange_UnknownMessage1.encode(message.field9, writer.uint32(74).fork()).join();
     }
     if (message.field11 !== void 0) {
-      BufferedRange_UnknownMessage2.encode(message.field11, writer.uint32(90).fork()).join();
+      TimeRange.encode(message.field11, writer.uint32(90).fork()).join();
     }
     if (message.field12 !== void 0) {
-      BufferedRange_UnknownMessage2.encode(message.field12, writer.uint32(98).fork()).join();
+      TimeRange.encode(message.field12, writer.uint32(98).fork()).join();
     }
     return writer;
   },
@@ -2783,14 +2783,14 @@ var BufferedRange = {
             if (tag !== 90) {
               break;
             }
-            message.field11 = BufferedRange_UnknownMessage2.decode(reader, reader.uint32());
+            message.field11 = TimeRange.decode(reader, reader.uint32());
             continue;
           }
           case 12: {
             if (tag !== 98) {
               break;
             }
-            message.field12 = BufferedRange_UnknownMessage2.decode(reader, reader.uint32());
+            message.field12 = TimeRange.decode(reader, reader.uint32());
             continue;
           }
         }
@@ -2806,12 +2806,12 @@ var BufferedRange = {
   }
 };
 function createBaseBufferedRange_UnknownMessage1() {
-  return { field1: [] };
+  return { adInfo: [] };
 }
 var BufferedRange_UnknownMessage1 = {
   encode(message, writer = new BinaryWriter()) {
-    for (const v of message.field1) {
-      BufferedRange_UnknownMessage1_UnknownInnerMessage.encode(v, writer.uint32(10).fork()).join();
+    for (const v of message.adInfo) {
+      BufferedRange_UnknownMessage1_AdInfo.encode(v, writer.uint32(10).fork()).join();
     }
     return writer;
   },
@@ -2832,7 +2832,7 @@ var BufferedRange_UnknownMessage1 = {
             if (tag !== 10) {
               break;
             }
-            message.field1.push(BufferedRange_UnknownMessage1_UnknownInnerMessage.decode(reader, reader.uint32()));
+            message.adInfo.push(BufferedRange_UnknownMessage1_AdInfo.decode(reader, reader.uint32()));
             continue;
           }
         }
@@ -2847,10 +2847,10 @@ var BufferedRange_UnknownMessage1 = {
     }
   }
 };
-function createBaseBufferedRange_UnknownMessage1_UnknownInnerMessage() {
+function createBaseBufferedRange_UnknownMessage1_AdInfo() {
   return { videoId: void 0, lmt: void 0 };
 }
-var BufferedRange_UnknownMessage1_UnknownInnerMessage = {
+var BufferedRange_UnknownMessage1_AdInfo = {
   encode(message, writer = new BinaryWriter()) {
     if (message.videoId !== void 0) {
       writer.uint32(10).string(message.videoId);
@@ -2869,7 +2869,7 @@ var BufferedRange_UnknownMessage1_UnknownInnerMessage = {
     reader.__tsProtoDecodeDepth = previousRecursionDepth + 1;
     try {
       const end = length === void 0 ? reader.len : reader.pos + length;
-      const message = createBaseBufferedRange_UnknownMessage1_UnknownInnerMessage();
+      const message = createBaseBufferedRange_UnknownMessage1_AdInfo();
       while (reader.pos < end) {
         const tag = reader.uint32();
         switch (tag >>> 3) {
@@ -2885,68 +2885,6 @@ var BufferedRange_UnknownMessage1_UnknownInnerMessage = {
               break;
             }
             message.lmt = reader.uint64().toString();
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      reader.__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  }
-};
-function createBaseBufferedRange_UnknownMessage2() {
-  return { field1: void 0, field2: void 0, field3: void 0 };
-}
-var BufferedRange_UnknownMessage2 = {
-  encode(message, writer = new BinaryWriter()) {
-    if (message.field1 !== void 0) {
-      writer.uint32(8).int32(message.field1);
-    }
-    if (message.field2 !== void 0) {
-      writer.uint32(16).int32(message.field2);
-    }
-    if (message.field3 !== void 0) {
-      writer.uint32(24).int32(message.field3);
-    }
-    return writer;
-  },
-  decode(input, length) {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = reader.__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    reader.__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === void 0 ? reader.len : reader.pos + length;
-      const message = createBaseBufferedRange_UnknownMessage2();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 8) {
-              break;
-            }
-            message.field1 = reader.int32();
-            continue;
-          }
-          case 2: {
-            if (tag !== 16) {
-              break;
-            }
-            message.field2 = reader.int32();
-            continue;
-          }
-          case 3: {
-            if (tag !== 24) {
-              break;
-            }
-            message.field3 = reader.int32();
             continue;
           }
         }
@@ -3594,6 +3532,107 @@ var MediaCapabilities_AudioFormatCapability = {
               break;
             }
             message.spatialCapabilityBitmask = reader.int32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      reader.__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  }
+};
+
+// node_modules/googlevideo/dist/protos/generated/video_streaming/partial_segment.js
+function createBasePartialSegment() {
+  return {
+    formatId: void 0,
+    lmt: void 0,
+    sequenceNumber: void 0,
+    timeRange: void 0,
+    offsetFromStartOfSegment: void 0,
+    estimatedDurationMs: void 0
+  };
+}
+var PartialSegment = {
+  encode(message, writer = new BinaryWriter()) {
+    if (message.formatId !== void 0) {
+      FormatId.encode(message.formatId, writer.uint32(10).fork()).join();
+    }
+    if (message.lmt !== void 0) {
+      writer.uint32(16).uint64(message.lmt);
+    }
+    if (message.sequenceNumber !== void 0) {
+      writer.uint32(24).int32(message.sequenceNumber);
+    }
+    if (message.timeRange !== void 0) {
+      TimeRange.encode(message.timeRange, writer.uint32(34).fork()).join();
+    }
+    if (message.offsetFromStartOfSegment !== void 0) {
+      writer.uint32(40).int32(message.offsetFromStartOfSegment);
+    }
+    if (message.estimatedDurationMs !== void 0) {
+      writer.uint32(48).uint64(message.estimatedDurationMs);
+    }
+    return writer;
+  },
+  decode(input, length) {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = reader.__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    reader.__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === void 0 ? reader.len : reader.pos + length;
+      const message = createBasePartialSegment();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+            message.formatId = FormatId.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+            message.lmt = reader.uint64().toString();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+            message.sequenceNumber = reader.int32();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+            message.timeRange = TimeRange.decode(reader, reader.uint32());
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+            message.offsetFromStartOfSegment = reader.int32();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+            message.estimatedDurationMs = reader.uint64().toString();
             continue;
           }
         }
@@ -4790,7 +4829,7 @@ function createBaseVideoPlaybackAbrRequest() {
     bufferedRanges: [],
     mediaStartTimeMs: void 0,
     videoPlaybackUstreamerConfig: void 0,
-    field6: void 0,
+    partialSegments: [],
     selectedAudioFormatIds: [],
     selectedVideoFormatIds: [],
     selectedCaptionFormatIds: [],
@@ -4815,13 +4854,13 @@ var VideoPlaybackAbrRequest = {
       BufferedRange.encode(v, writer.uint32(26).fork()).join();
     }
     if (message.mediaStartTimeMs !== void 0) {
-      writer.uint32(32).int64(message.mediaStartTimeMs);
+      writer.uint32(32).uint64(message.mediaStartTimeMs);
     }
     if (message.videoPlaybackUstreamerConfig !== void 0) {
       writer.uint32(42).bytes(message.videoPlaybackUstreamerConfig);
     }
-    if (message.field6 !== void 0) {
-      UnknownMessage1.encode(message.field6, writer.uint32(50).fork()).join();
+    for (const v of message.partialSegments) {
+      PartialSegment.encode(v, writer.uint32(50).fork()).join();
     }
     for (const v of message.selectedAudioFormatIds) {
       FormatId.encode(v, writer.uint32(130).fork()).join();
@@ -4893,7 +4932,7 @@ var VideoPlaybackAbrRequest = {
             if (tag !== 32) {
               break;
             }
-            message.mediaStartTimeMs = reader.int64().toString();
+            message.mediaStartTimeMs = reader.uint64().toString();
             continue;
           }
           case 5: {
@@ -4907,7 +4946,7 @@ var VideoPlaybackAbrRequest = {
             if (tag !== 50) {
               break;
             }
-            message.field6 = UnknownMessage1.decode(reader, reader.uint32());
+            message.partialSegments.push(PartialSegment.decode(reader, reader.uint32()));
             continue;
           }
           case 16: {
@@ -4978,88 +5017,6 @@ var VideoPlaybackAbrRequest = {
               break;
             }
             message.field1000.push(UnknownMessage2.decode(reader, reader.uint32()));
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      reader.__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  }
-};
-function createBaseUnknownMessage1() {
-  return { formatId: void 0, lmt: void 0, sequenceNumber: void 0, timeRange: void 0, field5: void 0 };
-}
-var UnknownMessage1 = {
-  encode(message, writer = new BinaryWriter()) {
-    if (message.formatId !== void 0) {
-      FormatId.encode(message.formatId, writer.uint32(10).fork()).join();
-    }
-    if (message.lmt !== void 0) {
-      writer.uint32(16).sint64(message.lmt);
-    }
-    if (message.sequenceNumber !== void 0) {
-      writer.uint32(24).int32(message.sequenceNumber);
-    }
-    if (message.timeRange !== void 0) {
-      TimeRange.encode(message.timeRange, writer.uint32(34).fork()).join();
-    }
-    if (message.field5 !== void 0) {
-      writer.uint32(40).int32(message.field5);
-    }
-    return writer;
-  },
-  decode(input, length) {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = reader.__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    reader.__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === void 0 ? reader.len : reader.pos + length;
-      const message = createBaseUnknownMessage1();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 10) {
-              break;
-            }
-            message.formatId = FormatId.decode(reader, reader.uint32());
-            continue;
-          }
-          case 2: {
-            if (tag !== 16) {
-              break;
-            }
-            message.lmt = reader.sint64().toString();
-            continue;
-          }
-          case 3: {
-            if (tag !== 24) {
-              break;
-            }
-            message.sequenceNumber = reader.int32();
-            continue;
-          }
-          case 4: {
-            if (tag !== 34) {
-              break;
-            }
-            message.timeRange = TimeRange.decode(reader, reader.uint32());
-            continue;
-          }
-          case 5: {
-            if (tag !== 40) {
-              break;
-            }
-            message.field5 = reader.int32();
             continue;
           }
         }
@@ -5147,7 +5104,8 @@ function createBaseNextRequestPolicy() {
     minAudioReadaheadMs: void 0,
     minVideoReadaheadMs: void 0,
     playbackCookie: void 0,
-    videoId: void 0
+    videoId: void 0,
+    sendInitialSabrRequest: void 0
   };
 }
 var NextRequestPolicy = {
@@ -5175,6 +5133,9 @@ var NextRequestPolicy = {
     }
     if (message.videoId !== void 0) {
       writer.uint32(66).string(message.videoId);
+    }
+    if (message.sendInitialSabrRequest !== void 0) {
+      writer.uint32(72).bool(message.sendInitialSabrRequest);
     }
     return writer;
   },
@@ -5245,6 +5206,13 @@ var NextRequestPolicy = {
               break;
             }
             message.videoId = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+            message.sendInitialSabrRequest = reader.bool();
             continue;
           }
         }
@@ -7526,6 +7494,7 @@ var SabrStream = class extends EventEmitterLike {
       selectedAudioFormatIds,
       selectedVideoFormatIds,
       selectedCaptionFormatIds: [],
+      partialSegments: [],
       videoPlaybackUstreamerConfig,
       streamerContext: {
         clientInfo,
@@ -7625,5 +7594,6 @@ var SabrStream = class extends EventEmitterLike {
 export {
   SabrStream,
   USER_AGENT,
+  VideoPlaybackAbrRequest,
   buildSabrFormat
 };
