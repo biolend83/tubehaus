@@ -175,6 +175,7 @@ function showSugg(items, hist = false) {
 }
 q.addEventListener("input", () => {
   clearTimeout(sTimer);
+  sTyped = q.value;
   const v = q.value.trim();
   $(".sclear").hidden = !q.value;
   if (!v) return showSugg(local.get("sh", []).slice(0, 12), true);
@@ -200,7 +201,7 @@ q.addEventListener("keydown", (e) => {
   if (sugg.hidden || !sItems.length) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    if (sIdx < 0 || q.value !== sItems[sIdx]) sTyped = q.value;
+    if (sIdx < 0) sTyped = q.value;
     (_a = $(".sg-x.on", sugg)) == null ? void 0 : _a.classList.remove("on");
     sIdx = (sIdx + (e.key === "ArrowDown" ? 1 : -1) + sItems.length + 1) % (sItems.length + 1) - 0;
     if (sIdx >= sItems.length) sIdx = -1;
