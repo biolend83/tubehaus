@@ -342,6 +342,15 @@ async def mini(r):
     ok("OK: large again, where it was", "v=vid00000004" in r.page.url and not await small(r) and await plays(r) and 0 < await r.time() - t < 5, r.page.url)
     await r.key("ArrowDown"); ok("with its bar as ever", await r.bar()); await r.key("Escape")
     await go(r, "/channel/" + CHANNEL); ok("over a channel", await small(r) and await plays(r) and "ytp" not in await foc(r), await foc(r)); await r.shot("mini-channel")
+    await r.page.evaluate("""() => { const c = document.querySelector('#page .card'), s = document.createElement('div'); s.className = 'shorts-row'; s.id = 'strip';
+        for (let i = 0; i < 12; i++) { const x = c.cloneNode(true); x.classList.add('short'); x.querySelector('.th').style.aspectRatio = '9 / 16'; s.append(x); }
+        const box = document.querySelector('#page .ch-body') || c.closest('.vgrid').parentElement; box.append(s); s.querySelector('.th').focus({ preventScroll: true }); s.scrollIntoView(); }"""); under = []
+    for _ in range(11):
+        await r.key("ArrowRight"); await r.wait(450)
+        o = await r.page.evaluate("""() => { const a = document.activeElement, r = a.getBoundingClientRect(), m = document.querySelector('#mini').getBoundingClientRect();
+            return a.closest('#strip') && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= m.top ? 0 : [r.left, r.right, r.top, r.bottom, m.top, a.className]; }""")
+        if o: under.append(o)
+    ok("nor in a row that goes on beyond the screen", not under, under); await r.shot("mini-strip")
     await go(r, "/settings"); ok("and over the settings", await small(r) and await plays(r)); await r.shot("mini-settings")
     await go(r, "/feed/history"); await start(r, "vid00000003"); ok("another video: large, in its place", await playing(r) == "vid00000003" and not await small(r) and path(r) == "/watch", await playing(r))
     await r.key("Escape"); await r.wait(1300); await setting(r, "miniStay", True); u = r.page.url; await start(r, "vid00000005")
@@ -358,8 +367,16 @@ async def minis(r):
     ok("its end: the next one counts down in it, the focus stays", await r.count("#mini .ytp-end.show") == 1 and f.startswith("vid"), f); await r.shot("mini-next"); await r.wait(10000)
     ok("and plays in it", await small(r) and await playing(r) != "vid00000002" and await plays(r) and path(r) == "/feed/history", await playing(r))
     await setting(r, "autoplay", False); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(3000); ok("Autoplay off: gone at the end", not await small(r))
+    await setting(r, "autoplay", True); await start(r, "vid00000003"); await leave(r); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(2500)
+    a = await r.count("#mini .ytp-end.show"); await r.page.evaluate("document.querySelector('#mini .mp-close').click()"); await r.wait(9000); ok("closed while it counts down: the next one does not come", a and path(r) == "/feed/history" and not await playing(r), r.page.url)
     await start(r, "vid00000001"); await leave(r); await into(r); await r.key("ArrowRight"); ok("beside it: close", await foc(r) == "mini:mp-close", await foc(r)); await r.key("Enter"); await r.wait(300)
     ok("closed, the page has the focus", not await small(r) and not await playing(r) and (await foc(r)).startswith("vid"), await foc(r)); ok("and the row ends as ever", not await into(r), await foc(r))
+    # the last page of its list is still loading when it ends, and there is nothing on it; or the server is away
+    for name, way in (("empty", "pl.next = null; return false;"), ("not to be had", "throw new Error('away');")):
+        await go(r, "/watch?v=vid00000003&list=HP1&index=4", 3500)
+        await r.page.evaluate("async () => { const { watchState: W } = await import('/y/watch.js'), pl = W.pl; pl.videos = pl.videos.slice(0, W.plIndex + 1); pl.next = 'x'; pl.more = async () => { await new Promise((f) => setTimeout(f, 2500)); %s }; }" % way)
+        await leave(r); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(2200); a = await small(r); await r.wait(3000)
+        ok(f"the list's next page is {name}: it waits, then goes", a and not await small(r), a); await r.page.evaluate("async () => { const { watchState: W } = await import('/y/watch.js'); W.pl = null; }")
     # opened on a list: Back there ends the video first, then the app
     u = urllib.parse.urlparse(r.page.url); f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"miniplayer": False}); await f.wait(1000)
     ok("a TV has it on, once", await f.page.evaluate("async () => (await import('/y/util.js')).settings.miniplayer")); await start(f, "vid00000005"); await leave(f)

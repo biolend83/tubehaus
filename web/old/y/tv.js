@@ -122,7 +122,7 @@ function move(dir, from, repeat = false) {
   return true;
 }
 function focusEl(el, repeat = false) {
-  var _a2, _b2;
+  var _a2;
   el.focus({ preventScroll: true });
   if (el.closest("#mguide")) return;
   if (el.closest("#modal, #popup")) {
@@ -135,12 +135,13 @@ function focusEl(el, repeat = false) {
     scrollTo({ top: scrollY + r.top - 40, behavior });
     return;
   }
-  const row = (_a2 = el.closest(STRIPS)) == null ? void 0 : _a2.getBoundingClientRect();
-  const aside = row && (r.left < row.left + 8 || r.right > row.right - 8), up = aside ? null : aboveMini(boxOf(el));
+  const strip = el.closest(STRIPS), row = strip == null ? void 0 : strip.getBoundingClientRect();
+  const aside = row && (r.left < row.left + 8 || r.right > row.right - 8), up = aboveMini(boxOf(el));
   if (up != null) {
     if (up) scrollTo({ top: scrollY + up, behavior });
+    if (aside) strip.scrollBy({ left: r.left < row.left + 8 ? r.left - row.left - innerWidth / 80 : r.right - row.right + innerWidth / 80, behavior });
   } else if (r.top < 80 || r.bottom > innerHeight - 40 || aside) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior });
-  const id = (_b2 = el.closest("[data-vid]")) == null ? void 0 : _b2.dataset.vid;
+  const id = (_a2 = el.closest("[data-vid]")) == null ? void 0 : _a2.dataset.vid;
   if (id) prefetch(id);
 }
 function openPost(post) {

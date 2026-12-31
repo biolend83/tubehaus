@@ -322,6 +322,7 @@ function expandMini() {
 function stopPlayer() {
   saveProgress(true);
   flushRecSig();
+  player.hideEnd();
   player.stop();
   player.mode = "default";
   player.root.classList.remove("mini", "shorts");

@@ -622,8 +622,18 @@ function showRecs() {
   if (!covered()) (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
+function miniOn(id, failed) {
+  if (player.mode !== "mini" || W.id !== id || W.plEnded !== id || !player.ended || player.yielded) return;
+  W.plEnded = null;
+  if (failed) stopPlayer();
+  else player.on.ended();
+}
 function endChanged(ev) {
   var _a, _b, _c, _d, _e;
+  if (player.mode === "mini") {
+    if (ev.type === "watchlist" && !W.plWait) miniOn(W.id);
+    return;
+  }
   const e = root().querySelector(".ytp-end.show");
   if (!e) {
     if (ev.type === "watchlist" && player.ended && !player.yielded && !player.menuOpen && !W.plEnded && upNext()) showRecs();
@@ -755,7 +765,9 @@ function initTvWatch() {
     const id = W.id;
     ended();
     if (player.mode === "mini") {
-      if (W.id === id && !W.plEnded && !player.yielded && !root().querySelector(".ytp-end.show")) stopPlayer();
+      if (W.id !== id || player.yielded || root().querySelector(".ytp-end.show")) return;
+      if (!W.plEnded) stopPlayer();
+      else if (!W.plWait) W.pl.more().then(() => miniOn(id), () => miniOn(id, true));
       return;
     }
     if (W.plEnded || player.yielded || new URLSearchParams(location.search).get("v") !== W.id || root().querySelector(".ytp-end.show")) return;

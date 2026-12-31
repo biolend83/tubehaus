@@ -287,6 +287,7 @@ export function expandMini() {
 export function stopPlayer() {
   saveProgress(true);
   flushRecSig();
+  player.hideEnd();      // its countdown to the next video would still open that one
   player.stop();
   player.mode = "default";
   player.root.classList.remove("mini", "shorts");

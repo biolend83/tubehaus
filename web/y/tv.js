@@ -129,9 +129,12 @@ function focusEl(el, repeat = false) {
   const behavior = repeat ? "auto" : "smooth";
   const r = rectOf(el);
   if (el.matches(".post") && r.height > innerHeight - 80) { scrollTo({ top: scrollY + r.top - 40, behavior }); return; }
-  const row = el.closest(STRIPS)?.getBoundingClientRect();
-  const aside = row && (r.left < row.left + 8 || r.right > row.right - 8), up = aside ? null : aboveMini(boxOf(el));
-  if (up != null) { if (up) scrollTo({ top: scrollY + up, behavior }); }
+  const strip = el.closest(STRIPS), row = strip?.getBoundingClientRect();
+  const aside = row && (r.left < row.left + 8 || r.right > row.right - 8), up = aboveMini(boxOf(el));
+  if (up != null) {                                        // the mini player is there: the row above it, and along by itself
+    if (up) scrollTo({ top: scrollY + up, behavior });
+    if (aside) strip.scrollBy({ left: r.left < row.left + 8 ? r.left - row.left - innerWidth / 80 : r.right - row.right + innerWidth / 80, behavior });
+  }
   // scroll it to about the middle, and a row that goes on beyond the screen along with it
   else if (r.top < 80 || r.bottom > innerHeight - 40 || aside) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior });
   const id = el.closest("[data-vid]")?.dataset.vid;

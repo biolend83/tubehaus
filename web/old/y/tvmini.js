@@ -38,7 +38,9 @@ function miniKey(dir, ok, repeat) {
 }
 function aboveMini(el) {
   if (!miniOpen()) return null;
-  const gap = innerHeight / 45, end = box().getBoundingClientRect().top - gap, r = (el.closest(".card") || el).getBoundingClientRect();
+  const gap = innerHeight / 45, card = el.closest(".card"), end = box().getBoundingClientRect().top - gap, own = el.getBoundingClientRect();
+  let r = card ? card.getBoundingClientRect() : own;
+  if (r.height > end - gap) r = own;
   if (r.height > end) return null;
   return r.top < gap || r.bottom > end ? r.bottom - end : 0;
 }
