@@ -8,7 +8,7 @@ description = "TubeHaus's screens, drawn by Slint, and its player"
 [features]
 default = ["player"]
 # the video player (needs FFmpeg, see ../player); without it the screens build anywhere and show no picture
-player = ["dep:thplay", "thplay/ffmpeg"]
+player = ["dep:thplay", "thplay/ffmpeg", "dep:glow"]
 # FFmpeg inside the program (the release builds)
 static = ["player", "thplay/static"]
 
@@ -23,6 +23,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "webp"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 rfd = "0.18"
 thplay = { path = "../player", default-features = false, optional = true }
+# the video drawn by the graphics card (src/gpu.rs), in the version Slint draws with
+glow = { version = "0.18", optional = true }
 
 [build-dependencies]
 slint-build = "1"

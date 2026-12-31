@@ -6,9 +6,12 @@
 
 slint::include_modules!();
 
+mod awake;
 mod bridge;
 pub mod engine;
 mod extra;
+#[cfg(feature = "player")]
+mod gpu;
 mod icons;
 mod keep;
 mod menu;
@@ -731,10 +734,15 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     extra::place_window(&w);
 
     // the player hands each picture and its state over to the window's thread
+    let shown = w.as_weak();
     let player = player::Player::new(
         |frame, serial| { let _ = slint::invoke_from_event_loop(move || with(move |u| u.got_frame(frame, serial))); },
+        move || { let _ = shown.upgrade_in_event_loop(|w| w.window().request_redraw()); },
         |st| { let _ = slint::invoke_from_event_loop(move || with(move |u| u.got_state(st))); },
     );
+
+    #[cfg(feature = "player")]
+    gpu::attach(&w, player.source());
 
     let items = Rc::new(VecModel::default());
     let shorts_row = Rc::new(VecModel::default());

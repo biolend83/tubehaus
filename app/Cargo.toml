@@ -51,3 +51,12 @@ strip = true
 opt-level = 3
 [profile.release.package.image]
 opt-level = 3
+# (and so are the screens around them; YouTube's own programs run in QuickJS)
+[profile.release.package.femtovg]
+opt-level = 3
+[profile.release.package.i-slint-core]
+opt-level = 3
+[profile.release.package.i-slint-renderer-femtovg]
+opt-level = 3
+[profile.release.package.rquickjs-sys]
+opt-level = 3

@@ -284,6 +284,9 @@ component FloatingPlayer inherits Rectangle {
             height: root.width / root.ratio;
             background: black;
             clip: true;
+            // drawn at this width (the height follows from the picture's shape, so none is asked for)
+            init => { Player.view-w = self.width; Player.view-h = self.width * 4; }
+            changed width => { Player.view-w = self.width; Player.view-h = self.width * 4; }
             Image {
                 source: Mini.song || !Player.has-picture ? Mini.cover : Player.picture;
                 width: 100%; height: 100%;

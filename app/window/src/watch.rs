@@ -13,7 +13,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use crate::models::*;
 use crate::pages::{shuffle_vec, AskFor};
 use crate::prefs;
-use crate::player::{Frame, Open, State};
+use crate::player::{Fit, Frame, Open, State};
 pub static MORE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 use crate::{bg, dur, engine, tr, trs, with, AppWindow, Img, Screen, Slot, Ui};
 use crate::{Chapter as UiChapter, CommentItem, ListChipW, MenuOption, Nav, Player, Shorts, Watch};
@@ -67,7 +67,20 @@ pub struct WatchState {
     pub bed_said: Option<Instant>,
     /// moments from the comments: ms, what was said, how many said it
     pub moments: Vec<(i64, String, i32)>,
+    /// a video that stopped with an error is asked for anew: which one, how often, where it was, and whether that is under way
+    pub heal: Heal,
 }
+
+#[derive(Default)]
+pub struct Heal {
+    id: String,
+    tries: u32,
+    at_ms: i64,
+    busy: bool,
+}
+
+/// so often by itself, then the person is asked
+const HEALS: u32 = 2;
 
 #[derive(Default)]
 pub struct ShortsState {
@@ -725,13 +738,57 @@ impl Ui {
         p.set_has_picture(true);
     }
 
+    /// the video stopped with an error: its addresses are asked for anew and it goes on where it was. false: that was
+    /// tried, and didn't help
+    fn heal(&mut self) -> bool {
+        let Some(s) = self.player.stream() else { return false };
+        let pos = self.player.state().pos_ms;
+        let h = &mut self.watch.heal;
+        if h.id == s.id && h.busy { return true; }
+        // another video, or this one after a good while: counted anew
+        if h.id != s.id || pos > h.at_ms + 60_000 { *h = Heal { id: s.id.clone(), at_ms: pos, ..Default::default() }; }
+        if h.tries >= HEALS { return false; }
+        h.tries += 1;
+        h.busy = true;
+        let (id, wait) = (s.id.clone(), Duration::from_millis(500 * h.tries as u64 * h.tries as u64));
+        crate::bridge::note(&format!("{id} stopped at {} s, asked for anew ({})", pos / 1000, h.tries));
+        let serial = self.player.serial();
+        bg(move || { std::thread::sleep(wait); engine::call::<Stream>("stream", json!({ "id": id })) }, move |u, r| {
+            u.watch.heal.busy = false;
+            if u.player.serial() != serial { return; }
+            if let Ok(s) = r {
+                let s = Arc::new(s);
+                if u.watch.stream.as_ref().is_some_and(|x| x.id == s.id) { u.watch.stream = Some(s.clone()); }
+                u.player.reload(s);
+            }
+        });
+        true
+    }
+
+    /// Try again, after an error
+    fn try_again(&mut self) {
+        if self.player.stream().is_none() {
+            // it never came as far as the player
+            let id = self.watch.video.id.clone();
+            if !id.is_empty() && !self.shorts.active { self.show_watch(&id); }
+            return;
+        }
+        self.watch.heal.tries = 0;
+        if self.heal() {
+            let p = self.w.global::<Player>();
+            p.set_error("".into());
+            p.set_buffering(true);
+        }
+    }
+
     pub fn got_state(&mut self, st: State) {
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         if self.player.stream().is_none() { return; }
+        let healing = st.error.is_some() && self.heal();
         p.set_playing(st.playing);
-        p.set_buffering(st.buffering && !st.ended);
+        p.set_buffering((st.buffering || healing) && !st.ended);
         p.set_ended(st.ended);
-        p.set_error(st.error.clone().unwrap_or_default().into());
+        p.set_error(if healing { "".into() } else { st.error.clone().unwrap_or_default().into() });
         p.set_sound_note(st.sound_issue.clone().unwrap_or_default().into());
         if st.ended { self.on_ended(); } else { self.watch.ended_handled = false; }
         self.update_mini();
@@ -742,7 +799,13 @@ impl Ui {
         // the picture is drawn at the size the view has, in pixels
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         let scale = self.w.window().scale_factor();
-        self.player.set_view((p.get_view_w() * scale) as i32, (p.get_view_h() * scale) as i32);
+        let fit = match (self.w.global::<Nav>().get_page().as_str(), p.get_fit().as_str()) {
+            ("shorts", _) | ("watch", "cover") => Fit::Cover,
+            ("watch", "contain") | ("watch", "") => Fit::Whole,
+            ("watch", _) => Fit::Stretch,
+            _ => Fit::Whole,
+        };
+        self.player.set_view((p.get_view_w() * scale) as i32, (p.get_view_h() * scale) as i32, fit);
         if let Some(t) = self.watch.volume_dirty { if t.elapsed() > Duration::from_millis(600) { self.watch.volume_dirty = None; self.patch(json!({ "volume": p.get_volume() })); } }
         if let Some(t) = self.watch.skip_note_until { if Instant::now() > t { self.watch.skip_note_until = None; p.set_skip_note("".into()); } }
         if self.player.stream().is_none() { return; }
@@ -751,7 +814,8 @@ impl Ui {
         let pos = st.pos_ms.max(0);
         if len > 0 {
             p.set_at((pos as f32 / len as f32).clamp(0.0, 1.0));
-            p.set_buffered(((pos + st.buffered_ms.max(0)) as f32 / len as f32).clamp(0.0, 1.0));
+            // (counted from the video's start, as the place is)
+            p.set_buffered((st.buffered_ms.max(pos) as f32 / len as f32).clamp(0.0, 1.0));
         }
         let live = self.watch.stream.as_ref().map(|s| s.live).unwrap_or(false) && !self.music.playing_song;
         p.set_time(if live { trs("LIVE").into() } else { format!("{} / {}", dur(pos / 1000), dur(len / 1000)).into() });
@@ -1159,6 +1223,10 @@ impl Ui {
                     if u.watch.video.author.is_empty() { u.w.global::<Shorts>().set_channel(st.author.clone().into()); u.watch.video.author = st.author.clone(); }
                     u.watch.stream = Some(st.clone());
                     u.play_stream(st, false, true);
+                    // the next one's addresses, so it begins at once (the engine keeps them)
+                    if let Some(n) = u.shorts.list.get(u.shorts.at + 1).map(|v| v.id.clone()) {
+                        std::thread::spawn(move || { let _ = engine::call_raw("stream", json!({ "id": n })); });
+                    }
                 }
                 Err(e) => u.w.global::<Shorts>().set_error(e.text.into()),
             }
@@ -1202,7 +1270,9 @@ impl Ui {
         if self.shorts.loading { return; }
         self.shorts.loading = true;
         let gen = self.gen;
-        bg(|| engine::call::<Vec<Video>>("shortsFeed", json!({ "n": 10 })).unwrap_or_default(), move |u, vs| {
+        let skip: Vec<String> = self.shorts.list.iter().map(|v| v.id.clone()).collect();
+        let seeds: Vec<String> = self.shorts.list.iter().rev().take(3).map(|v| v.id.clone()).collect();
+        bg(move || engine::call::<Vec<Video>>("shortsFeed", json!({ "n": 10, "skip": skip, "seeds": seeds })).unwrap_or_default(), move |u, vs| {
             u.shorts.loading = false;
             if u.gen != gen || !u.shorts.active { return; }
             let before = u.shorts.list.len();
@@ -1311,7 +1381,9 @@ pub fn wire(w: &AppWindow) {
     p.on_pic_set(|i, v| with(move |u| u.pic_set(i as usize, v)));
     p.on_pic_look_set(|l| { let l = l.to_string(); with(move |u| u.pic_look(&l)) });
     p.on_boost_set(|x| with(move |u| { u.player.set_boost(x); u.w.global::<Player>().set_boost(x); }));
-    p.on_replay(|| with(|u| { u.player.seek(0); u.player.play(); u.watch.ended_handled = false; }));
+    p.on_replay(|| with(|u| {
+        if !u.w.global::<Player>().get_error().is_empty() { u.try_again(); return; }
+        u.player.seek(0); u.player.play(); u.watch.ended_handled = false; }));
 
     let wt = w.global::<Watch>();
     wt.on_close_transcript(|| with(|u| { u.watch.menu.transcript = false; u.w.global::<Watch>().set_transcript_open(false); }));

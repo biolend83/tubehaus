@@ -11,6 +11,7 @@ use std::time::Duration;
 
 const PIECE: u64 = 10 << 20;
 const TRIES: u32 = 3;
+const NEAR: u64 = 256 << 10;
 
 pub trait Source: Send {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize>;
@@ -147,6 +148,13 @@ impl Source for HttpSource {
         }
     }
     fn seek(&mut self, pos: u64) -> std::io::Result<()> {
+        // a little further on: the bytes between are read and dropped, which is quicker than asking again
+        if pos > self.pos && pos - self.pos <= NEAR && pos < self.end {
+            if let Some(b) = self.body.as_mut() {
+                let gap = pos - self.pos;
+                if std::io::copy(&mut b.take(gap), &mut std::io::sink()).is_ok_and(|n| n == gap) { self.pos = pos; }
+            }
+        }
         if pos != self.pos {
             self.body = None;
             self.pos = pos;

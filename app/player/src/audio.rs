@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 /// output seconds kept waiting for the device: small, so a change of speed or sound is heard soon
 const AHEAD: f64 = 0.25;
+/// so long without anything to play, and the device rests
+const REST: Duration = Duration::from_secs(4);
 /// output seconds gathered before sound starts (or starts again after running dry)
 const PRIME: f64 = 0.12;
 
@@ -39,12 +41,16 @@ struct OutState {
 pub struct AudioOut {
     st: Mutex<OutState>,
     cv: Condvar,
+    /// rings when the resting device is wanted again
+    up: Condvar,
     clock: Arc<Clock>,
     /// the device's rate; 0 while it opens
     pub rate: AtomicU32,
     pub ok: AtomicBool,
     pub failed: AtomicBool,
-    pub paused: AtomicBool,
+    paused: AtomicBool,
+    /// the device rests: nothing is asked for until there is something to play again
+    resting: AtomicBool,
     volume: AtomicU32,
     muted: AtomicBool,
     device: Mutex<Option<String>>,
@@ -58,11 +64,13 @@ impl AudioOut {
         let me = Arc::new(AudioOut {
             st: Mutex::new(OutState { chunks: VecDeque::new(), gen: 0, queued: 0.0, primed: false, eof: false }),
             cv: Condvar::new(),
+            up: Condvar::new(),
             clock,
             rate: AtomicU32::new(0),
             ok: AtomicBool::new(false),
             failed: AtomicBool::new(false),
             paused: AtomicBool::new(false),
+            resting: AtomicBool::new(false),
             volume: AtomicU32::new(1f32.to_bits()),
             muted: AtomicBool::new(false),
             device: Mutex::new(None),
@@ -75,8 +83,14 @@ impl AudioOut {
         me
     }
 
-    pub fn quit(&self) { self.quit.store(true, Ordering::Relaxed); self.cv.notify_all(); }
+    pub fn quit(&self) { self.quit.store(true, Ordering::Relaxed); self.cv.notify_all(); self.up.notify_all(); }
     pub fn set_volume(&self, v: f32) { self.volume.store(v.clamp(0.0, 2.0).to_bits(), Ordering::Relaxed) }
+    pub fn set_paused(&self, p: bool) {
+        self.paused.store(p, Ordering::Relaxed);
+        if !p { self.up.notify_all(); }
+    }
+    /// something is to be heard now, or in a moment
+    fn wanted(&self, st: &OutState) -> bool { !self.paused.load(Ordering::Relaxed) && !st.chunks.is_empty() }
     pub fn set_muted(&self, m: bool) { self.muted.store(m, Ordering::Relaxed) }
     pub fn set_device(&self, name: Option<String>) {
         *self.device.lock().unwrap() = name;
@@ -118,6 +132,7 @@ impl AudioOut {
         st.queued += secs;
         if st.queued >= PRIME { st.primed = true; }
         st.chunks.push_back(c);
+        if self.resting.load(Ordering::Relaxed) { self.up.notify_all(); }
         true
     }
 
@@ -184,11 +199,32 @@ impl AudioOut {
                     self.failed.store(false, Ordering::Relaxed);
                     let name = dev.as_ref().and_then(|d| d.name().ok());
                     let mut checked = Instant::now();
+                    let mut heard = Instant::now();
+                    // (a device that can't be stopped goes on, playing silence)
+                    let mut can_rest = true;
+                    self.resting.store(false, Ordering::Relaxed);
                     loop {
-                        std::thread::sleep(Duration::from_millis(100));
+                        let wanted = {
+                            let st = self.st.lock().unwrap();
+                            // awake: a look ten times a second; resting: until something is there to play
+                            let resting = self.resting.load(Ordering::Relaxed);
+                            let st = if resting && self.wanted(&st) { st } else { self.up.wait_timeout(st, Duration::from_millis(if resting { 500 } else { 100 })).unwrap().0 };
+                            self.wanted(&st)
+                        };
+                        if wanted {
+                            heard = Instant::now();
+                            if self.resting.swap(false, Ordering::Relaxed) {
+                                if stream.play().is_err() { break; }
+                                // the system's choice may be another by now
+                                checked = Instant::now().checked_sub(Duration::from_secs(3)).unwrap_or(checked);
+                            }
+                        } else if can_rest && heard.elapsed() > REST && !self.resting.load(Ordering::Relaxed) {
+                            can_rest = stream.pause().is_ok();
+                            self.resting.store(can_rest, Ordering::Relaxed);
+                        }
                         if self.quit.load(Ordering::Relaxed) || self.err.load(Ordering::Relaxed) || self.dev_ver.load(Ordering::Relaxed) != ver { break; }
                         // following the system's choice: a new default device (headphones plugged in) is followed
-                        if want.is_none() && checked.elapsed() > Duration::from_secs(2) {
+                        if want.is_none() && !self.resting.load(Ordering::Relaxed) && checked.elapsed() > Duration::from_secs(2) {
                             checked = Instant::now();
                             let now = host.default_output_device().and_then(|d| d.name().ok());
                             if now.is_some() && now != name { break; }

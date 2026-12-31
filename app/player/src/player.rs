@@ -6,8 +6,9 @@ use crate::dsp::SoundParams;
 use crate::ff::{sys, Params};
 use crate::input::{read_loop, Control, Input, Route};
 use crate::picture::{Picture, PictureParams};
+use crate::planes::Planes;
 use crate::queue::{FrameQueue, Limits, PacketQueue, VFrame};
-use crate::video::{display_aspect, video_loop, Scaler};
+use crate::video::{display_aspect, planes_of, video_loop, Scaler};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -40,6 +41,11 @@ impl Clock {
 
     pub fn now(&self) -> f64 { Self::now_of(&self.0.lock().unwrap()) }
     pub fn running(&self) -> bool { self.0.lock().unwrap().running }
+    /// seconds from now until it is [t]; None while it stands still
+    pub fn until(&self, t: f64) -> Option<f64> {
+        let c = self.0.lock().unwrap();
+        c.running.then(|| (t - Self::now_of(&c)) / c.speed.max(0.01))
+    }
     pub fn audio(&self) -> bool { self.0.lock().unwrap().audio }
 
     pub fn set(&self, t: f64, running: bool) {
@@ -149,6 +155,10 @@ pub struct Session {
     pub abort: Arc<AtomicBool>,
     gen: AtomicU64,
     want: Mutex<(u64, f64)>,
+    /// one seek at a time: the app's thread asks for them, the watching thread (a loop) and the decoder too
+    seeking: Mutex<()>,
+    /// why the bytes don't come, while they don't: said once what was read ahead has been played
+    trouble: Mutex<Option<String>>,
     pub vq: Arc<PacketQueue>,
     pub aq: Arc<PacketQueue>,
     pub frames: FrameQueue,
@@ -176,6 +186,7 @@ impl Control for Session {
         let (secs, bytes) = *self.shared.limits.lock().unwrap();
         Limits { max_secs: secs, max_bytes: bytes }
     }
+    fn trouble(&self, why: Option<String>) { *self.trouble.lock().unwrap() = why; }
 }
 
 impl Session {
@@ -210,17 +221,32 @@ impl Session {
         let mut t = rel.max(0.0);
         if info.duration > 0.0 { t = t.min((info.duration - 0.05).max(0.0)); }
         let t = t + info.t0;
+        let _one = self.seeking.lock().unwrap();
         let g = self.shared.next_gen();
         self.gen.store(g, Ordering::Relaxed);
-        *self.want.lock().unwrap() = (g, t);
-        self.vq.flush(g, t);
-        self.aq.flush(g, t);
+        // what is here already is played again without reading anything
+        let (v, a) = (info.has_video, info.has_audio);
+        let here = (!v || self.vq.covers(t)) && (!a || self.aq.covers(t)) && (!v || self.vq.again(g, t)) && (!a || self.aq.again(g, t));
+        if !here {
+            // the queues first: they turn away what is still read for the old place, until the reader has seen the new one
+            self.vq.flush(g, t);
+            self.aq.flush(g, t);
+            *self.want.lock().unwrap() = (g, t);
+        }
         self.frames.clear(g);
         self.out.clear(g);
         self.clock.set(t, false);
         self.clock.set_audio(info.has_audio && !self.out.failed.load(Ordering::Relaxed));
         self.ended.store(false, Ordering::Relaxed);
         self.need_first.store(true, Ordering::Relaxed);
+    }
+
+    /// the place it is at, decoded anew
+    pub fn seek_here(&self) { self.seek(self.pos()); }
+
+    /// a picture is due (or the first one is there)
+    pub fn due(&self) -> bool {
+        self.frames.next_pts().is_some_and(|t| self.need_first.load(Ordering::Relaxed) || t <= self.clock.now() + 0.004)
     }
 
     pub fn stop(&self) {
@@ -269,20 +295,20 @@ pub struct LoadReq {
 
 fn open(s: Arc<Session>, req: LoadReq) {
     let headers = Arc::new(req.headers);
+    // the sound is opened beside the picture, not after it
+    let sound = req.audio.clone().map(|u| {
+        let (headers, abort, live) = (headers.clone(), s.abort.clone(), req.live);
+        std::thread::spawn(move || Input::open(&u, headers, abort, live))
+    });
     let vin = match Input::open(&req.video, headers.clone(), s.abort.clone(), req.live) {
         Ok(i) => i,
         Err(e) => { s.fail(&e); return; }
     };
     if s.aborted() { return; }
     let vi = vin.best(sys::AVMediaType::AVMEDIA_TYPE_VIDEO);
-    let mut ain = None;
-    if let Some(u) = req.audio.as_deref() {
-        match Input::open(u, headers.clone(), s.abort.clone(), req.live) {
-            Ok(i) => ain = Some(i),
-            // the picture without its sound is better than nothing; the app says the sound is missing
-            Err(_) => {}
-        }
-    }
+    // the picture without its sound is better than nothing; the app says the sound is missing
+    let ain = sound.and_then(|t| t.join().ok()).and_then(|r| r.ok());
+    if s.aborted() { return; }
     let main_ai = if req.audio.is_none() { vin.best(sys::AVMediaType::AVMEDIA_TYPE_AUDIO) } else { None };
     let sep_ai = ain.as_ref().and_then(|i| i.best(sys::AVMediaType::AVMEDIA_TYPE_AUDIO));
     if vi.is_none() && main_ai.is_none() && sep_ai.is_none() { s.fail("nothing to play"); return; }
@@ -303,6 +329,8 @@ fn open(s: Arc<Session>, req: LoadReq) {
     let g = s.gen();
     *s.want.lock().unwrap() = (g, target);
     *s.info.lock().unwrap() = Info { opened: true, duration, t0, width: w, height: h, dar, has_video: vi.is_some(), has_audio, live: req.live };
+    s.vq.starts_at(target);
+    s.aq.starts_at(target);
     s.clock.set(target, false);
     s.clock.set_audio(has_audio && !s.out.failed.load(Ordering::Relaxed));
     let hw = s.shared.hw.load(Ordering::Relaxed);
@@ -343,7 +371,15 @@ fn watch(s: Arc<Session>) {
     let mut dry_since: Option<Instant> = None;
     let mut woke_for = f64::NAN;
     while !s.aborted() {
-        std::thread::sleep(Duration::from_millis(4));
+        // until the next picture is due, and seldom while nothing moves
+        let next = s.frames.next_pts();
+        let nap = match next.and_then(|t| s.clock.until(t)) {
+            Some(d) if next != Some(woke_for) => d.clamp(0.0005, 0.008),
+            _ if s.need_first.load(Ordering::Relaxed) => 0.004,
+            _ if s.paused.load(Ordering::Relaxed) => 0.025,
+            _ => 0.008,
+        };
+        std::thread::sleep(Duration::from_secs_f64(nap));
         let g = s.gen();
         let info = s.info.lock().unwrap().clone();
         let paused = s.paused.load(Ordering::Relaxed);
@@ -366,6 +402,13 @@ fn watch(s: Arc<Session>) {
             } else {
                 dry_since = None;
             }
+        }
+        // the bytes don't come, and what was read ahead is played
+        let why = s.trouble.lock().unwrap().clone();
+        if let Some(why) = why.filter(|_| s.error.lock().unwrap().is_none()) {
+            let picture = info.has_video && !vdone && s.vq.dry() && s.frames.len() == 0;
+            let sound = info.has_audio && !adone && s.aq.dry() && s.out.drained(g);
+            if picture || sound { s.fail(&why); }
         }
         // the end
         if !s.ended.load(Ordering::Relaxed) && vdone && adone && s.frames.len() == 0 && (!info.has_audio || s.out.drained(g) || out_failed) {
@@ -392,6 +435,8 @@ struct Render {
     scaler: Scaler,
     picture: Picture,
     cur: Option<VFrame>,
+    /// grows with every picture taken
+    count: u64,
 }
 
 pub struct Player {
@@ -401,6 +446,7 @@ pub struct Player {
     session: Mutex<Option<Arc<Session>>>,
     render: Mutex<Render>,
     paused: AtomicBool,
+    loading: Mutex<()>,
 }
 
 impl Player {
@@ -420,14 +466,17 @@ impl Player {
             clock,
             out,
             session: Mutex::new(None),
-            render: Mutex::new(Render { scaler: Scaler::new(), picture: Picture::new(PictureParams::default()), cur: None }),
+            render: Mutex::new(Render { scaler: Scaler::new(), picture: Picture::new(PictureParams::default()), cur: None, count: 0 }),
             paused: AtomicBool::new(false),
+            loading: Mutex::new(()),
         }
     }
 
     pub fn session(&self) -> Option<Arc<Session>> { self.session.lock().unwrap().clone() }
 
     pub fn load(&self, req: LoadReq, paused: bool) {
+        // two at once would leave one of them playing with nobody to stop it
+        let _one = self.loading.lock().unwrap();
         self.stop();
         let g = self.shared.next_gen();
         let abort = Arc::new(AtomicBool::new(false));
@@ -435,6 +484,8 @@ impl Player {
             abort: abort.clone(),
             gen: AtomicU64::new(g),
             want: Mutex::new((g, 0.0)),
+            seeking: Mutex::new(()),
+            trouble: Mutex::new(None),
             vq: Arc::new(PacketQueue::new(g, abort.clone())),
             aq: Arc::new(PacketQueue::new(g, abort.clone())),
             frames: FrameQueue::new(g),
@@ -455,7 +506,7 @@ impl Player {
         });
         self.out.clear(g);
         self.paused.store(paused, Ordering::Relaxed);
-        self.out.paused.store(paused, Ordering::Relaxed);
+        self.out.set_paused(paused);
         self.clock.set(req.start.max(0.0), false);
         self.clock.set_audio(false);
         self.render.lock().unwrap().cur = None;
@@ -485,7 +536,7 @@ impl Player {
 
     pub fn play(&self) {
         self.paused.store(false, Ordering::Relaxed);
-        self.out.paused.store(false, Ordering::Relaxed);
+        self.out.set_paused(false);
         if let Some(s) = self.session() {
             s.paused.store(false, Ordering::Relaxed);
             if s.ended.load(Ordering::Relaxed) { s.seek(0.0); }
@@ -495,7 +546,7 @@ impl Player {
 
     pub fn pause(&self) {
         self.paused.store(true, Ordering::Relaxed);
-        self.out.paused.store(true, Ordering::Relaxed);
+        self.out.set_paused(true);
         if let Some(s) = self.session() { s.paused.store(true, Ordering::Relaxed); }
         self.clock.pause();
     }
@@ -527,18 +578,36 @@ impl Player {
 
     /// draws the picture due now into [dst]; [force]: the current one again (a new size). true when drawn
     pub fn render(&self, dst: *mut u8, w: i32, h: i32, stride: i32, force: bool) -> bool {
-        let Some(s) = self.session() else { return false };
-        let first = s.need_first.load(Ordering::Relaxed);
-        let got = s.frames.take(self.clock.now(), first);
+        let new = self.advance();
         let mut r = self.render.lock().unwrap();
-        if let Some(f) = got {
-            s.need_first.store(false, Ordering::Relaxed);
-            s.first_frame.store(true, Ordering::Relaxed);
-            r.cur = Some(f);
-        } else if !force || r.cur.is_none() {
-            return false;
-        }
+        if !new && (!force || r.cur.is_none()) { return false; }
         self.draw(&mut r, dst, w, h, stride)
+    }
+
+    /// a picture is due now
+    pub fn due(&self) -> bool { self.session().is_some_and(|s| s.due()) }
+
+    /// the picture due now becomes the current one (those passed over are dropped); true when there is a new one
+    pub fn advance(&self) -> bool {
+        let Some(s) = self.session() else { return false };
+        let mut r = self.render.lock().unwrap();
+        let first = s.need_first.load(Ordering::Relaxed);
+        let Some(f) = s.frames.take(self.clock.now(), first) else { return false };
+        s.need_first.store(false, Ordering::Relaxed);
+        s.first_frame.store(true, Ordering::Relaxed);
+        r.cur = Some(f);
+        r.count += 1;
+        true
+    }
+
+    /// the current picture for the graphics card, what Picture is set to, and the picture's number (a new one has a new
+    /// number); None without a picture. The planes are None for a kind that only the processor draws, and hold only
+    /// while [f] runs
+    pub fn with_planes<R>(&self, f: impl FnOnce(Option<&Planes>, PictureParams, u64) -> R) -> Option<R> {
+        let r = self.render.lock().unwrap();
+        let cur = r.cur.as_ref()?;
+        let p = unsafe { planes_of(cur.f.0) };
+        Some(f(p.as_ref(), r.picture.params(), r.count))
     }
 
     fn draw(&self, r: &mut Render, dst: *mut u8, w: i32, h: i32, stride: i32) -> bool {

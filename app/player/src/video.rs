@@ -7,7 +7,7 @@ use crate::queue::{Item, VFrame};
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[cfg(windows)]
 const HW: sys::AVHWDeviceType = sys::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA;
@@ -30,6 +30,28 @@ unsafe extern "C" fn get_format(ctx: *mut sys::AVCodecContext, fmts: *const sys:
         p = p.add(1);
     }
     soft
+}
+
+struct Card(*mut sys::AVBufferRef);
+unsafe impl Send for Card {}
+
+/// The graphics card, opened once: opening it anew for every video costs a tenth of a second before the first picture.
+static CARD: Mutex<Option<Card>> = Mutex::new(None);
+
+/// a reference to it, or null
+unsafe fn card() -> *mut sys::AVBufferRef {
+    let mut c = CARD.lock().unwrap();
+    if c.is_none() {
+        let mut dev: *mut sys::AVBufferRef = null_mut();
+        if sys::av_hwdevice_ctx_create(&mut dev, HW, null(), null_mut(), 0) < 0 { return null_mut(); }
+        *c = Some(Card(dev));
+    }
+    c.as_ref().map_or(null_mut(), |c| sys::av_buffer_ref(c.0))
+}
+
+/// it failed (a driver starting anew, another card): the next video opens it again
+fn forget_card() {
+    if let Some(mut c) = CARD.lock().unwrap().take() { unsafe { sys::av_buffer_unref(&mut c.0) } }
 }
 
 struct Codec {
@@ -59,7 +81,8 @@ unsafe fn open_codec(params: &Params, tb: sys::AVRational, hw: bool) -> Result<C
                 if (*cfg).methods & METHOD_HW_DEVICE_CTX != 0 && (*cfg).device_type == HW { hw_fmt = (*cfg).pix_fmt as i32; break; }
                 i += 1;
             }
-            if hw_fmt >= 0 && sys::av_hwdevice_ctx_create(&mut dev, HW, null(), null_mut(), 0) >= 0 { codec = cand; } else { hw_fmt = -1; }
+            if hw_fmt >= 0 { dev = card(); }
+            if dev.is_null() { hw_fmt = -1; } else { codec = cand; }
         }
     }
     if codec.is_null() {
@@ -91,12 +114,17 @@ struct Dec {
     /// on the graphics card and not one frame out yet: the packets so far, to give the processor if the card fails
     unproven: bool,
     replay: Vec<Packet>,
+    /// failures of the card since its last picture
+    bad: u32,
     gen: u64,
     skip: f64,
     last: f64,
 }
 
 enum Out { Ok, Fail }
+
+/// so many packets in a row without a picture: the card has given up
+const GIVEN_UP: u32 = 8;
 
 impl Dec {
     /// the processor instead of the card, from the packets since the start or the last seek
@@ -110,17 +138,34 @@ impl Dec {
         true
     }
 
+    /// the card failed with the video running (its driver started anew, or it can't do what comes now): the processor goes
+    /// on, from the key picture before this place
+    unsafe fn card_failed(&mut self, s: &Session) {
+        self.bad += 1;
+        if self.bad < GIVEN_UP { return; }
+        self.bad = 0;
+        forget_card();
+        match open_codec(&self.params, self.tb, false) {
+            Ok(c) => {
+                self.codec = c;
+                s.hw_on.store(false, Ordering::Relaxed);
+                s.seek_here();
+            }
+            Err(e) => s.fail(&e),
+        }
+    }
+
     unsafe fn send(&mut self, s: &Session, pkt: *const sys::AVPacket) {
         if self.unproven && !pkt.is_null() {
             if let Some(c) = (Packet(pkt as *mut _)).clone_ref_leak() { if self.replay.len() < 600 { self.replay.push(c); } }
         }
         let r = sys::avcodec_send_packet(self.codec.ctx, pkt);
         if r < 0 && r != eagain() && r != AVERROR_EOF {
-            if self.unproven { self.to_software(s); }
+            if self.unproven { self.to_software(s); } else if self.codec.hw_fmt >= 0 { self.card_failed(s); }
             return;
         }
         if let Out::Fail = self.receive(s) {
-            if self.unproven { self.to_software(s); }
+            if self.unproven { self.to_software(s); } else if self.codec.hw_fmt >= 0 { self.card_failed(s); }
         }
     }
 
@@ -141,6 +186,7 @@ impl Dec {
             }
             if self.unproven { s.hw_on.store(self.codec.hw_fmt >= 0, Ordering::Relaxed); }
             self.unproven = false;
+            self.bad = 0;
             self.replay.clear();
             let dur = {
                 let fr = (*self.codec.ctx).framerate;
@@ -157,7 +203,6 @@ impl Dec {
             }
             let gen = self.gen;
             if !s.frames.push(VFrame { f, pts, gen }, &|| s.aborted() || s.gen() != gen) { return Out::Ok; }
-            s.wake();
         }
     }
 }
@@ -179,7 +224,7 @@ pub fn video_loop(s: Arc<Session>, params: Params, tb: sys::AVRational, hw: bool
         Err(e) => { s.fail(&e); return; }
     };
     let unproven = codec.hw_fmt >= 0;
-    let mut d = Dec { params, tb, codec, unproven, replay: Vec::new(), gen, skip, last: f64::NAN };
+    let mut d = Dec { params, tb, codec, unproven, replay: Vec::new(), bad: 0, gen, skip, last: f64::NAN };
     while let Some(it) = s.vq.pop() {
         match it {
             Item::Pkt(p, ..) => unsafe { d.send(&s, p.0) },
@@ -188,6 +233,7 @@ pub fn video_loop(s: Arc<Session>, params: Params, tb: sys::AVRational, hw: bool
                 d.gen = g;
                 d.skip = t;
                 d.last = f64::NAN;
+                d.bad = 0;
                 d.replay.clear();
             },
             Item::Eof => unsafe {
@@ -230,13 +276,7 @@ impl Scaler {
         self.ctx = sys::sws_getCachedContext(self.ctx, fw, fh, src_fmt, w, h, out_fmt, flags, null_mut(), null_mut(), null());
         if self.ctx.is_null() { return false; }
         // the video's colours: BT.709 for HD unless it says otherwise (swscale assumes the old SD ones)
-        let cs = match (*f).colorspace as i32 {
-            1 => 1,
-            5 | 6 => 5,
-            7 => 7,
-            9 | 10 => 9,
-            _ => if fh >= 720 { 1 } else { 5 },
-        };
+        let cs = crate::planes::matrix_of((*f).colorspace as i32, fh);
         let full = ((*f).color_range as i32 == 2) as i32;
         let key = [fw, fh, fmt, w, h, flags, cs, full, hdr.map_or(0, |c| c as i32 + 1)];
         if key != self.key {
@@ -263,6 +303,37 @@ impl Scaler {
 
 impl Drop for Scaler {
     fn drop(&mut self) { unsafe { sys::sws_freeContext(self.ctx) } }
+}
+
+/// [f] as the graphics card takes it; None for a kind only [Scaler] can draw
+pub unsafe fn planes_of(f: *const sys::AVFrame) -> Option<crate::planes::Planes> {
+    use crate::planes::{colour, Plane, Planes};
+    use sys::AVPixelFormat::*;
+    let (w, h, fmt) = ((*f).width, (*f).height, (*f).format);
+    if w <= 0 || h <= 0 { return None; }
+    // bytes a sample, samples in the second plane, bits, whether they are the upper ones
+    let (bytes, pair, bits, high) = if fmt == AV_PIX_FMT_NV12 as i32 { (1, true, 8, false) }
+        else if fmt == AV_PIX_FMT_P010LE as i32 { (2, true, 10, true) }
+        else if fmt == AV_PIX_FMT_YUV420P as i32 || fmt == AV_PIX_FMT_YUVJ420P as i32 { (1, false, 8, false) }
+        else if fmt == AV_PIX_FMT_YUV420P10LE as i32 { (2, false, 10, false) }
+        else { return None };
+    let (cw, ch) = ((w + 1) / 2, (h + 1) / 2);
+    let shapes = [(w, h, 1), (cw, ch, if pair { 2 } else { 1 }), (cw, ch, 1)];
+    let mut planes = [Plane::default(); 3];
+    let count = if pair { 2 } else { 3 };
+    for (i, (pw, ph, samples)) in shapes.into_iter().enumerate().take(count) {
+        let (data, stride) = ((*f).data[i] as *const u8, (*f).linesize[i]);
+        let pixel = bytes * samples;
+        // (a picture stored upside down has negative rows)
+        if data.is_null() || stride < pw * pixel || stride % pixel != 0 { return None; }
+        planes[i] = Plane { data, stride: stride as usize, w: pw, h: ph, samples };
+    }
+    let full = (*f).color_range as i32 == 2 || fmt == AV_PIX_FMT_YUVJ420P as i32;
+    Some(Planes {
+        w, h, dar: display_aspect(f), deep: bytes == 2, planes, count,
+        colour: colour(crate::planes::matrix_of((*f).colorspace as i32, h), full, bits, high),
+        hdr: crate::tonemap::Curve::from_trc((*f).color_trc as i32),
+    })
 }
 
 /// the frame's shape on screen (width / height, with its pixel shape)

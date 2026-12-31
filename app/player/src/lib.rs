@@ -4,6 +4,7 @@
 
 pub mod dsp;
 pub mod picture;
+pub mod planes;
 pub mod tonemap;
 pub mod sabr;
 #[cfg(feature = "token")] pub mod token;
