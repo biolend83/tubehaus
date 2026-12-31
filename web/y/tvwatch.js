@@ -646,7 +646,10 @@ export function initTvWatch() {
     if (player.mode === "mini") {
       if (W.id !== id || player.yielded || root().querySelector(".ytp-end.show")) return;
       if (!W.plEnded) stopPlayer();
-      else if (!W.plWait) W.pl.more().then(() => miniOn(id), () => miniOn(id, true));      // (its place in the list: "watchlist")
+      else if (!W.plWait) {                                // (its place in the list: "watchlist")
+        const pl = W.pl, on = (failed) => { if (W.pl === pl) miniOn(id, failed); };      // not when it plays out of another list by now
+        pl.more().then(() => on(), () => on(true));
+      }
       return;
     }
     if (W.plEnded || player.yielded || new URLSearchParams(location.search).get("v") !== W.id || root().querySelector(".ytp-end.show")) return;
