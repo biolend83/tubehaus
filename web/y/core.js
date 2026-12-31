@@ -677,7 +677,7 @@ export function askText(title, value = "") {
     let out = "";
     const opener = document.activeElement;
     const { box, close } = dialog(`<div class="dh"><b>${esc(title)}</b><button data-close>${icon("close")}</button></div>
-      <form class="asktext"><input maxlength="150" value="${esc(value)}" aria-label="${esc(title)}"><button class="pill">${$t("저장")}</button></form>`,
+      <form class="asktext"><input maxlength="150" value="${esc(value)}" aria-label="${esc(title)}"><button class="pill">${esc($t("저장"))}</button></form>`,
     { cls: "narrow", onClose: () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); resolve(out); } });
     $("form", box).onsubmit = (e) => { e.preventDefault(); out = $("input", box).value; close(); };
     setTimeout(() => $("input", box).focus(), 50);
@@ -782,7 +782,7 @@ export async function downloadDialog(v) {
   const picks = (tracks.length > 1 ? `<label>${$t("오디오 트랙")}<select class="dl-at">${tracks.map((t, i) => `<option value="${i}">${esc(t.label)}</option>`).join("")}</select></label>` : "") +
     (caps.length ? `<label>${$t("자막")}<select class="dl-cc"><option value="">${$t("넣지 않음")}</option>${caps.map((c, i) => `<option value="${i}">${esc(c.label)}</option>`).join("")}</select></label>` : "");
   const tv = document.documentElement.classList.contains("tv");      // a TV has nowhere to put a file: the server keeps it
-  const keepBox = KEEP && !PUBLIC ? `<label class="dlkeep"><input type="checkbox" class="dl-keep"${tv ? " checked disabled" : ""}>${$t("서버에 보관 (모든 기기에서 서버 파일로 재생)")}</label>` : "";
+  const keepBox = KEEP && !PUBLIC ? `<label class="dlkeep"><input type="checkbox" class="dl-keep"${tv ? " checked disabled" : ""}>${esc($t("서버에 보관 (모든 기기에서 서버 파일로 재생)"))}</label>` : "";
   body.innerHTML = (picks ? `<div class="dlpick">${picks}</div>` : "") + keepBox + `<div class="dlopts"></div>` +
     `<div class="dlprog" hidden><div class="dlbar"><i></i></div><div class="dltxt"></div></div>` +
     `<p class="hint">${$t("영상과 소리를 서버가 받아서 한 파일로 합친 다음 내려줘요. 창을 닫아도 서버에서 계속 준비하고, 다 되면 알려줘요.")}</p>`;
@@ -966,7 +966,7 @@ export async function render() {
     try { await fn(page, m, () => seq === renderSeq, restoring); }   // restoring: back (or forward) to it
     catch (e) {
       console.error(e);
-      if (seq === renderSeq) page.innerHTML = `<div class="empty">${icon("info")}<p>${esc(e instanceof TypeError ? $t("서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요") : e.message || $t("문제가 생겼어요"))}</p><button class="pill again">${$t("다시 시도")}</button></div>`;
+      if (seq === renderSeq) page.innerHTML = `<div class="empty">${icon("info")}<p>${esc(e instanceof TypeError ? $t("서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요") : e.message || $t("문제가 생겼어요"))}</p><button class="pill again">${esc($t("다시 시도"))}</button></div>`;
       // only this page again: without the server a reload would leave nothing at all
       if (seq === renderSeq) $(".again", page).onclick = () => render();
     }

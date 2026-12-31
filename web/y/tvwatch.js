@@ -13,7 +13,7 @@ const root = () => player.root;
 let bar = null, prog = null, lastKey = 0, menuFrom = null;
 
 // ---------------------------------------------------------------- the bar
-const btn = (id, ic, label = "", title = label) => `<button data-b="${id}" title="${title}" aria-label="${title}">${icon(ic)}${label ? `<span>${label}</span>` : ""}</button>`;
+const btn = (id, ic, label = "", title = label) => `<button data-b="${id}" title="${esc(title)}" aria-label="${esc(title)}">${icon(ic)}${label ? `<span>${esc(label)}</span>` : ""}</button>`;
 const buttons = () => $$("button", bar).filter((b) => b.offsetParent);
 const by = (id) => bar.querySelector(`[data-b="${id}"]`);
 export const inTvBar = () => !!bar && (bar.contains(document.activeElement) || document.activeElement === prog);
@@ -37,7 +37,7 @@ function buildBar() {
   bar.querySelector('[data-b="next"]').after(player.q(".ytp-livebadge"));
   const hint = document.createElement("div");
   hint.className = "tvb-hint";
-  hint.innerHTML = `${icon("down")}<span>${$t("설명 · 댓글 · 채널")}</span>`;
+  hint.innerHTML = `${icon("down")}<span>${esc($t("설명 · 댓글 · 채널"))}</span>`;
   prog.after(tm, bar, hint);
   bar.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -147,15 +147,15 @@ const left = () => {
   // "92.8K subscribers", or already in the app's language ("92.800 Abonnenten")
   const n = i.subCountText && i.subCountText !== "-" ? i.subCountText.trim() : "", word = $t("구독자 {0}명", "").trim();
   const subs = !n || n.includes(word) ? n : $t("구독자 {0}명", n.replace(/subscribers?/i, "").trim());
-  const when = epoch(i.published) ? `${i.liveNow ? $t("실시간 스트리밍 시작: ") : ""}${esc(ago(i.published))}` : esc(i.publishedText || "");
+  const when = epoch(i.published) ? `${i.liveNow ? esc($t("실시간 스트리밍 시작: ")) : ""}${esc(ago(i.published))}` : esc(i.publishedText || "");
   return `<h1 dir="auto">${titleHtml(i)}</h1>
-    <div class="m">${[i.liveNow ? $t("{0}명 시청 중", fmtCount(i.viewCount)) : fmtViews(i.viewCount), when, isWatched(v.id) ? `${icon("check")}${$t("시청함")}` : ""].filter(Boolean).join(" · ")}</div>
+    <div class="m">${[i.liveNow ? esc($t("{0}명 시청 중", fmtCount(i.viewCount))) : fmtViews(i.viewCount), when, isWatched(v.id) ? `${icon("check")}${esc($t("시청함"))}` : ""].filter(Boolean).join(" · ")}</div>
     <div class="w-owner"><a href="/channel/${esc(i.authorId)}" data-nav class="ch" data-l>${avatar(av, "md")}<span class="w-ch"><b dir="auto">${esc(i.author)}${i.authorVerified ? icon("verified", "vf") : ""}</b><span class="s">${esc(subs)}</span></span></a></div>
     <div class="tvd-b">${subBtn(i.authorId, i.author, av)}
-      <button class="b" data-vote="likes" title="${$t("좋아요")}">${icon("like")}<span>${i.likeCount ? fmtCount(i.likeCount) : ""}</span></button>
-      <button class="b" data-vote="dislikes" title="${$t("싫어요")}">${icon("dislike")}<span class="dc">${esc(D?.dis || "")}</span></button>
-      <button class="b" data-save>${icon("save")}<span>${$t("저장")}</span></button>
-      <button class="b" data-more title="${$t("더 보기")}" aria-label="${$t("더 보기")}">${icon("moreh")}</button></div>`;
+      <button class="b" data-vote="likes" title="${esc($t("좋아요"))}">${icon("like")}<span>${i.likeCount ? fmtCount(i.likeCount) : ""}</span></button>
+      <button class="b" data-vote="dislikes" title="${esc($t("싫어요"))}">${icon("dislike")}<span class="dc">${esc(D?.dis || "")}</span></button>
+      <button class="b" data-save>${icon("save")}<span>${esc($t("저장"))}</span></button>
+      <button class="b" data-more title="${esc($t("더 보기"))}" aria-label="${esc($t("더 보기"))}">${icon("moreh")}</button></div>`;
 };
 const tabList = () => [["info", $t("정보")],
   W.pl && ["list", $t("플레이리스트")],
@@ -174,7 +174,7 @@ function paintLeft() {
 }
 function paintTabs() {
   const el = $(".tvd-tabs", D.el), focused = el.contains(document.activeElement);
-  el.innerHTML = tabList().map(([k, l]) => `<button data-tab="${k}"${k === D.tab ? ' class="on"' : ""}>${l}</button>`).join("");
+  el.innerHTML = tabList().map(([k, l]) => `<button data-tab="${k}"${k === D.tab ? ' class="on"' : ""}>${esc(l)}</button>`).join("");
   if (focused) tabBtn()?.focus({ preventScroll: true });
 }
 const tabBtn = () => $(`.tvd-tabs [data-tab="${D.tab}"]`, D.el) || $(".tvd-tabs button", D.el);
@@ -225,9 +225,9 @@ function moreMenu(b) {
   const v = W.v;
   let watched = isWatched(v.id);
   const seq = popup(b, [
-    mi("queue", "playlists", $t("현재 재생목록에 추가")),
-    mi("watched", watched ? "replay" : "check", watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시")),
-    KEEP && !PUBLIC && !W.info.liveNow ? mi("keep", "download", $t("오프라인 저장")) : "",
+    mi("queue", "playlists", esc($t("현재 재생목록에 추가"))),
+    mi("watched", watched ? "replay" : "check", esc(watched ? $t("시청하지 않음으로 표시") : $t("시청함으로 표시"))),
+    KEEP && !PUBLIC && !W.info.liveNow ? mi("keep", "download", esc($t("오프라인 저장"))) : "",
   ].join(""), async (a) => {
     if (a === "queue") queue.add(v);
     if (a === "watched") { await setWatched(v, !watched); if (D && W.v === v) paintLeft(); }
@@ -320,7 +320,7 @@ function fill(p, k) {
     const pub = epoch(i.published) ? new Date(epoch(i.published) * 1000).toLocaleDateString(LOCALE) : "";
     const text = i.descriptionHtml ? safeHtml(i.descriptionHtml.replace(/\n/g, "<br>")) : linkify(i.description || "");
     const tags = (i.keywords || []).slice(0, 3).map((k) => `<a class="tg" data-i href="/results?search_query=${encodeURIComponent(k)}" data-nav dir="auto">#${esc(k.replace(/\s+/g, ""))}</a>`).join("");
-    p.innerHTML = `${tags ? `<div class="tgs">${tags}</div>` : ""}<div class="txt" data-i tabindex="-1">${pub ? `<p class="dt" title="${esc(exactTime(i.published))}">${esc(pub)}</p>` : ""}${text.trim() || esc($t("설명이 없어요"))}</div><button class="txt-more">${$t("더 보기")}</button><div class="gl-place"></div>`;
+    p.innerHTML = `${tags ? `<div class="tgs">${tags}</div>` : ""}<div class="txt" data-i tabindex="-1">${pub ? `<p class="dt" title="${esc(exactTime(i.published))}">${esc(pub)}</p>` : ""}${text.trim() || esc($t("설명이 없어요"))}</div><button class="txt-more">${esc($t("더 보기"))}</button><div class="gl-place"></div>`;
     glanceInto($(".gl-place", p));
     // folded as on the ordinary page, so what comes after it is in sight; a short one is shown whole
     const txt = $(".txt", p), more = $(".txt-more", p);
@@ -506,7 +506,7 @@ function recs(n, but) {
   if (settings.calm) return "";
   const L = W.related.filter((v) => v.id !== W.id && v.id !== but && videoVisible(v) && matchesLanguage(v, settings)), seen = (v) => W.watchedSession.has(v.id);
   const html = [...L.filter((v) => !seen(v)), ...L.filter(seen)].slice(0, n).map((v) => card(v, "grid")).join("");
-  return html && `<div class="tve"><h3>${$t("관련 콘텐츠")}</h3><div class="tve-g">${html}</div></div>`;
+  return html && `<div class="tve"><h3>${esc($t("관련 콘텐츠"))}</h3><div class="tve-g">${html}</div></div>`;
 }
 /** the next one of the list or the queue; not a suggestion, those are shown as pictures */
 const upNext = () => (W.pl || queue.get().some((x) => x.id === player.next?.id)) && player.next;
@@ -519,7 +519,7 @@ function showRecs() {
   if (!html && !next) return false;
   const e = root().querySelector(".ytp-end");
   clearInterval(player.endT);
-  e.innerHTML = `<div class="tve-top"><b class="tve-t" dir="auto">${titleHtml(W.info)}</b><div class="nx-b"><button class="again">${icon("replay")}<span>${$t("다시 보기")}</span></button>${next ? `<button class="on">${icon("next")}<span>${$t("다음 영상")}</span></button>` : ""}</div></div>${html}`;
+  e.innerHTML = `<div class="tve-top"><b class="tve-t" dir="auto">${titleHtml(W.info)}</b><div class="nx-b"><button class="again">${icon("replay")}<span>${esc($t("다시 보기"))}</span></button>${next ? `<button class="on">${icon("next")}<span>${esc($t("다음 영상"))}</span></button>` : ""}</div></div>${html}`;
   e.classList.add("show");
   e.querySelector(".again").onclick = (ev) => { ev.stopPropagation(); player.replay(); root().focus({ preventScroll: true }); };
   if (next) e.querySelector(".on").onclick = (ev) => { ev.stopPropagation(); player.hideEnd(); player.on.next(); };

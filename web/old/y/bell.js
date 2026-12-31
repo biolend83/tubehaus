@@ -20,7 +20,7 @@ function markAll() {
 async function bellDialog() {
   const back = document.activeElement;
   const { box, close } = dialog(
-    `<div class="dlg-h"><b>${$t("알림")}</b><button class="x" data-close aria-label="${$t("닫기")}">${icon("close")}</button></div>
+    `<div class="dlg-h"><b>${esc($t("알림"))}</b><button class="x" data-close aria-label="${esc($t("닫기"))}">${icon("close")}</button></div>
     <div class="bl"><div class="spinner"></div></div>`,
     { cls: "tvwide bell", onClose: () => {
       removeEventListener("bellcount", same);
@@ -42,7 +42,7 @@ async function bellDialog() {
     if (!box.isConnected) return;
     const waiting = box.contains(document.activeElement);
     if (!feed) {
-      list.innerHTML = `<div class="sub"><p>${$t("서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요")}</p><button class="pill again">${$t("다시 시도")}</button></div>`;
+      list.innerHTML = `<div class="sub"><p>${esc($t("서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요"))}</p><button class="pill again">${esc($t("다시 시도"))}</button></div>`;
       const again = $(".again", list);
       again.onclick = () => {
         x.focus({ preventScroll: true });
@@ -57,15 +57,15 @@ async function bellDialog() {
       var _a;
       return `<a class="bl-it${unread(v) ? " new" : ""}" href="/watch?v=${esc(v.id)}" data-nav data-id="${esc(v.id)}">
       <img class="bl-th" src="${esc(thumb(v.id, "mqdefault"))}" alt=""><span class="bl-tx"><b dir="auto">${esc(v.title)}</b>
-      <span class="bl-by"><img src="${esc(((_a = state.lib.subs[v.authorId]) == null ? void 0 : _a.thumb) || "")}" alt=""><span><bdi>${esc(v.author)}</bdi> · ${ago(v.published)}</span></span></span><i class="dot"></i></a>`;
-    }).join("") || `<p class="sub">${$t("새 소식이 없어요")}</p>`;
+      <span class="bl-by"><img src="${esc(((_a = state.lib.subs[v.authorId]) == null ? void 0 : _a.thumb) || "")}" alt=""><span><bdi>${esc(v.author)}</bdi> · ${esc(ago(v.published))}</span></span></span><i class="dot"></i></a>`;
+    }).join("") || `<p class="sub">${esc($t("새 소식이 없어요"))}</p>`;
     $$(".bl-it", list).forEach((a) => a.addEventListener("click", () => {
       markRead(a.dataset.id);
       setTimeout(close, 0);
     }));
     const first = () => ($(".bl-it.new", list) || $(".bl-it", list) || x).focus({ preventScroll: true });
     if (feed.some(unread)) {
-      x.insertAdjacentHTML("beforebegin", `<button class="pill allread">${icon("check")}<span>${$t("모두 읽음으로 표시")}</span></button>`);
+      x.insertAdjacentHTML("beforebegin", `<button class="pill allread">${icon("check")}<span>${esc($t("모두 읽음으로 표시"))}</span></button>`);
       const all = $(".allread", box);
       all.onclick = () => {
         markAll();

@@ -1,5 +1,5 @@
 import { $t } from "./i18n.js";
-import { $, $$, icon } from "./util.js";
+import { $, $$, esc, icon } from "./util.js";
 import { closePopup, dialog } from "./core.js";
 import { bellDialog } from "./bell.js";
 const menu = () => $("#mguide");
@@ -40,9 +40,9 @@ function filterDialog(groups, f, views, rules, go) {
   const all = [...Object.entries(groups).map(([k, [t, o]]) => [k, t, k === "features" ? o.filter(([v]) => !NOT_HERE.includes(v) || f.features.includes(v)) : o]), ["min_views", ...views]];
   const on = (k, v) => k === "features" ? now.features.includes(v) : String(now[k]) === v;
   const { box, close } = dialog(
-    `<div class="dlg-h"><b>${$t("{0} 필터{1}", "", "").trim()}</b><button class="x" data-close aria-label="${$t("닫기")}">${icon("close")}</button></div>
-    <div class="tf">${all.map(([k, t, o]) => `<div class="tf-r"><h4>${t}</h4><div class="tf-c">${o.map(([v, l]) => `<button class="chip" data-k="${k}" data-v="${v}">${l}</button>`).join("")}</div></div>`).join("")}</div>
-    <div class="tf-b"><button class="pill go">${$t("적용")}</button><button class="pill ghost reset">${$t("처음대로")}</button></div>`,
+    `<div class="dlg-h"><b>${esc($t("{0} 필터{1}", "", "").trim())}</b><button class="x" data-close aria-label="${esc($t("닫기"))}">${icon("close")}</button></div>
+    <div class="tf">${all.map(([k, t, o]) => `<div class="tf-r"><h4>${esc(t)}</h4><div class="tf-c">${o.map(([v, l]) => `<button class="chip" data-k="${k}" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div></div>`).join("")}</div>
+    <div class="tf-b"><button class="pill go">${esc($t("적용"))}</button><button class="pill ghost reset">${esc($t("처음대로"))}</button></div>`,
     { cls: "tvwide", onClose: () => {
       var _a;
       return (_a = $(".filt")) == null ? void 0 : _a.focus({ preventScroll: true });
@@ -71,7 +71,7 @@ function filterDialog(groups, f, views, rules, go) {
 function item(tag, cls, ic, label) {
   const b = document.createElement(tag);
   b.className = cls;
-  b.innerHTML = `${icon(ic, ic === "gear" || ic === "trending" ? "duo" : "")}<span>${label}</span>`;
+  b.innerHTML = `${icon(ic, ic === "gear" || ic === "trending" ? "duo" : "")}<span>${esc(label)}</span>`;
   return b;
 }
 function link(route, href, ic, label) {

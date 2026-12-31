@@ -330,9 +330,9 @@ async function search(page, m, alive) {
     if (LOCAL_SORTS.has(nf.sort) || nf.min_views !== "" || nf.max_views !== "") nf.type = "video";
     return nf;
   };
-  const words = tv ? `<button class="sp-q" aria-label="${$t("검색")}: ${esc(q)}">${icon("search")}<span dir="auto">${esc(q)}</span>${icon("keyboard")}</button>` : "";
+  const words = tv ? `<button class="sp-q" aria-label="${esc($t("검색"))}: ${esc(q)}">${icon("search")}<span dir="auto">${esc(q)}</span>${icon("keyboard")}</button>` : "";
   page.innerHTML = `<div class="search-page"><div class="sp-top">${words}<button class="pill ghost filt" aria-expanded="${open}">${$t("{0} 필터{1}", icon("tune"), active ? ` (${active})` : "")}</button></div>
-    <div class="filters"${open ? "" : " hidden"}></div><p class="search-note" role="status" hidden></p><div class="results"></div><button class="pill search-more" hidden>${$t("결과 더 불러오기")}</button></div>`;
+    <div class="filters"${open ? "" : " hidden"}></div><p class="search-note" role="status" hidden></p><div class="results"></div><button class="pill search-more" hidden>${esc($t("결과 더 불러오기"))}</button></div>`;
   const filt = $(".filters", page);
   filt.innerHTML = Object.entries(FILTERS).map(([k, [title, opts]]) => `<div class="fcol"><h4>${title}</h4>${opts.map(([v, l]) => {
     const on = k === "features" ? f.features.includes(v) : f[k] === v;

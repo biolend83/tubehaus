@@ -884,7 +884,7 @@ export function transcriptInto(L, dl = document.createElement("button")) {
       if (pick !== c || !L.isConnected) return;      // another language was picked meanwhile
       cues = got;
       const langRow = tv && list.length > 1 ? `<button class="tr-pick" data-i>${icon("cc")}<span>${esc(c.label)}</span></button>` : list.length > 1
-        ? `<label class="tr-lang">${$t("자막 언어")} <select class="tr-sel">${list.map((x, i) => `<option value="${i}"${x === c ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>`
+        ? `<label class="tr-lang">${esc($t("자막 언어"))} <select class="tr-sel">${list.map((x, i) => `<option value="${i}"${x === c ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>`
         : `<div class="tr-lang">${esc(c.label)}</div>`;
       L.innerHTML = langRow + cues.map((x) => `<button class="pn-it tr-it" data-seek="${x.s}"><em>${fmtTime(x.s)}</em><span>${esc(x.text)}</span></button>`).join("");
       dl.hidden = !cues.length;
@@ -897,7 +897,7 @@ export function transcriptInto(L, dl = document.createElement("button")) {
         items.forEach((x) => x.classList.toggle("cur", x === cur));
         if (cur && !(tv ? L.contains(document.activeElement) : L.matches(":hover"))) L.scrollTop = cur.offsetTop - L.offsetTop - L.clientHeight / 3;
       }, 500);
-    } catch { if (pick === c) L.innerHTML = `<p class='sub'>${$t("스크립트를 불러오지 못했어요")}</p>`; }
+    } catch { if (pick === c) L.innerHTML = `<p class='sub'>${esc($t("스크립트를 불러오지 못했어요"))}</p>`; }
   };
   L.addEventListener("change", (e) => { if (e.target.matches(".tr-sel")) load(list[+e.target.value]); });
   // a drop-down is no use to a remote: the languages as a menu
@@ -907,7 +907,7 @@ export function transcriptInto(L, dl = document.createElement("button")) {
   });
   dl.onclick = () => popup(dl, mi("txt", "notes", $t("텍스트 (.txt)")) + mi("tt", "notes", $t("타임스탬프 포함 텍스트 (.txt)")) +
     mi("srt", "download", "SubRip (.srt)") + mi("vtt", "download", "WebVTT (.vtt)"), (fmt) => { if (cues.length) saveTranscript(cues, fmt, W.info?.title || W.id, pick.lang); });
-  if (!pick) L.innerHTML = `<p class='sub'>${$t("이 영상에는 자막이 없어요")}</p>`;
+  if (!pick) L.innerHTML = `<p class='sub'>${esc($t("이 영상에는 자막이 없어요"))}</p>`;
   else load(pick);
 }
 async function openPanel(kind) {

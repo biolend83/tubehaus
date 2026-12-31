@@ -987,7 +987,7 @@ function transcriptInto(L, dl = document.createElement("button")) {
       const got = transcriptCues(await capText(c, (_a = player.info) == null ? void 0 : _a.videoId));
       if (pick !== c || !L.isConnected) return;
       cues = got;
-      const langRow = tv && list.length > 1 ? `<button class="tr-pick" data-i>${icon("cc")}<span>${esc(c.label)}</span></button>` : list.length > 1 ? `<label class="tr-lang">${$t("자막 언어")} <select class="tr-sel">${list.map((x, i) => `<option value="${i}"${x === c ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>` : `<div class="tr-lang">${esc(c.label)}</div>`;
+      const langRow = tv && list.length > 1 ? `<button class="tr-pick" data-i>${icon("cc")}<span>${esc(c.label)}</span></button>` : list.length > 1 ? `<label class="tr-lang">${esc($t("자막 언어"))} <select class="tr-sel">${list.map((x, i) => `<option value="${i}"${x === c ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select></label>` : `<div class="tr-lang">${esc(c.label)}</div>`;
       L.innerHTML = langRow + cues.map((x) => `<button class="pn-it tr-it" data-seek="${x.s}"><em>${fmtTime(x.s)}</em><span>${esc(x.text)}</span></button>`).join("");
       dl.hidden = !cues.length;
       const items = $$(".tr-it", L);
@@ -1003,7 +1003,7 @@ function transcriptInto(L, dl = document.createElement("button")) {
         if (cur && !(tv ? L.contains(document.activeElement) : L.matches(":hover"))) L.scrollTop = cur.offsetTop - L.offsetTop - L.clientHeight / 3;
       }, 500);
     } catch (e) {
-      if (pick === c) L.innerHTML = `<p class='sub'>${$t("스크립트를 불러오지 못했어요")}</p>`;
+      if (pick === c) L.innerHTML = `<p class='sub'>${esc($t("스크립트를 불러오지 못했어요"))}</p>`;
     }
   };
   L.addEventListener("change", (e) => {
@@ -1017,7 +1017,7 @@ function transcriptInto(L, dl = document.createElement("button")) {
     var _a;
     if (cues.length) saveTranscript(cues, fmt, ((_a = W.info) == null ? void 0 : _a.title) || W.id, pick.lang);
   });
-  if (!pick) L.innerHTML = `<p class='sub'>${$t("이 영상에는 자막이 없어요")}</p>`;
+  if (!pick) L.innerHTML = `<p class='sub'>${esc($t("이 영상에는 자막이 없어요"))}</p>`;
   else load(pick);
 }
 async function openPanel(kind) {
