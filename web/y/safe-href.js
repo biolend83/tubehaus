@@ -5,6 +5,7 @@
  *  are removed first (browsers ignore them inside a URL), and the cleaned value is what comes back. Else "#". */
 export function safeHref(h) {
   h = String(h ?? "").replace(/[\s\p{Cc}\p{Cf}]/gu, "");
-  if (h.startsWith("//")) return "#";      // another site without its scheme: not ours to open in place
+  // "//other" or "/\other": another site without its scheme (browsers read "\" as "/" in URLs), not ours to open in place
+  if (/^\/[\\/]/.test(h)) return "#";
   return /^(https?:|mailto:|\/|#)/i.test(h) ? h : "#";
 }
