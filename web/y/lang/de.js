@@ -530,7 +530,7 @@ export default {
  "좋아요": "Mag ich",
  "좋아요 표시한 동영상": "Videos mit „Mag ich“",
  "지금 뜨는 실시간": "jetzt live",
- "지금 재생": "Läuft gerade",
+ "지금 재생": "Jetzt abspielen",
  "지난 1시간": "Letzte Stunde",
  "지우기": "Löschen",
  "짧은 메뉴": "Kurzmenü",

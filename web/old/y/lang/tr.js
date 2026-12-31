@@ -529,7 +529,7 @@ var stdin_default = {
   "좋아요": "Beğen",
   "좋아요 표시한 동영상": "Beğenilen videolar",
   "지금 뜨는 실시간": "şu an canlı",
-  "지금 재생": "Şimdi oynatılıyor",
+  "지금 재생": "Şimdi oynat",
   "지난 1시간": "Son saat",
   "지우기": "Temizle",
   "짧은 메뉴": "Kısa menü",

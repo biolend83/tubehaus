@@ -530,7 +530,7 @@ export default {
  "좋아요": "J'aime",
  "좋아요 표시한 동영상": "Vidéos J'aime",
  "지금 뜨는 실시간": "en direct maintenant",
- "지금 재생": "En cours de lecture",
+ "지금 재생": "Lire maintenant",
  "지난 1시간": "Dernière heure",
  "지우기": "Effacer",
  "짧은 메뉴": "Menu court",

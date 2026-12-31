@@ -530,7 +530,7 @@ export default {
  "좋아요": "Mi piace",
  "좋아요 표시한 동영상": "Video piaciuti",
  "지금 뜨는 실시간": "in diretta ora",
- "지금 재생": "In riproduzione",
+ "지금 재생": "Riproduci ora",
  "지난 1시간": "Ultima ora",
  "지우기": "Cancella",
  "짧은 메뉴": "Menu ridotto",

@@ -533,7 +533,7 @@ export default {
  "좋아요": "Like",
  "좋아요 표시한 동영상": "Liked videos",
  "지금 뜨는 실시간": "live now",
- "지금 재생": "Now playing",
+ "지금 재생": "Play now",
  "지난 1시간": "Last hour",
  "지우기": "Clear",
  "짧은 메뉴": "Short menu",

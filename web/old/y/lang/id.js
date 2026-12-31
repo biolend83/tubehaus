@@ -529,7 +529,7 @@ var stdin_default = {
   "좋아요": "Suka",
   "좋아요 표시한 동영상": "Video yang disukai",
   "지금 뜨는 실시간": "langsung sekarang",
-  "지금 재생": "Sedang diputar",
+  "지금 재생": "Putar sekarang",
   "지난 1시간": "Satu jam terakhir",
   "지우기": "Hapus",
   "짧은 메뉴": "Menu singkat",

@@ -530,7 +530,7 @@ export default {
  "좋아요": "Lubię to",
  "좋아요 표시한 동영상": "Polubione filmy",
  "지금 뜨는 실시간": "teraz na żywo",
- "지금 재생": "Teraz odtwarzane",
+ "지금 재생": "Odtwórz teraz",
  "지난 1시간": "Ostatnia godzina",
  "지우기": "Wyczyść",
  "짧은 메뉴": "Krótkie menu",

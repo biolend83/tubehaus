@@ -529,7 +529,7 @@ var stdin_default = {
   "좋아요": "Thích",
   "좋아요 표시한 동영상": "Video đã thích",
   "지금 뜨는 실시간": "đang trực tiếp",
-  "지금 재생": "Đang phát",
+  "지금 재생": "Phát ngay",
   "지난 1시간": "1 giờ qua",
   "지우기": "Xóa",
   "짧은 메뉴": "Menu ngắn",

@@ -529,7 +529,7 @@ var stdin_default = {
   "좋아요": "Gostei",
   "좋아요 표시한 동영상": 'Vídeos marcados como "Gostei"',
   "지금 뜨는 실시간": "ao vivo agora",
-  "지금 재생": "Tocando agora",
+  "지금 재생": "Reproduzir agora",
   "지난 1시간": "Última hora",
   "지우기": "Limpar",
   "짧은 메뉴": "Menu curto",
