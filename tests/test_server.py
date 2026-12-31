@@ -6038,6 +6038,11 @@ class Engine(unittest.TestCase):
         for text, n in (("1.15 lakh views", 115000), ("1.001K views", 1001), ("1.2345K views", 1234),
                         ("1.2M views", 1200000), ("조회수 79만회", 790000), ("1,234 views", 1234), ("12万回視聴", 120000),
                         ("No views", 0), ("조회수 1.5억회", 150000000), ("1,5 mil visualizações", 1500),
+                        # hl=pt; "mi" is a million there, not in hl=it's likes or at the start of a word
+                        ("26,8\xa0mi de inscritos", 26800000), ("694\xa0mi de visualizações", 694000000),
+                        ("1,4\xa0bi de visualizações", 1400000000), ("56.925.840 Mi piace", 56925840), ("12 miễn phí", 12),
+                        # the same with the accent as a character of its own
+                        ("12 bi\u0301ceps", 12), ("12 mi\u0300", 12),
                         ("2.3 млн просмотров", 2300000), ("구독자 123만명", 1230000),
                         ("13 тис. переглядів", 13000), ("1,7 млн переглядів", 1700000),
                         ("12.616 visualizzazioni", 12616), ("7,5K visualizzazioni", 7500), ("1,1\xa0Mln di visualizzazioni", 1100000),
