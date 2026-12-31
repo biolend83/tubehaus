@@ -974,7 +974,8 @@ var stdin_default = {
   "설명이 없어요": "Aucune description",
   "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "Le serveur est injoignable. Vérifiez le réseau et réessayez",
   "모두 읽음으로 표시": "Tout marquer comme lu",
-  "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Maintenez OK sur une vidéo pour ouvrir son menu"
+  "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Maintenez OK sur une vidéo pour ouvrir son menu",
+  "동영상이 작은 화면으로 계속 재생돼요. 줄의 오른쪽 끝에서 오른쪽을 누르면 그리로 가요": "La vidéo continue en petit. Appuyez à droite au bout d'une rangée pour y accéder"
 };
 export {
   stdin_default as default

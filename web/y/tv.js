@@ -1,11 +1,12 @@
 // TV mode: use it with nothing but an Android TV remote (arrows, OK, back)
 // Arrows = move to the nearest item (spatial navigation), OK = click, Back = previous screen.
-// The menu at the side and the search are in tvhome.js.
+// The menu at the side and the search are in tvhome.js, the mini player in tvmini.js.
 // On the watch page the player fills the screen and has keys of its own (tvwatch.js).
 import { $t } from "./i18n.js";
 import { $, $$, esc, settings, toast, icon, local } from "./util.js";
 import { player, state, prefetch, closePopup, popup, known, videoMenu } from "./core.js";
 import { initTvHome, toMenu, fromMenu, searchOpen, closeSearch } from "./tvhome.js";
+import { miniOpen, inMini, toMini, fromMini, miniKey, aboveMini, closeMini, initTvMini } from "./tvmini.js";
 import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext, endBack } from "./tvwatch.js";
 
 const UA = navigator.userAgent;
@@ -53,7 +54,7 @@ function scope() {
 function reachable() {
   const root = scope();
   return $$(FOCUSABLE, root).filter((el) => {
-    if (root === document && el.closest("#guide, #modal, #popup, #mast")) return false;   // the header is not shown
+    if (root === document && el.closest("#guide, #modal, #popup, #mast, #mini")) return false;   // the header is not shown, and the mini player has its own keys
     if (root === document && el.closest(".post")) return el.matches(".post");              // one stop as well: openPost
     // one stop per card, on the thumbnail (stopping on title and channel links too means far too many presses)
     const card = el.closest(".card");
@@ -115,6 +116,7 @@ function move(dir, from, repeat = false) {
   found.sort((x, y) => x[0] - y[0]);
   const best = found.find(([, el]) => visible(el))?.[1];
   if (!best && dir === out && !inside && scope() === document && state.route !== "watch") { toMenu(); return true; }
+  if (!best && sideways && dir !== out && !inside && !repeat && scope() === document && state.route !== "watch") return toMini();
   if (!best) return false;
   focusEl(best, repeat);
   return true;
@@ -128,8 +130,10 @@ function focusEl(el, repeat = false) {
   const r = rectOf(el);
   if (el.matches(".post") && r.height > innerHeight - 80) { scrollTo({ top: scrollY + r.top - 40, behavior }); return; }
   const row = el.closest(STRIPS)?.getBoundingClientRect();
+  const aside = row && (r.left < row.left + 8 || r.right > row.right - 8), up = aside ? null : aboveMini(boxOf(el));
+  if (up != null) { if (up) scrollTo({ top: scrollY + up, behavior }); }
   // scroll it to about the middle, and a row that goes on beyond the screen along with it
-  if (r.top < 80 || r.bottom > innerHeight - 40 || (row && (r.left < row.left + 8 || r.right > row.right - 8))) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior });
+  else if (r.top < 80 || r.bottom > innerHeight - 40 || aside) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior });
   const id = el.closest("[data-vid]")?.dataset.vid;
   if (id) prefetch(id);
 }
@@ -147,6 +151,7 @@ function back() {
   if (searchOpen()) { closeSearch(); return "ok"; }
   if ($("#modal")?.classList.contains("show")) { const m = $("#modal"); if (m.dismiss) m.dismiss(); else { m.className = ""; m.innerHTML = ""; } return "ok"; }
   if ($("#popup")?.classList.contains("show")) { closePopup(true); return "ok"; }
+  if (inMini()) { fromMini(); return "ok"; }
   if (detailsOpen() && !player.menuOpen) { if (!stopNext()) closeDetails(); return "ok"; }
   if (player.menuOpen && player.mode !== "shorts") { player.closeMenu(); player.showCtl(detailsOpen()); return "ok"; }
   if (state.route === "watch" && endBack()) return "ok";
@@ -158,6 +163,7 @@ function back() {
   if (document.body.classList.contains("guide-open")) { document.body.classList.remove("guide-open"); return "ok"; }
   if (document.fullscreenElement) { document.exitFullscreen(); return "ok"; }
   if (history.state?.k && history.state.k !== "first") { history.back(); return "ok"; }
+  if (miniOpen()) { closeMini(); return "ok"; }          // the first screen: the video ends first, then the app
   return "exit";
 }
 function openCardMenu(el) {
@@ -292,8 +298,9 @@ export function initTV() {
   if (!settings.tvThemed) { settings.tvThemed = true; settings.theme = "dark"; }
   // theater mode, large
   if (!settings.theater) settings.theater = true;
-  // back to the lists stops the video (no small corner player on a TV)
-  if (settings.miniplayer) settings.miniplayer = false;
+  // a TV used to switch the mini player off by itself: on again, once; after that Settings decide
+  if (!settings.tvMini) { settings.tvMini = true; settings.miniplayer = true; }
+  initTvMini(() => setFull(false));
 
   // the pointer of an LG remote: held on a video, it opens the menu as a held OK does; letting go then opens nothing
   let press = null, drop = false;
@@ -349,6 +356,7 @@ export function initTV() {
     if (media && player.info) { e.preventDefault(); e.stopImmediatePropagation(); media(); return; }
 
     const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+    if (inMini() && scope() === document && (arrows[k] || isConfirm || k === " ")) { e.preventDefault(); e.stopImmediatePropagation(); miniKey(arrows[k], !arrows[k], e.repeat); return; }
     // a drop-down opens with OK, so left and right go on from it; and at the start of a text the way back does
     const rtl = document.documentElement.dir === "rtl";
     const out = field && ((field.matches("select") && (k === "ArrowLeft" || k === "ArrowRight")) ||
@@ -373,7 +381,7 @@ export function initTV() {
         e.preventDefault(); e.stopImmediatePropagation();
         return;
       }
-      if (player.info) { e.preventDefault(); e.stopImmediatePropagation(); player.showCtl(true); player.openMenu("main"); return; }
+      if (player.info && player.mode !== "mini") { e.preventDefault(); e.stopImmediatePropagation(); player.showCtl(true); player.openMenu("main"); return; }
     }
     // the watch page has its own keys: the player's bar and the details beside the video (tvwatch.js)
     if (state.route === "watch" && document.body.classList.contains("tvfull") && !$("#modal")?.classList.contains("show")
@@ -446,6 +454,10 @@ export function initTV() {
   document.addEventListener("click", (e) => {
     const a = e.target.closest?.('a[href^="/watch"]');
     if (!a) return;
+    if (player.mode === "mini" && new URL(a.href).searchParams.get("v") !== player.info?.videoId) {
+      if (settings.miniStay) return;                       // it plays in the mini player, the page stays
+      closeMini();                                         // not the old video, large, until the new one is there
+    }
     setFull(true);
     player.root.classList.remove("ctl");
   }, true);

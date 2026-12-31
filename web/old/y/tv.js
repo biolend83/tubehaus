@@ -3,6 +3,7 @@ import { $t } from "./i18n.js";
 import { $, $$, esc, settings, toast, icon, local } from "./util.js";
 import { player, state, prefetch, closePopup, popup, known, videoMenu } from "./core.js";
 import { initTvHome, toMenu, fromMenu, searchOpen, closeSearch } from "./tvhome.js";
+import { miniOpen, inMini, toMini, fromMini, miniKey, aboveMini, closeMini, initTvMini } from "./tvmini.js";
 import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext, endBack } from "./tvwatch.js";
 const UA = navigator.userAgent;
 function isTV() {
@@ -44,7 +45,7 @@ function scope() {
 function reachable() {
   const root = scope();
   return $$(FOCUSABLE, root).filter((el) => {
-    if (root === document && el.closest("#guide, #modal, #popup, #mast")) return false;
+    if (root === document && el.closest("#guide, #modal, #popup, #mast, #mini")) return false;
     if (root === document && el.closest(".post")) return el.matches(".post");
     const card = el.closest(".card");
     if (card && !card.classList.contains("chan") && !el.matches(".th")) return false;
@@ -115,6 +116,7 @@ function move(dir, from, repeat = false) {
     toMenu();
     return true;
   }
+  if (!best && sideways && dir !== out && !inside && !repeat && scope() === document && state.route !== "watch") return toMini();
   if (!best) return false;
   focusEl(best, repeat);
   return true;
@@ -134,7 +136,10 @@ function focusEl(el, repeat = false) {
     return;
   }
   const row = (_a2 = el.closest(STRIPS)) == null ? void 0 : _a2.getBoundingClientRect();
-  if (r.top < 80 || r.bottom > innerHeight - 40 || row && (r.left < row.left + 8 || r.right > row.right - 8)) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior });
+  const aside = row && (r.left < row.left + 8 || r.right > row.right - 8), up = aside ? null : aboveMini(boxOf(el));
+  if (up != null) {
+    if (up) scrollTo({ top: scrollY + up, behavior });
+  } else if (r.top < 80 || r.bottom > innerHeight - 40 || aside) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior });
   const id = (_b2 = el.closest("[data-vid]")) == null ? void 0 : _b2.dataset.vid;
   if (id) prefetch(id);
 }
@@ -169,6 +174,10 @@ function back() {
   }
   if ((_b2 = $("#popup")) == null ? void 0 : _b2.classList.contains("show")) {
     closePopup(true);
+    return "ok";
+  }
+  if (inMini()) {
+    fromMini();
     return "ok";
   }
   if (detailsOpen() && !player.menuOpen) {
@@ -214,6 +223,10 @@ function back() {
   }
   if (((_c = history.state) == null ? void 0 : _c.k) && history.state.k !== "first") {
     history.back();
+    return "ok";
+  }
+  if (miniOpen()) {
+    closeMini();
     return "ok";
   }
   return "exit";
@@ -392,7 +405,11 @@ function initTV() {
     settings.theme = "dark";
   }
   if (!settings.theater) settings.theater = true;
-  if (settings.miniplayer) settings.miniplayer = false;
+  if (!settings.tvMini) {
+    settings.tvMini = true;
+    settings.miniplayer = true;
+  }
+  initTvMini(() => setFull(false));
   let press = null, drop = false;
   const letGo = () => {
     clearTimeout(press == null ? void 0 : press.t);
@@ -483,6 +500,12 @@ function initTV() {
       return;
     }
     const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+    if (inMini() && scope() === document && (arrows[k] || isConfirm || k === " ")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      miniKey(arrows[k], !arrows[k], e.repeat);
+      return;
+    }
     const rtl = document.documentElement.dir === "rtl";
     const out = field && (field.matches("select") && (k === "ArrowLeft" || k === "ArrowRight") || typing && k === (rtl ? "ArrowRight" : "ArrowLeft") && !searchOpen() && !field.selectionStart && !field.selectionEnd);
     if (field && !out && (typing || field.matches("select, input[type=range]"))) {
@@ -508,7 +531,7 @@ function initTV() {
         e.stopImmediatePropagation();
         return;
       }
-      if (player.info) {
+      if (player.info && player.mode !== "mini") {
         e.preventDefault();
         e.stopImmediatePropagation();
         player.showCtl(true);
@@ -614,9 +637,13 @@ function initTV() {
   }, true);
   player.fullscreen = () => setFull(true);
   document.addEventListener("click", (e) => {
-    var _a2, _b2;
+    var _a2, _b2, _c;
     const a = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, 'a[href^="/watch"]');
     if (!a) return;
+    if (player.mode === "mini" && new URL(a.href).searchParams.get("v") !== ((_c = player.info) == null ? void 0 : _c.videoId)) {
+      if (settings.miniStay) return;
+      closeMini();
+    }
     setFull(true);
     player.root.classList.remove("ctl");
   }, true);

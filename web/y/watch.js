@@ -258,7 +258,10 @@ function miniText() {
 // ---------------------------------------------------------------- mini player
 const mini = () => $("#mini");
 export function dockMini() {
-  if (!player.info || !W.id || !settings.miniplayer) { stopPlayer(); return; }
+  // on a TV only what is playing goes on, and only beside a list: paused or at its end it was left for good, and the
+  // next video (or a Short) fills the screen at once
+  const over = document.documentElement.classList.contains("tv") && (player.video.paused || player.ended || /^\/(watch|shorts)/.test(location.pathname));
+  if (!player.info || !W.id || !settings.miniplayer || over) { stopPlayer(); return; }
   const m = mini();
   player.mode = "mini";
   player.root.classList.add("mini");

@@ -43,6 +43,7 @@ browser ──► Caddy ─┬─ /y/*, page navigations ──► web/         
 | `y/tv.js` | TV mode: spatial navigation with a remote |
 | `y/tvhome.js` | TV mode: the menu at the side with search, notifications, settings and the account in it, and the search filters |
 | `y/tvwatch.js` | TV mode: the player's bar for a remote, the details beside the video, and what is on the screen when it ends |
+| `y/tvmini.js` | TV mode: the mini player, its keys and the way to it and back |
 | `y/bell.js` | Notifications: what counts as new, and the list of them on a TV |
 | `y/app.css` | All styles |
 | `y/lib/` | Shaka Player, vendored. Don't edit |

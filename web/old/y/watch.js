@@ -292,7 +292,8 @@ function miniText() {
 }
 const mini = () => $("#mini");
 function dockMini() {
-  if (!player.info || !W.id || !settings.miniplayer) {
+  const over = document.documentElement.classList.contains("tv") && (player.video.paused || player.ended || /^\/(watch|shorts)/.test(location.pathname));
+  if (!player.info || !W.id || !settings.miniplayer || over) {
     stopPlayer();
     return;
   }
