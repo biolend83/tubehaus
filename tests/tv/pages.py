@@ -111,7 +111,11 @@ async def search(r):
     # an old search is deleted with the remote
     await r.page.evaluate("localStorage.setItem('yt.sh', JSON.stringify(['old one', 'older one']))")
     await to_menu(r); await choose(r, "Search"); await r.key("Enter"); await r.wait(300)
-    await r.page.keyboard.press("Control+a"); await r.key("Delete"); await r.wait(500); await r.key("ArrowDown", "ArrowRight"); await r.shot("history-delete"); await r.key("Enter"); await r.wait(200)
+    await r.page.keyboard.press("Control+a"); await r.key("Delete"); await r.wait(500)
+    await r.key("ArrowDown", "ArrowRight", "ArrowDown")
+    ok("moving to the next search leaves Delete", await r.count("#sugg .sg-x.on") == 0 and await r.page.locator("#q").input_value() == "older one")
+    await r.key("ArrowDown"); ok("past the last search the box is empty again", await r.page.locator("#q").input_value() == "")
+    await r.key("ArrowDown", "ArrowRight"); await r.shot("history-delete"); await r.key("Enter"); await r.wait(200)
     ok("an old search: right and OK delete it", await r.page.evaluate("localStorage.getItem('yt.sh')") == '["older one"]', await r.page.evaluate("localStorage.getItem('yt.sh')"))
     await r.key("Escape")
 
