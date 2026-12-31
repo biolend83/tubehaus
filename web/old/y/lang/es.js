@@ -971,7 +971,10 @@ var stdin_default = {
   "자세히": "Detalles",
   "속도": "Velocidad",
   "설명 · 댓글 · 채널": "Descripción, comentarios y canal",
-  "설명이 없어요": "Sin descripción"
+  "설명이 없어요": "Sin descripción",
+  "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "No se puede conectar con el servidor. Comprueba la red e inténtalo de nuevo",
+  "모두 읽음으로 표시": "Marcar todo como leído",
+  "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Mantén pulsado OK sobre un vídeo para abrir su menú"
 };
 export {
   stdin_default as default

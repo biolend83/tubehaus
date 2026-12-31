@@ -8,6 +8,7 @@ import * as P from "./pages.js";
 import * as MU from "./music.js";
 import { watch, shorts, initMini, dockMini, stopPlayer, playMini } from "./watch.js";
 import { initTV } from "./tv.js";
+import { unread, knowWatched } from "./bell.js";
 import { initDeArrow } from "./dearrow.js";
 import { initAvatars } from "./avatars.js";
 import { startReceiver, deviceName } from "./cast.js";
@@ -206,6 +207,17 @@ q.addEventListener("keydown", (e) => {
     $$(".sg", sugg).forEach((x, i) => x.classList.toggle("on", i === sIdx));
     if (sIdx >= 0) q.value = sItems[sIdx];
   }
+  // a remote: towards its Delete on an old search, OK deletes it, the other way goes back to it
+  if (document.documentElement.classList.contains("tv") && sIdx >= 0) {
+    const x = $$(".sg", sugg)[sIdx]?.querySelector(".sg-x");
+    const rtl = document.documentElement.dir === "rtl", fwd = rtl ? "ArrowLeft" : "ArrowRight", rev = rtl ? "ArrowRight" : "ArrowLeft";
+    if (x && e.key === fwd) { e.preventDefault(); x.classList.add("on"); }
+    else if (x?.classList.contains("on") && e.key === "Enter") {
+      e.preventDefault();
+      q.value = "";
+      x.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    } else if (x?.classList.contains("on")) { x.classList.remove("on"); if (e.key === rev) e.preventDefault(); }
+  }
   if (e.key === "Escape") { sugg.hidden = true; q.blur(); }
 });
 sugg.addEventListener("mousedown", (e) => {
@@ -283,11 +295,12 @@ addEventListener("click", (e) => { if (e.target.closest("#guide a[data-nav]")) d
 async function bell() {
   try {
     const f = await lib("feed", { ttl: 120000, quiet: true });
-    const seen = local.get("bellSeen", 0);
-    const fresh = f.items.filter((x) => x.published > seen && !x.short);
+    await knowWatched(f.items);
+    const fresh = f.items.filter((x) => !x.short && unread(x));
     const b = $("#bell .badge");
     b.textContent = fresh.length > 9 ? "9+" : fresh.length;
     b.hidden = !fresh.length;
+    dispatchEvent(new Event("bellcount"));
     return f.items.filter((x) => !x.short).slice(0, 25);
   } catch { return []; }
 }
@@ -305,6 +318,8 @@ $("#bell").onclick = async (e) => {
     () => { });
 };
 setInterval(bell, 10 * 60000);
+addEventListener("bellread", bell);
+addEventListener("watchedchange", () => { if (document.documentElement.classList.contains("tv")) bell(); });
 
 // ---------------------------------------------------------------- incognito (#416): shown in the bar while on, a click ends it
 incognito.set(incognito.on);

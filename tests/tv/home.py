@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""The menu, Home and the search in TV mode, driven like a remote does it. Set up as watch.py, whose invented server it uses:
+
+    python3 tests/tv/home.py             # under two minutes; pictures of the screens in tests/tv/.cache
+    python3 tests/tv/home.py lg arabic   # only these of: tv lg arabic others (at the same time, in shells of their own)"""
+import asyncio, os, sys, threading, urllib.parse
+from http.server import ThreadingHTTPServer
+from playwright.async_api import async_playwright
+import watch
+from watch import CACHE, CHANNEL, CHROME, LG, NOW, PHONE, TV, VIDEOS, ok, open_page
+
+VIDEOS.extend({**VIDEOS[i % 6], "videoId": "vid%08d" % i, "title": f"{VIDEOS[i % 6]['title']} ({i})"} for i in range(6, 40))
+FEED = [{"id": v["videoId"], "title": v["title"], "author": v["author"], "authorId": CHANNEL, "published": NOW - 3600 * (i + 1), "len": 300} for i, v in enumerate(VIDEOS[:3])]
+
+
+class Server(watch.Server):
+    def do_GET(self):
+        p = urllib.parse.urlparse(self.path).path
+        if p == "/api/p/yt/feed": return self.out({"items": FEED, "at": NOW})
+        if p == "/api/p/yt/hist": return self.out({"items": []})
+        if p == "/api/v1/search/suggestions": return self.out({"suggestions": ["night train", "night sky"]})
+        super().do_GET()
+    do_POST = do_HEAD = do_GET
+
+
+NAMES = ["Search", "Home", "Shorts", "Subscriptions", "Music", "Trending", "You", "Notifications", "Settings", "Account"]
+WHERE = """() => { const a = document.activeElement, r = a.getBoundingClientRect(), m = a.closest('#mguide');
+    return { id: a.id, menu: !!m, name: m ? a.querySelector('span').textContent : '', vid: a.closest('.card')?.dataset.vid || '', chip: a.matches('.chip'), in: a.closest('#popup, #page')?.id || '',
+        x: r.left + r.width / 2, y: r.top + r.height / 2, seen: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, ring: getComputedStyle(a).outlineStyle }; }"""
+at = lambda r: r.page.evaluate(WHERE)
+is_open = lambda r: r.page.evaluate("document.body.classList.contains('railopen')")
+shown = lambda r, s: r.page.locator(s).is_visible()
+
+
+async def to_menu(r, out="ArrowLeft"):
+    for _ in range(8):
+        if (await at(r))["menu"]: return
+        await r.key(out)
+
+
+async def choose(r, name):
+    """to an item of the menu, from anywhere in it"""
+    for _ in NAMES: await r.key("ArrowUp")
+    for _ in NAMES:
+        if (await at(r))["name"] == name: return
+        await r.key("ArrowDown")
+
+
+async def grid(r, tag, out="ArrowLeft", back="ArrowRight"):
+    a = await at(r)
+    ok("Home starts on its first video", a["vid"] == await r.page.evaluate("document.querySelector('#page .card').dataset.vid"), a)
+    ok("no header", not await shown(r, "#mast"))
+    ok("three videos in a row", await r.page.evaluate("getComputedStyle(document.querySelector('#page .vgrid')).gridTemplateColumns.split(' ').length") == 3)
+    ok("nothing wider than the screen", await r.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    ok("the page keeps clear of the menu", await r.page.evaluate("""() => { const m = document.querySelector('#mguide').getBoundingClientRect(), c = document.querySelector('#page .vgrid').getBoundingClientRect();
+        return m.width > 60 && (m.left > 200 ? c.right < m.left : c.left > m.right); }"""))
+    await r.shot("home-" + tag)
+    await r.key(back, back); b = await at(r)
+    ok("two steps on: the end of the row", abs(b["y"] - a["y"]) < 2 and abs(b["x"] - a["x"]) > 900, b)
+    await r.key(back); ok("and no further", (await at(r))["vid"] == b["vid"], await at(r))
+    await r.key("ArrowDown"); await r.wait(500); b = await at(r)
+    ok("down: the next row, to be seen in full", b["seen"] and b["vid"] != a["vid"], b)
+    await r.key(out, out)
+    b = await at(r); await r.key(out); c = await at(r)
+    ok("beside the first video of a row: the menu, on the page it is", c["menu"] and c["name"] == NAMES_OF[tag][1] and await is_open(r), c)
+    await r.shot("menu-" + tag)
+    ok("its names are drawn", await r.page.evaluate("getComputedStyle(document.querySelector('#mguide a span')).opacity") == "1")
+    await r.key(out); ok("nothing beyond it", (await at(r))["name"] == c["name"])
+    await r.key(back); d = await at(r)
+    ok("and back to the same video", d["vid"] == b["vid"] and not await is_open(r), d)
+    await r.key("ArrowUp", "ArrowUp"); ok("over the videos: the topics", (await at(r))["chip"], await at(r))
+    for _ in range(20): await r.key(back)
+    e = await at(r); ok("the last topic is drawn in", e["chip"] and e["seen"], e)
+    for _ in range(24):
+        if (await at(r))["menu"]: break
+        await r.key(out)
+    ok("left of the topics is the menu, too", (await at(r))["menu"], await at(r))
+
+
+async def menu(r):
+    await choose(r, "Search")
+    seen = [(await at(r))["name"]]
+    for _ in range(12):
+        await r.key("ArrowDown")
+        n = (await at(r))["name"]
+        if n != seen[-1]: seen.append(n)
+    ok("the menu, from top to bottom", seen == NAMES, seen)
+    ok("the number of new videos at the bell", await r.page.locator(".tv-bell i").inner_text() == "3")
+    await choose(r, "Notifications"); await r.key("Enter"); await r.wait(400)
+    new = lambda: r.page.evaluate("[document.activeElement.matches('.bl-it.new'), document.querySelectorAll('.bl-it.new').length]")
+    ok("the notifications open with the first new one in focus", await new() == [True, 3], await new())
+    await r.shot("bell")
+    await r.key("Escape"); ok("Back: the menu again", (await at(r))["name"] == "Notifications" and not await shown(r, "#modal"), await at(r))
+    ok("looked at only: still new", await r.page.locator(".tv-bell i").inner_text() == "3")
+    await r.key("Enter"); await r.wait(400); await r.key("ArrowUp", "Enter"); await r.wait(400)
+    ok("all read: no number, and the button is gone", await r.page.locator(".tv-bell i").inner_text() == "" and await r.count(".allread") == 0 and (await new())[1] == 0, await new())
+    await r.key("Escape")
+    await choose(r, "Account"); await r.key("Enter"); await r.wait(300); await r.shot("account")
+    ok("the account's list", (await at(r))["in"] == "popup" and await r.count("#popup [data-a=incognito]") == 1, await at(r))
+    ok("beside the menu, on the screen", await r.page.evaluate("""() => { const p = document.querySelector('#popup').getBoundingClientRect(), m = document.querySelector('#mguide').getBoundingClientRect();
+        return p.left >= m.right && p.top >= 0 && p.bottom <= innerHeight && p.right <= innerWidth; }""") and await is_open(r))
+    await r.page.evaluate("document.querySelector('#popup [data-a=incognito]').click()"); await r.wait(300)
+    ok("incognito shows in the menu while it is on", await shown(r, ".tv-incog"))
+    await r.page.evaluate("document.querySelector('.tv-incog').focus()")
+    await r.key("Enter"); await r.wait(200)
+    ok("and a press ends it", not await shown(r, ".tv-incog") and (await at(r))["name"] == "Notifications", await at(r))
+    await choose(r, "Home"); await r.key("Enter"); await r.wait(300)
+    ok("the page it already is: back into it", not await is_open(r), await at(r))
+    await to_menu(r); await choose(r, "Settings"); await r.key("Enter"); await r.wait(1500)
+    a = await at(r)
+    ok("Settings, with the focus in it", r.page.url.endswith("/settings") and a["in"] == "page" and not await is_open(r), a)
+    await r.shot("settings")
+    await r.key("Escape"); await r.wait(1500)
+
+
+async def search(r, out="ArrowLeft"):
+    await to_menu(r, out)
+    for _ in NAMES: await r.key("ArrowUp")
+    await r.key("Enter"); await r.wait(200)
+    ok("the search opens, ready to type", (await at(r))["id"] == "q" and await shown(r, "#mast"), await at(r))
+    await r.page.keyboard.type("night"); await r.wait(500); await r.shot("search")
+    await r.key("ArrowDown"); ok("down goes into the suggestions", await r.page.locator("#q").input_value() == "night train")
+    await r.key("Escape"); a = await at(r)
+    ok("Back: the menu, nothing searched", a["menu"] and not await shown(r, "#mast") and "/results" not in r.page.url and await r.page.locator("#q").input_value() == "", a)
+    await r.key("Enter"); await r.page.keyboard.type("ridge"); await r.key("Enter"); await r.wait(1800)
+    a = await at(r)
+    ok("the results, with the first in focus", "search_query=ridge" in r.page.url and a["vid"] and not await shown(r, "#mast"), (r.page.url, a))
+    await r.shot("results")
+    await r.key("Escape"); await r.wait(1500)
+    ok("Back: Home", urllib.parse.urlparse(r.page.url).path == "/", r.page.url)
+
+
+async def shorts(r):
+    """the row of Shorts over the videos: its ring is not cut off, and it goes on beyond the screen"""
+    if not await r.page.evaluate("!!document.activeElement.closest('.shorts-row')"): await r.key("ArrowUp")      # it came after the videos
+    await r.shot("shorts")
+    cut = """() => { const a = document.activeElement.getBoundingClientRect(), b = document.activeElement.closest('.shorts-row').getBoundingClientRect();
+        return a.left - b.left > 8 && b.right - a.right > 8 && a.top - b.top > 8; }"""
+    ok("Shorts: the ring has room", await r.page.evaluate(cut))
+    for _ in range(14): await r.key("ArrowRight")
+    ok("Shorts: the last one, too", await r.page.evaluate(cut) and (await at(r))["seen"], await at(r))
+
+
+async def way_back(r, down=2):
+    """Home mixes its videos anew each time: going back, it is the one that was left, at its place"""
+    await r.key(*["ArrowDown"] * down); a = await at(r); order = "[...document.querySelectorAll('#page .card')].slice(0, 24).map((x) => x.dataset.vid).join()"; before = await r.page.evaluate(order)
+    await r.key("Enter"); await r.wait(2500)
+    ok("OK plays the video, without the menu", a["vid"] in r.page.url and not await shown(r, "#mguide"), r.page.url)
+    await r.key("Escape"); await r.wait(2500)
+    if "/watch" in r.page.url: await r.key("Escape"); await r.wait(2500)
+    ok("Back stands on it again", (await at(r))["vid"] == a["vid"] and await r.page.evaluate(order) == before, (a, await at(r)))
+
+
+NAMES_OF = {"tv": NAMES, "lg": NAMES, "arabic": [None, None]}      # Arabic: read from the page
+PARTS = sys.argv[1:] or ["tv", "lg", "arabic", "others"]
+
+async def main():
+    watch.media()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = "http://localhost:%d" % server.server_port
+    async with async_playwright() as pw:
+        b = await pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
+        for name, ua in (("tv", TV), ("lg", LG)):
+            if name not in PARTS: continue
+            print("==", name)
+            r = await open_page(b, origin, ua, "/", settings={"homeShorts": False})
+            await grid(r, name); await menu(r); await search(r); await way_back(r); await way_back(r, 6)
+        if "arabic" in PARTS:
+            print("== Arabic")
+            r = await open_page(b, origin, TV, "/", settings={"lang": "ar", "homeShorts": False})
+            NAMES_OF["arabic"][1] = await r.page.evaluate("document.querySelector('#mguide a[data-r=home] span').textContent")
+            ok("the menu is on the right", await r.page.evaluate("document.querySelector('#mguide').getBoundingClientRect().right === innerWidth"))
+            await grid(r, "arabic", "ArrowRight", "ArrowLeft"); await search(r, "ArrowRight")
+        if "lg" in PARTS: await shorts(await open_page(b, origin, LG, "/"))
+        if "others" in PARTS: print("== not a TV")
+        for name, ua, size in (("computer", None, (1440, 900)), ("phone", PHONE, (412, 915))) if "others" in PARTS else ():
+            r = await open_page(b, origin, ua, "/", size)
+            ok(f"{name}: the header, and the menu as it was", await shown(r, "#mast") and await r.count("#mguide button") == 0 and await r.count("#mguide a") == 5)
+            await r.shot(name)
+        await b.close()
+    print("failed: " + ", ".join(watch.bad) if watch.bad else "all good")
+
+if __name__ == "__main__":
+    asyncio.run(main())
+    sys.exit(bool(watch.bad))

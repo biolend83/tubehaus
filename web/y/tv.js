@@ -1,10 +1,12 @@
 // TV mode: use it with nothing but an Android TV remote (arrows, OK, back)
 // Arrows = move to the nearest item (spatial navigation), OK = click, Back = previous screen.
-// On the watch page the player fills the screen and has keys of its own (tvwatch.js); its first bar is still the one in Shorts.
+// The menu at the side and the search are in tvhome.js.
+// On the watch page the player fills the screen and has keys of its own (tvwatch.js).
 import { $t } from "./i18n.js";
-import { $, $$, settings, toast, icon } from "./util.js";
-import { player, state, prefetch, closePopup, known, videoMenu } from "./core.js";
-import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext } from "./tvwatch.js";
+import { $, $$, esc, settings, toast, icon, local } from "./util.js";
+import { player, state, prefetch, closePopup, popup, known, videoMenu } from "./core.js";
+import { initTvHome, toMenu, fromMenu, searchOpen, closeSearch } from "./tvhome.js";
+import { initTvWatch, watchKey, inTvBar, hideBar, scrubEnd, detailsOpen, closeDetails, stopNext, endBack } from "./tvwatch.js";
 
 const UA = navigator.userAgent;
 export function isTV() {
@@ -46,11 +48,13 @@ function scope() {
   if (pm) return pm;
   return document;
 }
-function candidates() {
+// everything the arrows could reach; whether it can really be seen is asked later, only of the ones that would be
+// chosen (visible() is the expensive part, and a long list has hundreds)
+function reachable() {
   const root = scope();
   return $$(FOCUSABLE, root).filter((el) => {
-    if (!visible(el)) return false;
-    if (root === document && el.closest("#guide, #modal, #popup")) return false;
+    if (root === document && el.closest("#guide, #modal, #popup, #mast")) return false;   // the header is not shown
+    if (root === document && el.closest(".post")) return el.matches(".post");              // one stop as well: openPost
     // one stop per card, on the thumbnail (stopping on title and channel links too means far too many presses)
     const card = el.closest(".card");
     if (card && !card.classList.contains("chan") && !el.matches(".th")) return false;
@@ -59,52 +63,95 @@ function candidates() {
     return true;
   });
 }
+const candidates = () => reachable().filter(visible);
+const STRIPS = ".chips, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";    // rows that may go on beyond the screen
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-function move(dir, from) {
-  const list = candidates();
-  if (!list.length) return false;
+function move(dir, from, repeat = false) {
+  const list = reachable();
   // "from": the element the key was pressed in (text box, drop-down), so the search starts there
-  let cur = from || document.activeElement;
+  const cur = from || document.activeElement;
   if (!cur || cur === document.body || !list.includes(cur)) {
-    const inView = (el) => { const r = rectOf(el); return r.top >= 0 && r.bottom <= innerHeight; };
-    // nothing focused yet: start in the page itself (settings, lists), not on the header's search box
-    const first = list.find((el) => el.closest("#page") && inView(el)) || list.find(inView) || list[0];
+    const inView = (el) => { const r = rectOf(el); return r.top >= 0 && r.bottom <= innerHeight && visible(el); };
+    // nothing focused yet: start in the page itself (settings, lists), not in the menu
+    const first = list.find((el) => el.closest("#page") && inView(el)) || list.find(inView) || list.find(visible);
+    if (!first) return false;
     focusEl(first);
     return true;
   }
-  const a = rectOf(cur), ac = mid(a);
-  let best = null, bestScore = Infinity;
+  // a post higher than the screen: first through it, then on to the next one
+  if (cur.matches(".post") && (dir === "down" || dir === "up")) {
+    const r = cur.getBoundingClientRect(), more = dir === "down" ? r.bottom - innerHeight + 40 : 40 - r.top;
+    if (r.height > innerHeight - 80 && more > 8) {
+      scrollBy({ top: Math.min(more, innerHeight * 0.6) * (dir === "down" ? 1 : -1), behavior: repeat ? "auto" : "smooth" });
+      return true;
+    }
+  }
+  // the menu at the side is a place of its own: up and down stay in it, and only the way back leads into the page.
+  // Right to left (Arabic) it is on the right
+  const menu = $("#mguide"), inside = menu.contains(cur), sideways = dir === "left" || dir === "right";
+  const out = document.documentElement.dir === "rtl" ? "right" : "left";
+  if (inside && sideways) {
+    if (dir === out || fromMenu()) return true;
+  }
+  // left and right mean the same row, on every page (what is beside nothing leads into the menu, below) and in a
+  // dialog of rows, the filters, where up and down never leave one out either
+  const a = rectOf(cur), ac = mid(a), rows = !!cur.closest(".tvwide"), inRow = sideways && !inside && (rows || scope() === document);
+  const found = [];
   for (const el of list) {
-    if (el === cur) continue;
+    if (el === cur || menu.contains(el) !== (inside && !sideways)) continue;
     const b = rectOf(el), bc = mid(b);
+    if (!b.width || !b.height) continue;
+    // out of the menu: to something that is on the screen; else left and right stay in the row
+    if (inside && sideways && (b.top < 0 || b.bottom > innerHeight)) continue;
+    if (inRow && (b.bottom <= a.top + 4 || b.top >= a.bottom - 4)) continue;
     let along, across;
     if (dir === "right") { if (b.left < a.right - 8) continue; along = b.left - a.right; across = Math.abs(bc.y - ac.y); }
     else if (dir === "left") { if (b.right > a.left + 8) continue; along = a.left - b.right; across = Math.abs(bc.y - ac.y); }
     else if (dir === "down") { if (b.top < a.bottom - 8) continue; along = b.top - a.bottom; across = Math.abs(bc.x - ac.x); }
     else { if (b.bottom > a.top + 8) continue; along = a.top - b.bottom; across = Math.abs(bc.x - ac.x); }
     // strongly prefer items in the same row / column
-    const score = Math.max(0, along) + across * (dir === "left" || dir === "right" ? 3 : 1.2);
-    if (score < bestScore) { bestScore = score; best = el; }
+    found.push([Math.max(0, along) * (rows ? 40 : 1) + across * (sideways ? 3 : 1.2), el]);
   }
+  found.sort((x, y) => x[0] - y[0]);
+  const best = found.find(([, el]) => visible(el))?.[1];
+  if (!best && dir === out && !inside && scope() === document && state.route !== "watch") { toMenu(); return true; }
   if (!best) return false;
-  focusEl(best);
+  focusEl(best, repeat);
   return true;
 }
-function focusEl(el) {
+function focusEl(el, repeat = false) {
   el.focus({ preventScroll: true });
+  if (el.closest("#mguide")) return;
+  if (el.closest("#modal, #popup")) { boxOf(el).scrollIntoView({ block: "nearest", inline: "nearest" }); return; }     // these scroll by themselves
+  // (held down it jumps: an animation started anew at every step only stutters)
+  const behavior = repeat ? "auto" : "smooth";
   const r = rectOf(el);
-  // scroll it to about the middle (so the header does not cover it)
-  if (r.top < 80 || r.bottom > innerHeight - 40) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  if (el.matches(".post") && r.height > innerHeight - 80) { scrollTo({ top: scrollY + r.top - 40, behavior }); return; }
+  const row = el.closest(STRIPS)?.getBoundingClientRect();
+  // scroll it to about the middle, and a row that goes on beyond the screen along with it
+  if (r.top < 80 || r.bottom > innerHeight - 40 || (row && (r.left < row.left + 8 || r.right > row.right - 8))) boxOf(el).scrollIntoView({ block: "center", inline: "nearest", behavior });
   const id = el.closest("[data-vid]")?.dataset.vid;
   if (id) prefetch(id);
 }
 
+// OK on a post: its video or its link; with several of them a menu to choose from
+function openPost(post) {
+  const to = $$(".card .th, .pc a[href]", post);
+  if (to.length < 2) { to[0]?.click(); return; }
+  popup(post, to.map((a, i) => `<div class="mi" data-a="${i}">${icon(a.matches(".th") ? "play" : "link")}<span dir="auto">${esc((a.matches(".th") ? $(".t", a.closest(".card")).textContent : a.textContent).trim())}</span></div>`).join(""),
+    (i) => to[i].click(), { align: "left" });
+}
+
 // close the top layer first; with nothing left to close go back. On the first screen return "exit" (the TV app quits)
 function back() {
+  if (searchOpen()) { closeSearch(); return "ok"; }
   if ($("#modal")?.classList.contains("show")) { const m = $("#modal"); if (m.dismiss) m.dismiss(); else { m.className = ""; m.innerHTML = ""; } return "ok"; }
   if ($("#popup")?.classList.contains("show")) { closePopup(true); return "ok"; }
   if (detailsOpen() && !player.menuOpen) { if (!stopNext()) closeDetails(); return "ok"; }
   if (player.menuOpen && player.mode !== "shorts") { player.closeMenu(); player.showCtl(detailsOpen()); return "ok"; }
+  if (state.route === "watch" && endBack()) return "ok";
+  if ($(".sheet")) { $(".sheet button").click(); return "ok"; }                    // the comments of a Short
+  if (state.route === "shorts" && $(".short-slide :focus:not(.ytp)")) { player.root.focus({ preventScroll: true }); return "ok"; }
   if (inTvBar()) { if (!scrubEnd(false)) hideBar(); return "ok"; }
   if (player.root.querySelector(".ytp-menu.show")) { player.closeMenu(); (player.root.querySelector(".b-set") || player.root).focus(); stayCtl(); return "ok"; }
   if (inBar()) { player.root.focus(); player.autoHide(); return "ok"; }
@@ -193,9 +240,35 @@ function playerKey(e) {
   return false;
 }
 
+// ---- Shorts: up and down is the next Short, towards its buttons and back, and the other way to the menu
+function shortsKey(dir, ok, repeat) {
+  const sheet = $(".sheet");                             // the comments
+  if (sheet) {
+    if (ok) { if (!repeat) sheet.querySelector("button").click(); }
+    else if (dir === "up" || dir === "down") sheet.querySelector(".sheet-body").scrollBy({ top: (dir === "up" ? -1 : 1) * innerHeight * 0.4, behavior: repeat ? "auto" : "smooth" });
+    return true;
+  }
+  const cur = document.activeElement, menu = $("#mguide"), video = () => player.root.focus({ preventScroll: true });
+  const [on, out] = document.documentElement.dir === "rtl" ? ["left", "right"] : ["right", "left"];
+  if (menu.contains(cur)) { if (dir !== on) return false; video(); return true; }
+  const slide = player.root.closest(".short-slide");
+  const bs = slide ? [...$$(".ss-act button", slide), ...$$(".ss-ch .subbtn, .ss-audio", slide)].filter(visible) : [], i = bs.indexOf(cur);
+  if (i < 0) {
+    if (ok) { if (!repeat) { if (player.autoMuted) player.unmute(); else player.toggle(); } }
+    else if (dir === on) (bs[0] || player.root).focus({ preventScroll: true });
+    else if (dir === out) toMenu();
+    else if (!repeat) $(dir === "up" ? ".sv-nav .up" : ".sv-nav .down")?.click();
+  } else if (ok) { if (!repeat) cur.click(); }
+  else if (dir === out) video();
+  else if (dir !== on) bs[Math.max(0, Math.min(bs.length - 1, i + (dir === "down" ? 1 : -1)))].focus({ preventScroll: true });
+  return true;
+}
+
 export function initTV() {
   const on = isTV();
   document.documentElement.classList.toggle("tv", on);
+  // index.html reads it: from the next start on the header is not even there for a moment
+  try { if (on) localStorage.setItem("yt.isTV", "1"); else localStorage.removeItem("yt.isTV"); } catch { }
   if (!on) return;
   // LG's Magic Remote: webOS hands its wheel to the page but doesn't scroll by itself (#578); every other TV does
   if (/web0s|webos/i.test(navigator.userAgent)) addEventListener("wheel", (e) => {
@@ -210,6 +283,9 @@ export function initTV() {
   player.root.setAttribute("tabindex", "0");
   player.root.insertAdjacentHTML("beforeend", `<div class="ytp-tvhint">${$t("↑ 설정 · ↓ 버튼 · ←/→ 10초 · 확인 재생/정지")}</div>`);
   initTvWatch();
+  initTvHome();
+  // short messages make room for the player's bar
+  new MutationObserver(() => document.body.classList.toggle("tvctl", player.root.classList.contains("ctl"))).observe(player.root, { attributes: true, attributeFilter: ["class"] });
   // make the items of the player's settings menu reachable by remote whenever it opens or changes
   new MutationObserver(tvifyMenu).observe(player.root.querySelector(".ytp-menu"), { childList: true, attributes: true, attributeFilter: ["class"] });
   // TVs default to the dark theme (once; after that the setting wins)
@@ -218,6 +294,23 @@ export function initTV() {
   if (!settings.theater) settings.theater = true;
   // back to the lists stops the video (no small corner player on a TV)
   if (settings.miniplayer) settings.miniplayer = false;
+
+  // the pointer of an LG remote: held on a video, it opens the menu as a held OK does; letting go then opens nothing
+  let press = null, drop = false;
+  const letGo = () => { clearTimeout(press?.t); press = null; };
+  addEventListener("pointerdown", (e) => {
+    drop = false;
+    letGo();
+    const card = e.button === 0 && e.target.closest?.(".card[data-vid]");
+    if (!card || card.closest(".ytp-end")) return;
+    press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; if (card.isConnected) drop = openCardMenu(card); }, 450) };
+  }, true);
+  addEventListener("pointerup", letGo, true);
+  addEventListener("pointercancel", letGo, true);
+  // a hand is never still, but moving on is not holding (nor dragging the picture away)
+  addEventListener("pointermove", (e) => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > innerWidth / 40) letGo(); }, true);
+  addEventListener("dragstart", (e) => { if (e.target.closest?.(".card")) e.preventDefault(); }, true);
+  addEventListener("click", (e) => { if (drop) { drop = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 
   let holdTimer = 0, holdEl = null, holdOpened = false;
   const clearHold = () => { clearTimeout(holdTimer); holdTimer = 0; holdEl = null; holdOpened = false; };
@@ -256,9 +349,14 @@ export function initTV() {
     if (media && player.info) { e.preventDefault(); e.stopImmediatePropagation(); media(); return; }
 
     const arrows = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
-    if (field && (typing || field.matches("select, input[type=range]"))) {
+    // a drop-down opens with OK, so left and right go on from it; and at the start of a text the way back does
+    const rtl = document.documentElement.dir === "rtl";
+    const out = field && ((field.matches("select") && (k === "ArrowLeft" || k === "ArrowRight")) ||
+      (typing && k === (rtl ? "ArrowRight" : "ArrowLeft") && !searchOpen() && !field.selectionStart && !field.selectionEnd));
+    if (field && !out && (typing || field.matches("select, input[type=range]"))) {
       // text box, drop-down, slider: left/right stay with the field (caret, value); up/down walk on from this very field
-      if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); move(arrows[k], field); }
+      if (searchOpen()) return;                            // up and down go through the suggestions (main.js)
+      if (k === "ArrowDown" || k === "ArrowUp") { e.preventDefault(); e.stopImmediatePropagation(); if (!detailsOpen() || !watchKey(e)) move(arrows[k], field, e.repeat); }
       return;
     }
     // channel up/down (LG remote) and page up/down scroll a long page such as the settings
@@ -283,6 +381,8 @@ export function initTV() {
       e.preventDefault(); e.stopImmediatePropagation();
       return;
     }
+    if (state.route === "shorts" && !field && (arrows[k] || isConfirm) && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show")
+        && !player.menuOpen && shortsKey(arrows[k], isConfirm, e.repeat)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     // on the (full-page) video, if focus slipped out of the player, bring it back
     if (state.route === "watch" && document.body.classList.contains("tvfull") && !detailsOpen() && player.info && !player.root.contains(document.activeElement)
         && !$("#modal")?.classList.contains("show") && !$("#popup")?.classList.contains("show")) {
@@ -310,7 +410,7 @@ export function initTV() {
     }
     if (arrows[k]) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (!move(arrows[k]) && k === "ArrowUp") { scrollTo({ top: 0, behavior: "smooth" }); }
+      if (!move(arrows[k], null, e.repeat) && k === "ArrowUp") { scrollTo({ top: 0, behavior: e.repeat ? "auto" : "smooth" }); }
       return;
     }
     if (isConfirm && holdOpened) {
@@ -336,6 +436,7 @@ export function initTV() {
       }
       return;
     }
+    if (isConfirm && !e.repeat && t?.matches?.(".post")) { e.preventDefault(); e.stopImmediatePropagation(); openPost(t); return; }
     if (isConfirm && !e.repeat && t?.matches?.("[data-tvfocus], input[type=checkbox], input[type=radio]")) { e.preventDefault(); t.click(); }
   }, true);
 
@@ -356,6 +457,7 @@ export function initTV() {
   });
   // the item each page was left from, so that Back stands on it again (#578); kept while the app is open
   const left = new Map();
+  let landT = 0;
   addEventListener("focusin", (e) => {
     const a = e.target.closest?.("#page a[href]"), k = history.state?.k;
     if (a && k) left.set(k, a.getAttribute("href"));
@@ -365,23 +467,45 @@ export function initTV() {
     const key = history.state?.k, was = left.get(key);
     if (state.route !== "watch") setFull(false);
     if (state.route === "watch") { setFull(true); player.root.focus({ preventScroll: true }); }
-    setTimeout(() => {
-      if (state.route === "watch") { player.root.focus({ preventScroll: true }); return; }
-      if (state.route === "shorts") { player.root.focus({ preventScroll: true }); return; }
-      const list = candidates();
-      const first = list.find((el) => el.closest(".card")) || (state.route === "settings" ? list.find((el) => el.closest("#page")) : null);
-      const none = () => !document.activeElement || document.activeElement === document.body;
-      if (first && none()) focusEl(first);
+    clearTimeout(landT);
+    const none = () => { const a = document.activeElement; return !a || a === document.body || !!a.closest(".ytp"); };
+    // a list starts on its first video. The other pages, and a list that stays empty, start at the top
+    const land = (tries) => {
+      if (state.route === "watch" || state.route === "shorts") { player.root.focus({ preventScroll: true }); return; }
+      if (searchOpen() || scope() !== document) return;
+      const list = candidates().filter((el) => el.closest("#page")), whole = tries > 8 || /^(you|settings|channels|music)$/.test(state.route);
+      const first = list.find((el) => el.matches(".again")) || (whole ? list.find((el) => !el.matches(".clear, .shreset, .del, .logout")) : list.find((el) => el.closest(".card, .post")));
+      if (none()) {
+        if (first) focusEl(first, !!was);      // going back it jumps: it is on the way to the one that was left
+        else if (tries > 8) toMenu();
+        else { landT = setTimeout(land, 300, tries + 1); return; }
+      }
       if (!was) return;
       // a list may come in after the page: looked for a few seconds, unless the remote moves on meanwhile
       const at = document.activeElement;
       const back = (n) => {
         if (history.state?.k !== key || (document.activeElement !== at && !none())) return;
         const el = candidates().find((x) => x.closest("#page") && x.getAttribute("href") === was);
-        if (el) focusEl(el); else if (n) setTimeout(back, 300, n - 1);
+        if (el) return focusEl(el, true);
+        // further down a long list: down to where it was left, so that the list goes on loading. In vain: up again
+        const y = JSON.parse(sessionStorage.getItem("yt.scroll") || "{}")[key] || 0;
+        if (n) { if (y > scrollY) scrollTo(0, y); setTimeout(back, 300, n - 1); } else if (!none()) focusEl(document.activeElement);
       };
       back(10);
-    }, 350);
+    };
+    landT = setTimeout(land, 350, 0);
   });
+  // the menu of a video, which nothing on the screen shows: said once, when the first list is there
+  if (!local.get("tvHold", false)) addEventListener("focusin", function hint(e) {
+    if (!e.target.matches?.("#page .card[data-vid] .th")) return;
+    removeEventListener("focusin", hint);
+    setTimeout(() => {
+      if (state.route === "watch" || state.route === "shorts" || scope() !== document) { addEventListener("focusin", hint); return; }     // not now
+      local.set("tvHold", true); toast($t("동영상에서 확인을 길게 누르면 메뉴가 열려요"), null, null, 7000);
+    }, 6000);
+  });
+  // the keys, said once on this TV
+  if (local.get("tvKeys", false)) return;
+  local.set("tvKeys", true);
   toast($t("TV 모드: 방향키로 이동 · 확인으로 선택 · 뒤로로 돌아가기"), null, null, 5000);
 }
