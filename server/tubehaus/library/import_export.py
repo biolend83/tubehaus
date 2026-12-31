@@ -218,7 +218,7 @@ def ytlib_parse_import(text, name=""):
     OPML or a plain list of video links into one shape. [name], the file's name, only names a
     Takeout playlist or a list of links. Pure, so it can be tested."""
     out = {"format": None, "subs": {}, "hist": [], "playlists": [], "wl": [], "likes": [], "dislikes": [],
-           "pos": {}, "shorts": None, "groups": [], "hidden": []}
+           "pos": {}, "shorts": None, "groups": [], "blocked": {}, "hidden": []}
     text = text.lstrip("﻿").strip()
 
     def sub(cid, name="", thumb=""):
@@ -282,6 +282,9 @@ def ytlib_parse_import(text, name=""):
         out["likes"] = [m for m in (meta(x) for x in data.get("likes") or []) if m]
         out["dislikes"] = [x for x in data.get("dislikes") or [] if isinstance(x, str) and VID.fullmatch(x)]
         out["hidden"] = _hide([], _hidden_ids(data.get("hidden")))
+        blocked = data.get("blocked")               # channels hidden on every device (#253): id -> name
+        out["blocked"] = {cid: str(name or cid)[:200] for cid, name in blocked.items()
+                          if UCID.fullmatch(cid)} if isinstance(blocked, dict) else {}
         for pid, p in (data.get("playlists") or {}).items():
             out["playlists"].append({"id": pid, "title": str(p.get("title", ""))[:150], "music": p.get("music") is True,
                                      "items": [m for m in (meta(x) for x in p.get("items") or []) if m]})
@@ -393,7 +396,9 @@ def ytlib_import(b):
         return 413, {"error": "This file is too big"}
     p = ytlib_parse_import(text, str(b.get("name") or ""))
     # "Not interested" (#622) counts: the server and a browser keeping its own library both take it in
-    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"], p["hidden"])):
+    # Hidden channels (#253) only where the library is kept here: a browser keeping its own doesn't read them from a file
+    if not p["format"] or not any((p["subs"], p["hist"], p["playlists"], p["wl"], p["likes"], p["hidden"],
+                                   own_lib() and p["blocked"])):
         return 400, {"error": "Couldn't find anything to import in this file"}
     if not own_lib() or b.get("dry"):
         return 200, dict(p, dry=True)       # the browser merges it into its own library
@@ -436,6 +441,11 @@ def ytlib_import(b):
         mine = set(d["hidden"])
         d["hidden"] = _hide([x for x in p["hidden"] if x not in mine], d["hidden"])
         n["hidden"] = sum(x not in mine for x in d["hidden"])      # the new ones that fit: a backup of only these says so
+        # hidden channels (#253): the library's own stay as they are, the backup's are added while they fit (5,000, as /yt/block)
+        for cid, name in p["blocked"].items():
+            if cid not in d["blocked"] and len(d["blocked"]) < 5000:
+                d["blocked"][cid] = name
+                n["blocked"] = n.get("blocked", 0) + 1
         for k, v in p["pos"].items():
             if k not in d["pos"] or d["pos"][k][2] < v[2]:
                 d["pos"][k] = v

@@ -1168,6 +1168,30 @@ class Library(unittest.TestCase):
         ts.ytlib_post("/api/p/yt/block", {"id": cid, "on": False})
         self.assertEqual(ts.ytlib_get()["blocked"], {})
 
+    def test_blocked_channels_come_back_from_a_backup(self):
+        a, b, c = ("UC" + x * 22 for x in "abc")
+        ts.jsave(ts.YTLIB, {"blocked": {a: "Loud", b: "Louder"}})
+        backup = json.loads(ts.ytlib_export("tubehaus")[2])
+        self.assertEqual(backup["blocked"], {a: "Loud", b: "Louder"})
+        # into an empty library, from a backup with nothing else in it
+        ts.jsave(ts.YTLIB, {})
+        code, r = ts.ytlib_import({"text": json.dumps(backup)})
+        self.assertEqual((code, r.get("blocked")), (200, 2))
+        self.assertEqual(ts.ytlib_get()["blocked"], {a: "Loud", b: "Louder"})
+        # added to those hidden here, whose names stay; anything that isn't a channel is left out
+        ts.jsave(ts.YTLIB, {"blocked": {a: "Mine"}})
+        backup["blocked"] = {a: "Theirs", c: None, "nope": "Bad", "../../etc/passwd": "Bad"}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1].get("blocked"), 1)
+        self.assertEqual(ts.ytlib_get()["blocked"], {a: "Mine", c: c})
+        # at most 5,000, as when they are hidden one by one
+        ts.jsave(ts.YTLIB, {"blocked": {"UC%022d" % i: "x" for i in range(4999)}})
+        backup["blocked"] = {a: "Loud", b: "Louder"}
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[1].get("blocked"), 1)
+        self.assertEqual(len(ts.ytlib_get()["blocked"]), 5000)
+        # a damaged list doesn't stop the rest of the backup
+        backup.update(blocked=["x"], likes=[{"id": "lllllllllll", "title": "L"}])
+        self.assertEqual(ts.ytlib_import({"text": json.dumps(backup)})[0], 200)
+
     def test_videos_not_interested_are_kept_for_every_device(self):
         # #622: an old library without the list reads as an empty one
         ts.jsave(ts.YTLIB, {"subs": {}})
