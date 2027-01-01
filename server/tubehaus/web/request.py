@@ -162,12 +162,13 @@ class Request:
         self.wfile.write(body)
 
     def end_headers(self):
-        if WORKER_ID and self.path.startswith("/companion/") and \
-                b"access-control-allow-origin" not in b"".join(getattr(self, "_headers_buffer", [])).lower():
+        has_acao = b"access-control-allow-origin" in b"".join(getattr(self, "_headers_buffer", [])).lower()
+        if WORKER_ID and self.path.startswith("/companion/") and not has_acao:
             # streams for the main server's pages (once: a second copy of the header and the browser refuses it)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Expose-Headers", "Content-Length, Content-Range")
-        if "/live/" in self.path:
+            has_acao = True
+        if "/live/" in self.path and not has_acao:
             self.send_header("Access-Control-Allow-Origin", "*")
         super().end_headers()
 
