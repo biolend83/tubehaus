@@ -84,8 +84,9 @@ impl Ui {
         m.set_can_pull(matches!(self.music.list_of, Some(Page::Mine(_))) && by.is_empty() && find.is_empty() && songs.len() > 1);
         m.set_list_count(songs.len() as i32);
         let mut b = Build::default().plain("head", "");
-        if self.music.whole.len() > 4 { b = b.plain("tools", ""); }
-        b.songs(Look::Numbered, "", "", songs, "");
+        m.set_has_tools(self.music.whole.len() > 4);
+        m.set_sort_at(by.as_str().into());
+        b.songs(Look::Table, "", "", songs, "");
         if !b.has_shelves() { b = b.plain("text", &trs(if self.music.whole.is_empty() { self.music.none } else { "Nothing found" })); }
         self.put(b, true);
     }

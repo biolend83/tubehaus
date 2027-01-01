@@ -6,6 +6,7 @@
 
 slint::include_modules!();
 
+mod art;
 mod awake;
 mod bridge;
 mod carry;
@@ -34,6 +35,7 @@ mod rich;
 mod screens;
 mod selftest;
 mod shortcut;
+mod side;
 mod steady;
 mod text;
 mod thumbs;
@@ -130,6 +132,11 @@ pub enum Img {
     Hit(usize, String),
     HitCard(usize, String),
     NowCover(String),
+    NextSong(String),
+    /// at its side: a card of the library, one of a playlist's four covers (which, its address), the artist
+    Kept(String),
+    Four(String, usize, String),
+    Singer(String),
     MusicCover,
     MiniCover,
     Preview,
@@ -290,7 +297,7 @@ impl Ui {
         let of_music = matches!(&target, Img::MusicCover);
         let gen = if of_music { self.music.gen } else if watchy { self.wgen } else { self.gen };
         // (these are put only where the same song, card or channel still is)
-        let lasting = matches!(&target, Img::MiniCover | Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::Row(Slot::Guide, ..));
+        let lasting = matches!(&target, Img::MiniCover | Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::NextSong(_) | Img::Kept(_) | Img::Four(..) | Img::Singer(_) | Img::Row(Slot::Guide, ..));
         let full = matches!(&target, Img::Banner | Img::Preview | Img::MusicCover | Img::NowCover(_));
         IMG_STAT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         {
@@ -334,7 +341,7 @@ impl Ui {
             Img::ListAvatar => self.w.global::<Lists>().set_avatar(img),
             Img::WatchAvatar => self.w.global::<Watch>().set_avatar(img),
             Img::ShortsAvatar => self.w.global::<Shorts>().set_avatar(img),
-            to @ (Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::MusicCover) => self.put_music_picture(&to, img),
+            to @ (Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::NextSong(_) | Img::Kept(_) | Img::Four(..) | Img::Singer(_) | Img::MusicCover) => self.put_music_picture(&to, img),
             Img::MiniCover => self.w.global::<Mini>().set_cover(img),
             Img::Preview => self.w.global::<Player>().set_preview(img),
             Img::Featured => {

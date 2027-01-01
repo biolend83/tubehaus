@@ -164,6 +164,32 @@ fn in_brackets(s: &str) -> Vec<String> {
     out
 }
 
+/// Of the videos found for an artist's name, in their order: the recordings on [albums] they are of; then what is the
+/// artist's own among the rest; then the first songs of each album, until there are enough.
+fn best_known(name: &str, id: &str, videos: &[Value], albums: &[Arc<Value>]) -> Vec<Value> {
+    let (mut out, mut had): (Vec<Value>, HashSet<String>) = (vec![], HashSet::new());
+    let mut take = |s: &Value, out: &mut Vec<Value>| {
+        let n = plain(str(&s["title"]));
+        if !n.is_empty() && had.insert(n) { out.push(s.clone()); }
+    };
+    let mut names: Vec<String> = in_brackets(name).iter().map(|n| plain(n)).collect();
+    names.push(plain(name));
+    names.retain(|n| !n.is_empty());
+    for v in videos.iter().filter(|v| !keeps(str(&v["title"]))) {
+        let (title, by) = (str(&v["title"]), str(&v["artist"]));
+        let want: HashSet<String> = parts(title, by).0.iter().map(|t| plain(t)).collect();
+        if let Some(s) = albums.iter().flat_map(|a| list(&a["songs"])).find(|s| want.contains(&plain(str(&s["title"]))) && !keeps(str(&s["title"]))) { take(s, &mut out); }
+        else if str(&v["artistId"]) == id || names.contains(&plain(by.trim_end_matches(" - Topic"))) { take(v, &mut out); }
+    }
+    // (an album's first songs are usually its known ones; one of each in turn)
+    for n in 0..4 { for a in albums {
+        if out.len() >= 20 { return out; }
+        if let Some(s) = list(&a["songs"]).get(n).filter(|s| !keeps(str(&s["title"]))) { take(s, &mut out); }
+    } }
+    out.truncate(20);
+    out
+}
+
 // ------------------------------------------------------------------ asking
 
 impl Music {
@@ -199,11 +225,21 @@ impl Music {
     async fn artist(&self, id: &str, at: At<'_>) -> Option<Value> {
         let mut a = read_artist(&self.youtube.music("browse", json!({ "browseId": id }), at.hl, at.gl).await?);
         if list(&a["songs"]).is_empty() && !str(&a["name"]).is_empty() {
-            // without Premium some regions (Korea) have no "Top songs": YouTube's own for the name
-            let songs: Vec<Value> = self.videos(str(&a["name"]), at).await.into_iter().take(12).collect();
-            a["songs"] = songs.into();
+            // without Premium some regions (Korea) have no "Top songs"
+            a["songs"] = self.popular(&a, id, at).await.into();
         }
         Some(a)
+    }
+
+    /// An artist's songs, the best known first. Which are known best is what YouTube's search for the name has on top; the
+    /// songs themselves are the recordings on the artist's albums. Other people's lyrics and covers among those videos are
+    /// no songs of this artist.
+    async fn popular(&self, a: &Value, id: &str, at: At<'_>) -> Vec<Value> {
+        let name = str(&a["name"]);
+        let albums: Vec<&str> = list(&a["shelves"]).iter().flat_map(|s| list(&s["items"])).filter(|x| x["kind"] == "album").map(|x| str(&x["id"])).take(8).collect();
+        let (videos, opened) = tokio::join!(self.videos(name, at), join_all(albums.into_iter().map(|x| self.album(x, at))));
+        let opened: Vec<Arc<Value>> = opened.into_iter().flatten().collect();
+        best_known(name, id, &videos, &opened)
     }
 
     /// YouTube's videos that look like songs: not live, no Shorts, as long as one is.
@@ -379,6 +415,16 @@ mod tests {
             "playlistItemData": { "videoId": id }, "fixedColumns": [{ "musicResponsiveListItemFixedColumnRenderer": { "text": { "runs": [{ "text": "3:38" }] } } }],
             "flexColumns": [{ "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": title }] } } }, { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": by } } }],
         } })
+    }
+
+    #[test]
+    fn the_best_known_first() {
+        let s = |id: &str, t: &str| json!({ "id": id, "title": t, "artist": "IU", "artistId": C });
+        let v = |id: &str, t: &str, by: &str, of: &str| json!({ "id": id, "title": t, "artist": by, "artistId": of });
+        let albums = [Arc::new(json!({ "songs": [s("a1", "Palette"), s("a2", "Through the Night")] })), Arc::new(json!({ "songs": [s("b1", "Blueming")] }))];
+        let videos = [v("v1", "[MV] IU(아이유) _ Blueming(블루밍)", "1theK", "x"), v("v2", "IU - Good Day lyrics", "somebody", "y"), v("v3", "Good Day", "IU - Topic", "z")];
+        let ids: Vec<String> = best_known("IU (아이유)", C, &videos, &albums).iter().map(|x| str(&x["id"]).to_owned()).collect();
+        assert_eq!(ids, ["b1", "v3", "a1", "a2"]);
     }
 
     #[test]

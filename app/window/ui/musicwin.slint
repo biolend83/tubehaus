@@ -2,14 +2,15 @@
 // the words beside it, Now playing over all of it, the equalizer, and the small window that stays over the others. What
 // is in it: music.slint; what it does: src/musicwin.rs.
 
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
 import { T, Icon, IconButton, PillButton, TextButton, Toast, Spinner, Switch, Chip } from "parts.slint";
 import { Popup, Ask, PopupBox, AskBox } from "over.slint";
 import { ToneBox } from "tone.slint";
-import { Music, Deck, Tone, Pull, MusicPage, SongRow, WordRow, CardItem, SidePanel } from "music.slint";
+import { Music, Deck, Tone, Pull, MusicPage, SongRow, WordRow, CardItem, SidePanel, Skin, Art, RoundPlay, Field, Sideways } from "music.slint";
 
-/** a line of the side */
+/** a line of the side: Home, Explore */
 component SideItem inherits Rectangle {
     in property <string> d;
     in property <string> label;
@@ -17,58 +18,143 @@ component SideItem inherits Rectangle {
     in property <bool> thin;
     callback clicked();
     height: 44px;
-    border-radius: 10px * Theme.corners;
-    background: on ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    border-radius: 8px * Theme.corners;
+    background: ta.has-hover ? Skin.raised : transparent;
     animate background { duration: 120ms * Theme.motion; }
     accessible-role: button;
     accessible-label: root.label;
     HorizontalLayout {
-        padding-left: root.thin ? 0px : 14px; padding-right: root.thin ? 0px : 10px; spacing: 16px;
+        padding-left: root.thin ? 0px : 12px; padding-right: root.thin ? 0px : 10px; spacing: 16px;
         alignment: root.thin ? center : stretch;
-        Icon { d: root.d; size: 24px; y: 10px; color: root.on ? Theme.accent : Theme.on-surface; }
-        if !root.thin: Text { text: root.label; horizontal-stretch: 1; font-size: 14px * Theme.text-scale; font-weight: root.on ? 700 : 500; color: Theme.on-surface; vertical-alignment: center; overflow: elide; }
+        Icon { d: root.d; size: 26px; y: 9px; color: root.on || ta.has-hover ? Theme.on-surface : Theme.on-surface-variant; }
+        if !root.thin: Text { text: root.label; horizontal-stretch: 1; font-size: 15px * Theme.text-scale; font-weight: 700; color: root.on || ta.has-hover ? Theme.on-surface : Theme.on-surface-variant; vertical-alignment: center; overflow: elide; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-component Side inherits Rectangle {
+/** one thing of the library: a playlist, an album, an artist. Songs can be let go over a playlist */
+component Kept inherits Rectangle {
+    in property <CardItem> c;
+    in property <int> at;
+    init => { Music.seen("side", root.at, 1); }
     in property <bool> thin;
-    width: thin ? 72px : 248px;
-    background: Theme.surface-low;
-    VerticalLayout {
-        padding: 12px; spacing: 2px;
-        Rectangle {
-            height: 48px;
-            HorizontalLayout {
-                padding-left: root.thin ? 0px : 8px; spacing: 10px; alignment: root.thin ? center : start;
-                Rectangle {
-                    width: 32px; height: 32px; y: 8px; border-radius: 8px * Theme.corners; clip: true;
-                    Image { source: @image-url("../music.png"); width: 100%; height: 100%; }
-                }
-                if !root.thin: Text { text: "TubeHaus"; font-size: 17px; font-weight: 800; letter-spacing: -0.4px; color: Theme.on-surface; vertical-alignment: center; }
-                if !root.thin: Text { text: "Music"; font-size: 17px; font-weight: 500; letter-spacing: -0.4px; color: Theme.accent; vertical-alignment: center; }
-            }
-        }
-        Rectangle { height: 8px; }
-        SideItem { thin: root.thin; d: self.on ? Sym.home-fill : Sym.home; label: T.tr("Home"); on: Music.lit == "home"; clicked => { Music.go("home"); } }
-        if !Music.no-explore: SideItem { thin: root.thin; d: self.on ? Sym.explore-fill : Sym.explore; label: T.tr("Explore"); on: Music.lit == "explore"; clicked => { Music.go("explore"); } }
-        SideItem { thin: root.thin; d: self.on ? Sym.video-library-fill : Sym.video-library; label: T.tr("Library"); on: Music.lit == "library"; clicked => { Music.go("library"); } }
-        Rectangle { height: 17px; Rectangle { height: 1px; background: Theme.outline; } }
-        SideItem { thin: root.thin; d: Sym.add; label: T.tr("New playlist"); clicked => { Music.new-list(); } }
-        if Music.bring-note != "": SideItem { thin: root.thin; d: Sym.link; label: Music.bring-note; on: Music.lit == "bring"; clicked => { Music.go("bring"); } }
-        Flickable {
-            vertical-stretch: 1;
-            min-height: 0px;
-            content-height: lists.preferred-height;
-            lists := VerticalLayout {
-                width: parent.width;
-                alignment: start; spacing: 2px;
-                SideItem { thin: root.thin; d: Sym.favorite-fill; label: T.tr("Liked songs"); on: Music.lit == "liked"; clicked => { Music.go("liked"); } }
-                for l in Music.lists: SideItem { thin: root.thin; d: Sym.playlist-play; label: l.title; on: Music.lit == l.id; clicked => { Music.open-list(l.id); } }
-            }
-        }
-        SideItem { thin: root.thin; d: Sym.live-tv; label: T.tr("Open TubeHaus"); clicked => { Music.open-main(); } }
+    property <bool> here: Music.from == c.id && Music.has-now;
+    property <length> ax: self.absolute-position.x;
+    property <length> ay: self.absolute-position.y;
+    property <bool> under: Music.haul-on && (c.kind == "local" || c.kind == "liked") && Music.haul-x >= ax && Music.haul-x < ax + self.width && Music.haul-y >= ay && Music.haul-y < ay + self.height;
+    changed under => { if root.under { Music.haul-at = c.id; } else if Music.haul-at == c.id { Music.haul-at = ""; } }
+    height: 64px;
+    border-radius: 8px * Theme.corners;
+    border-width: root.under ? 2px : 0px;
+    border-color: Theme.accent;
+    opacity: Music.haul-on && c.kind != "local" && c.kind != "liked" ? 0.35 : 1;
+    background: root.under ? Theme.accent-soft : Music.lit == c.id ? (ta.has-hover ? Skin.raised-more : Skin.raised) : ta.has-hover || play.over ? Skin.raised : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Music.open-card(c); }
+        double-clicked => { Music.play-card(c); }
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Music.card-menu(c, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
     }
+    Rectangle {
+        x: root.thin ? (root.width - 48px) / 2 : 8px; y: 8px; width: 48px; height: 48px;
+        Art { c: c; border-radius: c.round ? 24px : 6px * Theme.corners; }
+        if !root.thin && (ta.has-hover || play.over): Rectangle { background: #00000077; border-radius: c.round ? 24px : 6px * Theme.corners; }
+        play := TouchArea {
+            property <bool> over: self.has-hover;
+            enabled: !root.thin; mouse-cursor: pointer;
+            clicked => { if root.here { Deck.toggle(); } else { Music.play-card(c); } }
+            pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Music.card-menu(c, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+            if !root.thin && (ta.has-hover || play.has-hover): Icon { d: root.here && Deck.playing ? Sym.pause-fill : Sym.play-arrow-fill; size: 28px; color: white; }
+        }
+    }
+    if !root.thin: VerticalLayout {
+        x: 68px; width: parent.width - 68px - (root.here ? 34px : 10px);
+        alignment: center; spacing: 3px;
+        Text { text: c.title; font-size: 15px * Theme.text-scale; font-weight: 600; color: root.here ? Theme.accent : Theme.on-surface; overflow: elide; }
+        HorizontalLayout {
+            spacing: 5px;
+            if c.pinned: Icon { d: Sym.keyboard-arrow-up; size: 16px; color: Theme.accent; }
+            Text { horizontal-stretch: 1; text: c.subtitle; font-size: 13px * Theme.text-scale; color: Theme.on-surface-variant; overflow: elide; }
+        }
+    }
+    if !root.thin && root.here: Icon { x: parent.width - 30px; d: Sym.volume-up-fill; size: 18px; color: Theme.accent; }
+}
+
+component Side inherits VerticalLayout {
+    in property <bool> thin;
+    property <bool> finding;
+    spacing: 8px;
+    Rectangle {
+        height: Music.no-explore ? 60px : 106px;
+        border-radius: Skin.round;
+        background: Skin.panel;
+        VerticalLayout {
+            padding: 8px; spacing: 2px;
+            SideItem { thin: root.thin; d: self.on ? Sym.home-fill : Sym.home; label: T.tr("Home"); on: Music.lit == "home"; clicked => { Music.go("home"); } }
+            if !Music.no-explore: SideItem { thin: root.thin; d: self.on ? Sym.explore-fill : Sym.explore; label: T.tr("Explore"); on: Music.lit == "explore"; clicked => { Music.go("explore"); } }
+        }
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 0px;
+        border-radius: Skin.round;
+        background: Skin.panel;
+        clip: true;
+        VerticalLayout {
+            padding: 8px; spacing: 4px;
+            HorizontalLayout {
+                height: 44px; spacing: 0px;
+                SideItem { horizontal-stretch: 1; thin: root.thin; d: self.on ? Sym.video-library-fill : Sym.video-library; label: T.tr("Library"); on: Music.lit == "library"; clicked => { Music.go("library"); } }
+                if !root.thin: plus := IconButton { y: 2px; d: Sym.add; color: Theme.on-surface-variant; tip: T.tr("New playlist"); clicked => { Music.side-menu("add", plus.absolute-position.x, plus.absolute-position.y + plus.height); } }
+            }
+            if root.thin: Rectangle { height: 44px; IconButton { d: Sym.add; color: Theme.on-surface-variant; tip: T.tr("New playlist"); clicked => { Music.new-list(); } } }
+            if !root.thin: HorizontalLayout {
+                padding-left: 4px; padding-right: 4px; padding-top: 4px; padding-bottom: 4px;
+                Sideways {
+                    height: 32px; content: kinds.preferred-width; step: 90px; arrows-y: 16px;
+                    kinds := HorizontalLayout {
+                        x: 0; width: self.preferred-width; alignment: start; spacing: 8px;
+                        for k in [{ k: "playlists", name: "Playlists" }, { k: "albums", name: "Albums" }, { k: "artists", name: "Artists" }]: Chip { label: T.tr(k.name); selected: Music.side-only == k.k; clicked => { Music.side-pick(Music.side-only == k.k ? "" : k.k); } }
+                    }
+                }
+            }
+            if !root.thin: HorizontalLayout {
+                height: 40px; padding-left: 2px; spacing: 4px;
+                if !root.finding: HorizontalLayout { alignment: start; IconButton { d: Sym.search; icon-size: 20px; color: Theme.on-surface-variant; tip: T.tr("Search"); clicked => { root.finding = true; } } }
+                if root.finding: Field { horizontal-stretch: 1; d: Sym.search; hint: T.tr("Search your library"); text <=> Music.side-find; typed => { Music.side-typed(); if Music.side-find == "" { root.finding = false; } } }
+                if !root.finding: Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    sort := TextButton { y: 2px; label: root.finding ? "" : Music.side-sort; d: Sym.swap-vert; tint: Theme.on-surface-variant; clicked => { Music.side-menu("sort", sort.absolute-position.x, sort.absolute-position.y + sort.height); } }
+                }
+            }
+            if Music.bring-note != "": SideItem { thin: root.thin; d: Sym.link; label: Music.bring-note; on: Music.lit == "bring"; clicked => { Music.go("bring"); } }
+            lists := ListView {
+                vertical-stretch: 1;
+                min-height: 0px;
+                for c[i] in Music.side-list: Kept { width: lists.width; thin: root.thin; c: c; at: i; }
+            }
+            // nothing in it yet: what to do about that
+            if !root.thin && Music.side-list.length < 3 && Music.side-only == "" && Music.side-find == "": Rectangle {
+                height: hint.preferred-height; border-radius: 8px * Theme.corners; background: Skin.raised;
+                hint := VerticalLayout {
+                    padding: 14px; spacing: 10px;
+                    Text { text: T.tr("Playlists from Spotify, Apple Music or Deezer can come here too"); font-size: 14px; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; }
+                    HorizontalLayout { alignment: start; PillButton { h: 34px; filled: true; label: T.tr("Bring in playlists"); clicked => { Music.go("bring"); } } }
+                }
+            }
+        }
+    }
+}
+
+/** between two panels: pulled, it makes one of them wider */
+component Seam inherits TouchArea {
+    width: 8px;
+    mouse-cursor: col-resize;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.up { Music.widths(); }
+    }
+    Rectangle { width: 2px; border-radius: 1px; background: root.has-hover || root.pressed ? Theme.on-surface-variant : transparent; }
 }
 
 /** the search and, while it is typed in, what it suggests (drawn over the page by MusicWindow) */
@@ -95,14 +181,14 @@ component SearchField inherits Rectangle {
     function submit(q: string) {
         if q != "" { Find.open = false; input.clear-focus(); Music.search(q); }
     }
-    height: 40px;
-    border-radius: Theme.corners == 0 ? 0px : 20px;
-    background: Theme.surface-variant;
-    border-width: 1px;
-    border-color: input.has-focus ? Theme.accent : transparent;
+    height: 48px;
+    border-radius: Theme.corners == 0 ? 0px : 24px;
+    background: input.has-focus ? Skin.raised-more : Skin.raised;
+    border-width: 2px;
+    border-color: input.has-focus ? Theme.on-surface : transparent;
     HorizontalLayout {
-        padding-left: 14px; padding-right: 4px; spacing: 10px;
-        Icon { d: Sym.search; size: 20px; y: 10px; color: Theme.on-surface-variant; }
+        padding-left: 16px; padding-right: 6px; spacing: 12px;
+        Icon { d: Sym.search; size: 22px; y: 13px; color: Theme.on-surface-variant; }
         Rectangle {
             horizontal-stretch: 1;
             clip: true;
@@ -123,7 +209,7 @@ component SearchField inherits Rectangle {
                 }
             }
         }
-        if input.text != "": IconButton { y: 2px; size: 36px; icon-size: 18px; d: Sym.close; tip: T.tr("Clear"); clicked => { Music.query = ""; Music.typed(""); input.focus(); } }
+        if input.text != "": IconButton { y: 6px; size: 36px; icon-size: 20px; d: Sym.close; tip: T.tr("Clear"); clicked => { Music.query = ""; Music.typed(""); input.focus(); } }
     }
 }
 
@@ -147,7 +233,7 @@ component HitCard inherits Rectangle {
 
 component FindList inherits Rectangle {
     property <bool> blank: Music.query == "";
-    x: Find.x; y: Find.y + 46px; width: Find.w;
+    x: Find.x; y: Find.y + 54px; width: Find.w;
     height: min(list.preferred-height, 560px);
     border-radius: Theme.r-s;
     background: Theme.surface-high;
@@ -213,54 +299,63 @@ component Loud inherits HorizontalLayout {
     }
 }
 
-/** the song's cover, name and artist; pressed it opens Now playing */
-component NowName inherits HorizontalLayout {
-    spacing: 14px;
-    Rectangle {
-        width: 56px; height: 56px; y: 12px; border-radius: 8px * Theme.corners; clip: true; background: Theme.surface-variant;
+/** words in the bar that go somewhere */
+component Word inherits Rectangle {
+    in property <string> text;
+    in property <length> size;
+    in property <int> weight: 400;
+    in property <color> ink;
+    callback clicked();
+    out property <length> wanted: t.preferred-width;
+    height: t.preferred-height;
+    t := Text { x: 0; width: parent.width; text: root.text; font-size: root.size; font-weight: root.weight; color: ta.has-hover ? Theme.on-surface : root.ink; overflow: elide; }
+    ta := TouchArea { width: min(t.preferred-width, parent.width); x: 0; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** the song's cover, name and artist, its heart right behind them */
+component NowName inherits Rectangle {
+    property <length> room: root.width - 56px - 14px - 48px;
+    cv := Rectangle {
+        x: 0; y: (parent.height - 56px) / 2; width: 56px; height: 56px; border-radius: 6px * Theme.corners; clip: true; background: Skin.raised;
         Image { source: Music.now.cover; width: 100%; height: 100%; image-fit: cover; }
         Rectangle { background: cta.has-hover ? #00000088 : transparent; if cta.has-hover: Icon { d: Music.page == "now" ? Sym.keyboard-arrow-down : Sym.keyboard-arrow-up; color: white; } }
         cta := TouchArea { mouse-cursor: pointer; clicked => { Music.go("now"); } }
     }
-    VerticalLayout {
-        alignment: center; spacing: 2px; horizontal-stretch: 1;
-        Text { text: Music.now.title; font-size: 15px; font-weight: 700; color: Theme.on-surface; overflow: elide; TouchArea { mouse-cursor: pointer; clicked => { Music.go("now"); } } }
-        Text {
-            text: Deck.waiting != "" ? Deck.waiting : Music.now.line;
-            font-size: 13px; color: Deck.waiting != "" ? Theme.accent : ata.has-hover ? Theme.on-surface : Theme.on-surface-variant; overflow: elide;
-            ata := TouchArea { mouse-cursor: pointer; clicked => { Music.open-artist(); } }
-        }
+    names := VerticalLayout {
+        property <length> w: clamp(max(ti.wanted, li.wanted), 60px, max(60px, root.room));
+        x: 70px; width: self.w; alignment: center; spacing: 3px;
+        ti := Word { text: Music.now.title; size: 14px; weight: 700; ink: Theme.on-surface; clicked => { if Music.now.has-album { Music.open-album(); } else { Music.go("now"); } } }
+        li := Word { text: Deck.waiting != "" ? Deck.waiting : Music.now.line; size: 12px; ink: Deck.waiting != "" ? Theme.accent : Theme.on-surface-variant; clicked => { Music.open-artist(); } }
+    }
+    IconButton {
+        x: 70px + names.w + 6px; y: (parent.height - 40px) / 2;
+        d: Music.now.liked ? Sym.favorite-fill : Sym.favorite; icon-size: 20px; color: Music.now.liked ? Theme.accent : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { Music.like(-1); }
     }
 }
 
 component Bar inherits Rectangle {
     property <bool> wide: root.width >= 980px;
     height: 80px;
-    background: Theme.surface-low;
-    Rectangle { background: @linear-gradient(90deg, Music.now-tint.with-alpha(0.30) 0%, Music.now-tint.with-alpha(0) 45%); }
-    Rectangle { y: 0; height: 1px; background: Theme.outline; }
     HorizontalLayout {
-        padding-left: 16px; padding-right: 12px; spacing: 16px;
+        padding-left: 12px; padding-right: 12px; spacing: 16px;
         // the two ends are as wide as each other, so the buttons stand in the middle
-        HorizontalLayout {
-            width: root.wide ? (root.width - 60px) * 0.3 : (root.width - 60px) * 0.42;
-            NowName { horizontal-stretch: 1; }
-            IconButton { y: 20px; d: Music.now.liked ? Sym.favorite-fill : Sym.favorite; icon-size: 22px; color: Music.now.liked ? Theme.red : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { Music.like(-1); } }
-        }
+        NowName { width: root.wide ? (root.width - 56px) * 0.3 : (root.width - 56px) * 0.42; }
         VerticalLayout {
             horizontal-stretch: 1; alignment: center; spacing: 2px;
-            Keys { size: 40px; all: root.wide; }
+            Keys { size: 38px; all: root.wide; }
             Times { }
         }
         HorizontalLayout {
-            width: root.wide ? (root.width - 60px) * 0.3 : self.preferred-width;
-            alignment: end; spacing: 2px; padding-top: 20px; padding-bottom: 20px;
+            width: root.wide ? (root.width - 56px) * 0.3 : self.preferred-width;
+            alignment: end; spacing: 0px; padding-top: 20px; padding-bottom: 20px;
             if Deck.sleep != "" && root.wide: nap := Chip { y: 4px; d: Sym.timer; label: Deck.sleep; clicked => { Deck.sleep-menu(nap.absolute-position.x, nap.absolute-position.y); } }
-            if root.wide: Loud { line: 88px; }
-            IconButton { d: Music.side == "lyrics" ? Sym.lyrics-fill : Sym.lyrics; color: Music.side == "lyrics" ? Theme.accent : Theme.on-surface; tip: T.tr("Lyrics"); clicked => { Music.side = Music.side == "lyrics" ? "" : "lyrics"; } }
-            IconButton { d: Music.side == "queue" ? Sym.queue-music-fill : Sym.queue-music; color: Music.side == "queue" ? Theme.accent : Theme.on-surface; tip: T.tr("Up next"); clicked => { Music.side = Music.side == "queue" ? "" : "queue"; } }
-            if root.wide: IconButton { d: Sym.pip; tip: T.tr("Mini player"); clicked => { Music.small-window(true); } }
-            dots := IconButton { d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { Music.song-menu(-1, dots.absolute-position.x, dots.absolute-position.y); } }
+            IconButton { d: Music.side == "now" ? Sym.play-circle-fill : Sym.play-circle; icon-size: 22px; color: Music.side == "now" ? Theme.accent : Theme.on-surface-variant; tip: T.tr("Playing"); clicked => { Music.pick-side(Music.side == "now" ? "" : "now"); } }
+            IconButton { d: Music.side == "lyrics" ? Sym.lyrics-fill : Sym.lyrics; icon-size: 22px; color: Music.side == "lyrics" ? Theme.accent : Theme.on-surface-variant; tip: T.tr("Lyrics"); clicked => { Music.pick-side(Music.side == "lyrics" ? "" : "lyrics"); } }
+            IconButton { d: Music.side == "queue" ? Sym.queue-music-fill : Sym.queue-music; icon-size: 24px; color: Music.side == "queue" ? Theme.accent : Theme.on-surface-variant; tip: T.tr("Next songs"); clicked => { Music.pick-side(Music.side == "queue" ? "" : "queue"); } }
+            if root.wide: Loud { line: root.width >= 1200px ? 96px : 64px; }
+            if root.wide: IconButton { d: Sym.pip; icon-size: 22px; color: Theme.on-surface-variant; tip: T.tr("Mini player"); clicked => { Music.small-window(true); } }
+            IconButton { d: Music.page == "now" ? Sym.fullscreen-exit : Sym.fullscreen; icon-size: 24px; color: Theme.on-surface-variant; tip: T.tr("Large player"); clicked => { Music.go("now"); } }
+            dots := IconButton { d: Sym.more-vert-fill; icon-size: 22px; color: Theme.on-surface-variant; tip: T.tr("More"); clicked => { Music.song-menu(-1, dots.absolute-position.x, dots.absolute-position.y); } }
         }
     }
 }
@@ -270,9 +365,17 @@ component NowPage inherits Rectangle {
     property <bool> wide: root.width >= 860px;
     property <length> left: wide ? root.width * 0.46 : root.width;
     property <length> pic: clamp(min(left - 96px, root.height - 250px), 140px, 560px);
-    background: Theme.bg;
-    Rectangle { background: @linear-gradient(200deg, Music.now-tint.with-alpha(0.62) 0%, Music.now-tint.with-alpha(0.20) 55%, Music.now-tint.with-alpha(0.05) 100%); animate background { duration: 500ms * Theme.motion; } }
+    background: Skin.panel;
+    border-radius: Skin.round;
+    clip: true;
+    // the cover's own light all over the room
+    Image { source: Music.glow; width: 100%; height: 100%; image-fit: fill; image-rendering: smooth; }
     TouchArea { }
+    if Music.from-name != "": VerticalLayout {
+        x: 72px; y: 12px; width: parent.width - 144px; height: 40px; alignment: center; spacing: 1px;
+        Text { text: T.tr("Playing from"); font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: center; overflow: elide; }
+        Text { text: Music.from-name; font-size: 13px; font-weight: 700; color: Theme.on-surface; horizontal-alignment: center; overflow: elide; }
+    }
     IconButton { x: 16px; y: 12px; d: Sym.keyboard-arrow-down; icon-size: 28px; tip: T.tr("Back"); clicked => { Music.back(); } }
     HorizontalLayout {
         padding-top: 56px; padding-bottom: 24px;
@@ -294,13 +397,13 @@ component NowPage inherits Rectangle {
                     width: max(root.pic, min(root.left - 48px, 320px)); spacing: 8px;
                     VerticalLayout {
                         horizontal-stretch: 1; spacing: 4px; alignment: center;
-                        Text { text: Music.now.title; font-size: 24px * Theme.text-scale; font-weight: 800; color: Theme.on-surface; overflow: elide; }
-                        Text { text: Music.now.line; font-size: 15px; color: nta.has-hover ? Theme.on-surface : Theme.on-surface-variant; overflow: elide; nta := TouchArea { mouse-cursor: pointer; clicked => { Music.open-artist(); } } }
+                        Text { text: Music.now.title; font-size: 30px * Theme.text-scale; font-weight: 800; letter-spacing: -0.6px; color: Theme.on-surface; overflow: elide; }
+                        Text { text: Music.now.line; font-size: 17px; color: nta.has-hover ? Theme.on-surface : Theme.on-surface-variant; overflow: elide; nta := TouchArea { mouse-cursor: pointer; clicked => { Music.open-artist(); } } }
                         if Music.album != "": Text { text: Music.album; font-size: 14px; color: bta.has-hover ? Theme.on-surface : Theme.on-surface-variant; overflow: elide; bta := TouchArea { mouse-cursor: pointer; clicked => { Music.open-album(); } } }
                         if Deck.waiting != "": Text { text: Deck.waiting; font-size: 13px; color: Theme.accent; wrap: word-wrap; }
                     }
                     VerticalLayout { alignment: center; HorizontalLayout {
-                        IconButton { d: Music.now.liked ? Sym.favorite-fill : Sym.favorite; color: Music.now.liked ? Theme.red : Theme.on-surface; tip: T.tr("Like"); clicked => { Music.like(-1); } }
+                        IconButton { d: Music.now.liked ? Sym.favorite-fill : Sym.favorite; color: Music.now.liked ? Theme.accent : Theme.on-surface; tip: T.tr("Like"); clicked => { Music.like(-1); } }
                         IconButton { d: Sym.music-video; tip: T.tr("Watch video"); clicked => { Music.watch-video(); } }
                     } }
                 }
@@ -308,7 +411,7 @@ component NowPage inherits Rectangle {
         }
         if root.wide: VerticalLayout {
             padding-right: 40px;
-            SidePanel { size: 30px; }
+            SidePanel { size: 32px; full: true; }
         }
     }
 }
@@ -377,17 +480,20 @@ component SmallMusic inherits Rectangle {
 export component MusicWindow inherits Window {
     title: Music.has-now ? Music.now.title + " · TubeHaus Music" : "TubeHaus Music";
     icon: @image-url("../music.png");
-    preferred-width: 1240px;
-    preferred-height: 820px;
+    preferred-width: 1360px;
+    preferred-height: 860px;
     min-width: Music.small ? 220px : 560px;
     min-height: Music.small ? 72px : 420px;
     max-width: 100000px;
     max-height: 100000px;
-    background: Theme.bg;
+    background: Skin.room;
     default-font-family: Theme.font;
     default-font-size: 14px;
     always-on-top: Music.on-top || Music.small;
-    property <bool> wide: root.width >= 1040px;
+    property <bool> wide: root.width >= 1000px;
+    property <length> side-w: !wide || Music.side-thin ? 72px : clamp(Music.side-wide, 220px, max(220px, root.width * 0.34));
+    property <length> panel-w: clamp(Music.panel-wide, 280px, max(280px, root.width * 0.36));
+    property <bool> panel: Music.side != "" && Music.has-now && !root.now;
     property <bool> now: Music.page == "now";
 
     forward-focus: keys;
@@ -399,7 +505,8 @@ export component MusicWindow inherits Window {
                 if Tone.open { Tone.open = false; return accept; }
                 if Music.small { Music.small-window(false); return accept; }
                 if root.now { Music.back(); return accept; }
-                if Music.side != "" { Music.side = ""; return accept; }
+                if Music.picked > 0 { Music.picks-do("none", 0, 0); return accept; }
+                if Music.side != "" { Music.pick-side(""); return accept; }
                 return reject;
             }
             if (e.text == "/" && !e.modifiers.shift) || (e.modifiers.control && (e.text == "k" || e.text == "f")) { Music.focus-search += 1; return accept; }
@@ -408,46 +515,68 @@ export component MusicWindow inherits Window {
             Music.key(e.text, e.modifiers.shift, e.modifiers.control) ? accept : reject
         }
         if !Music.small: VerticalLayout {
+            // the name, the way back, the search
+            Rectangle {
+                height: 64px;
+                HorizontalLayout {
+                    padding-left: 20px; padding-right: 12px; spacing: 4px;
+                    HorizontalLayout {
+                        width: root.wide ? max(196px, root.side-w - 8px) : 44px; spacing: 10px; alignment: start;
+                        Rectangle {
+                            width: 32px; height: 32px; y: 16px; border-radius: 8px * Theme.corners; clip: true;
+                            Image { source: @image-url("../music.png"); width: 100%; height: 100%; }
+                            TouchArea { mouse-cursor: pointer; clicked => { Music.go("home"); } }
+                        }
+                        if root.wide: Text { text: "TubeHaus"; font-size: 17px; font-weight: 800; letter-spacing: -0.4px; color: Theme.on-surface; vertical-alignment: center; }
+                        if root.wide: Text { text: "Music"; font-size: 17px; font-weight: 500; letter-spacing: -0.4px; color: Theme.accent; vertical-alignment: center; }
+                    }
+                    IconButton { y: 12px; d: Sym.chevron-left; icon-size: 28px; enabled: Music.can-back; tip: T.tr("Back"); clicked => { Music.back(); } }
+                    IconButton { y: 12px; d: Sym.chevron-right; icon-size: 28px; enabled: Music.can-forward; tip: T.tr("Forward"); clicked => { Music.forward(); } }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        SearchField { x: 12px; y: 8px; width: min(520px, parent.width - 24px); }
+                    }
+                    IconButton { y: 12px; d: Sym.live-tv; color: Theme.on-surface-variant; tip: T.tr("Open TubeHaus"); clicked => { Music.open-main(); } }
+                    IconButton { y: 12px; d: Sym.tune; color: Tone.on ? Theme.accent : Theme.on-surface-variant; tip: T.tr("Equalizer"); clicked => { Tone.open = true; } }
+                    more := IconButton { y: 12px; d: Sym.more-vert-fill; color: Theme.on-surface-variant; tip: T.tr("More"); clicked => { Music.window-menu(more.absolute-position.x, more.absolute-position.y + more.height); } }
+                }
+            }
             Rectangle {
                 vertical-stretch: 1;
                 min-height: 0px;
                 HorizontalLayout {
-                    Side { thin: !root.wide; }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        Rectangle {
-                            height: 64px;
-                            HorizontalLayout {
-                                padding-left: 16px; padding-right: 12px; spacing: 4px;
-                                IconButton { y: 12px; d: Sym.material-back; enabled: Music.can-back; color: Music.can-back ? Theme.on-surface : Theme.on-surface-variant.with-alpha(0.4); tip: T.tr("Back"); clicked => { Music.back(); } }
-                                IconButton { y: 12px; d: Sym.chevron-right; enabled: Music.can-forward; color: Music.can-forward ? Theme.on-surface : Theme.on-surface-variant.with-alpha(0.4); tip: T.tr("Forward"); clicked => { Music.forward(); } }
-                                Rectangle {
-                                    horizontal-stretch: 1;
-                                    SearchField { x: 12px; y: 12px; width: min(560px, parent.width - 24px); }
-                                }
-                                IconButton { y: 12px; d: Sym.tune; color: Tone.on ? Theme.accent : Theme.on-surface; tip: T.tr("Equalizer"); clicked => { Tone.open = true; } }
-                                more := IconButton { y: 12px; d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { Music.window-menu(more.absolute-position.x, more.absolute-position.y + more.height); } }
+                    padding-left: 8px; padding-right: 8px; padding-bottom: Music.has-now ? 0px : 8px;
+                    Side { width: root.side-w; thin: !root.wide || Music.side-thin; }
+                    Seam {
+                        enabled: root.wide;
+                        moved => {
+                            if self.pressed {
+                                // (pulled nearly shut it is only the pictures)
+                                Music.side-thin = self.absolute-position.x + self.mouse-x < 170px;
+                                if !Music.side-thin { Music.side-wide = clamp(self.absolute-position.x + self.mouse-x - 12px, 220px, 460px); }
                             }
                         }
-                        HorizontalLayout {
-                            vertical-stretch: 1;
-                            MusicPage { horizontal-stretch: 1; }
-                            if Music.side != "" && Music.has-now && !root.now && root.width >= 860px: Rectangle {
-                                width: root.wide ? 380px : 320px;
-                                background: Theme.surface-low;
-                                VerticalLayout { padding: 12px; SidePanel { closes: true; } }
-                            }
+                    }
+                    MusicPage { horizontal-stretch: 1; }
+                    if root.panel && root.width >= 860px: HorizontalLayout {
+                        Seam {
+                            moved => { if self.pressed { Music.panel-wide = clamp(root.width - self.absolute-position.x - self.mouse-x - 12px, 280px, 560px); } }
+                        }
+                        Rectangle {
+                            width: root.panel-w;
+                            border-radius: Skin.round; clip: true; background: Skin.panel;
+                            VerticalLayout { padding: 14px; SidePanel { closes: true; } }
                         }
                     }
                 }
                 // too narrow for both: over the page
-                if Music.side != "" && Music.has-now && !root.now && root.width < 860px: Rectangle {
-                    x: 72px; width: parent.width - 72px;
-                    background: Theme.surface-low;
+                if root.panel && root.width < 860px: Rectangle {
+                    x: 88px; width: parent.width - 96px;
+                    border-radius: Skin.round; clip: true; background: Skin.panel;
                     TouchArea { }
-                    VerticalLayout { padding: 12px; SidePanel { closes: true; } }
+                    VerticalLayout { padding: 14px; SidePanel { closes: true; } }
                 }
-                if root.now: NowPage { }
+                if root.now: Rectangle { x: 8px; width: parent.width - 16px; NowPage { } }
             }
             if Music.has-now: Bar { }
         }
@@ -457,6 +586,14 @@ export component MusicWindow inherits Window {
     if Find.open && !Music.small: TouchArea { y: 64px; height: parent.height - 64px; clicked => { Find.open = false; Find.leave += 1; } }
     if Find.open && !Music.small && !root.now && (Music.query == "" ? Music.recent.length > 0 : Music.words.length + Music.hits.length + Music.hit-cards.length > 0): FindList { }
     if Tone.open && !Music.small: ToneBox { }
+    // songs on their way to a playlist, under the mouse
+    if Music.haul-on: Rectangle {
+        x: Music.haul-x + 14px; y: Music.haul-y + 10px;
+        width: min(260px, hl.preferred-width + 24px); height: 36px; border-radius: 8px;
+        background: Theme.accent;
+        drop-shadow-blur: 12px; drop-shadow-offset-y: 4px; drop-shadow-color: #00000066;
+        hl := Text { x: 12px; width: parent.width - 24px; text: Music.haul; font-size: 14px; font-weight: 700; color: Skin.ink; overflow: elide; }
+    }
     if Popup.open: PopupBox { }
     if Ask.open: AskBox { }
     if Music.toast != "" && !Music.small: Toast {

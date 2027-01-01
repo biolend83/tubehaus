@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
-use slint::{Color, ComponentHandle, Image, ModelRc, PhysicalPosition, PhysicalSize, VecModel};
+use slint::{ComponentHandle, ModelRc, PhysicalPosition, PhysicalSize, VecModel};
 
 use crate::models::*;
 use crate::music::Page;
@@ -36,6 +36,9 @@ enum Menu {
     Sort,
     /// the artists that aren't played
     Blocked,
+    /// the + over the library, and how that is sorted
+    SideNew,
+    SideSort,
 }
 
 /// What the open question is about.
@@ -75,27 +78,6 @@ const SMALL: f32 = 300.0;
 /// The lyrics' sizes.
 const WORDS: (f32, f32) = (0.7, 1.6);
 
-/// A colour for what is behind a picture: its own, as far as it has one, neither too light nor too dark for words on it.
-pub(crate) fn tint(img: &Image) -> Color {
-    let Some(p) = img.to_rgba8() else { return Color::default() };
-    let all = p.as_slice();
-    let step = (all.len() / 4_000).max(1);
-    let (mut sum, mut weight) = ([0f32; 3], 0f32);
-    for x in all.iter().step_by(step) {
-        let c = [f32::from(x.r), f32::from(x.g), f32::from(x.b)];
-        let (most, least) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
-        // what has a colour counts for more than grey, and than what is nearly black
-        let w = 0.02 + if most > 0.0 { (most - least) / most * (most / 255.0) } else { 0.0 };
-        for (s, v) in sum.iter_mut().zip(c) { *s += v * w; }
-        weight += w;
-    }
-    if weight <= 0.0 { return Color::default(); }
-    let c = sum.map(|s| s / weight);
-    let most = c[0].max(c[1]).max(c[2]).max(1.0);
-    let to = most.clamp(90.0, 170.0) / most;
-    Color::from_rgb_u8((c[0] * to) as u8, (c[1] * to) as u8, (c[2] * to) as u8)
-}
-
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> { ModelRc::new(VecModel::from(v)) }
 
 /// On YouTube Music's own site.
@@ -111,7 +93,7 @@ fn web(kind: &str, id: &str) -> String {
 
 /// What a key does here.
 #[derive(Debug, PartialEq)]
-enum Key { Toggle, By(i64), Start, Next, Previous, Louder(f64), Mute, Shuffle, Repeat, Side(&'static str), Now, Small, Scroll(f32), Again, Sound, Other, Close, Quit }
+enum Key { Toggle, By(i64), Start, Next, Previous, Louder(f64), Mute, Shuffle, Repeat, Side(&'static str), Now, Small, Scroll(f32), Again, Sound, Other, Close, Quit, All }
 
 /// As on YouTube Music: space and k play, j and l ten seconds, the arrows five, N and P the next and the one before, + and -
 /// how loud, m quiet, s shuffle, r repeat, u what comes next, y the words, v the song over all of it, i the small window,
@@ -120,6 +102,7 @@ fn key_of(k: &str, shift: bool, ctrl: bool, high: f32) -> Option<Key> {
     if ctrl {
         return Some(match k {
             "m" | "M" if shift => Key::Other,
+            "a" | "A" => Key::All,
             "w" | "W" => Key::Close,
             "q" | "Q" => Key::Quit,
             "r" | "R" => Key::Again,
@@ -157,8 +140,13 @@ impl Ui {
         if first {
             self.music.win.big = crate::extra::place_window(self.music.w.window(), PLACE);
             let kept = keep::part("musicwin");
-            let m = self.music.w.global::<Music>();
-            if let Some(s) = kept["side"].as_str() { m.set_side(s.into()); }
+            let w = self.music.w.clone_strong(); let m = w.global::<Music>();
+            // (kept by a version from before the panel: it is shown once)
+            m.set_side(kept["side"].as_str().filter(|_| !kept["panelWide"].is_null()).unwrap_or("now").into());
+            m.set_side_thin(kept["sideThin"] == true);
+            if let Some(w) = kept["sideWide"].as_f64() { m.set_side_wide((w as f32).clamp(220.0, 460.0)); }
+            if let Some(w) = kept["panelWide"].as_f64() { m.set_panel_wide((w as f32).clamp(280.0, 560.0)); }
+            self.fill_side();
             m.set_on_top(kept["onTop"] == true);
             m.set_lyrics_size((kept["words"].as_f64().unwrap_or(1.0) as f32).clamp(WORDS.0, WORDS.1));
             self.fill_volume();
@@ -198,10 +186,12 @@ impl Ui {
         self.tone_tick(true);
         if let Some(p) = self.music.win.place { crate::extra::write_place(PLACE, p, self.music.win.big); }
         let m = self.music.w.global::<Music>();
+        let (left, right, thin) = (f64::from(m.get_side_wide()), f64::from(m.get_panel_wide()), m.get_side_thin());
         let (side, top, words, volume) = (m.get_side().to_string(), m.get_on_top(), f64::from(m.get_lyrics_size()), self.steady.volume);
         keep::change("musicwin", |k| {
             if !k.is_object() { *k = json!({}); }
             (k["side"], k["onTop"], k["words"], k["volume"]) = (side.into(), top.into(), words.into(), volume.into());
+            (k["sideWide"], k["panelWide"], k["sideThin"]) = (left.into(), right.into(), thin.into());
         });
     }
 
@@ -359,7 +349,7 @@ impl Ui {
     }
 
     /// Into a playlist, without those that are in it.
-    fn put_in(&mut self, list: String, songs: Vec<Song>) {
+    pub(crate) fn put_in(&mut self, list: String, songs: Vec<Song>) {
         let new: Vec<Song> = songs.into_iter().filter(|s| !self.in_list(&list, &s.id)).collect();
         let name = self.local_title(&list);
         if new.is_empty() { self.say(&trs("Already in {name}").replace("{name}", &name)); return; }
@@ -372,7 +362,7 @@ impl Ui {
         });
     }
 
-    fn add_menu(&mut self, songs: Vec<Song>, x: f32, y: f32) {
+    pub(crate) fn add_menu(&mut self, songs: Vec<Song>, x: f32, y: f32) {
         if songs.is_empty() { return; }
         let mut items = vec![opt("new", &trs("New playlist"), "add")];
         let mut all: Vec<(i64, String, String)> = self.lib["playlists"].as_object().into_iter().flatten().filter(|(_, p)| p["music"] == true)
@@ -497,14 +487,22 @@ impl Ui {
                 i.push(opt("delete", &trs("Delete playlist"), "delete"));
             }
             "mix" | "own" => { i.push(opt("keep", &trs("Save as a playlist"), "library-add")); i.push(opt("save", &trs("Save on this computer"), "download")); }
-            "words" => i.clear(),
+            "liked" | "saved" => {}
+            "radio" => { i.truncate(1); i.push(opt("keep", &trs("Save as a playlist"), "library-add")); }
+            "words" | "genre" => i.clear(),
             kind => {
-                if kind == "playlist" { i.push(opt("keep", &trs("Save to library"), "library-add")); }
+                if kind == "artist" {
+                    i.push(opt("follow", &trs(if self.lib["subs"][c.id.as_str()].is_object() { "Unfollow" } else { "Follow" }), "person"));
+                } else {
+                    i.push(if self.on_shelf(&c.id) { opt("unshelve", &trs("Remove from library"), "check") } else { opt("shelve", &trs("Save to library"), "library-add") });
+                }
+                if kind == "playlist" { i.push(opt("keep", &trs("Save as a playlist"), "playlist-play")); }
                 if kind != "artist" { i.push(opt("save", &trs("Save on this computer"), "download")); }
                 i.push(opt("share", &trs("Copy link"), "share"));
                 if kind == "artist" { i.push(opt("block", &trs("Don't play this artist"), "close")); }
             }
         }
+        if c.kind == "local" || self.on_shelf(&c.id) { i.push(if self.pinned(&c.id) { opt("unpin", &trs("Unpin"), "keyboard-arrow-down") } else { opt("pin", &trs("Pin to the top"), "keyboard-arrow-up") }); }
         if !i.is_empty() { self.music_menu(Menu::Card(c), i, x, y); }
     }
 
@@ -516,6 +514,9 @@ impl Ui {
             "queue" => self.play_card(c, "queue"),
             "save" => self.play_card(c, "save"),
             "keep" => self.play_card(c, "keep"),
+            "follow" => self.follow_artist(c.id, c.title, c.art),
+            "shelve" | "unshelve" => { self.shelve(&c, k == "shelve"); self.say(&trs(if k == "shelve" { "Added to your library" } else { "Removed from your library" })); }
+            "pin" | "unpin" => self.pin(&c.id, k == "pin"),
             "rename" => self.ask_rename(c.id, &c.title),
             "delete" => self.ask_delete(c.id, &c.title),
             "share" => self.share(&c.kind, &c.id),
@@ -533,6 +534,7 @@ impl Ui {
         if matches!(page, Some(Page::Mine(_) | Page::List { .. } | Page::Liked | Page::Saved | Page::Heard | Page::Own(_) | Page::Album(_))) { i.push(opt("write", &trs("Save as a file"), "download")); }
         match page {
             Some(Page::Mine(_)) => { i.push(opt("doubles", &trs("Remove duplicates"), "remove")); i.push(opt("rename", &trs("Rename"), "edit")); i.push(opt("delete", &trs("Delete playlist"), "delete")); }
+            Some(Page::List { .. }) => { i.push(opt("copy", &trs("Save as a playlist"), "library-add")); i.push(opt("share", &trs("Copy link"), "share")); }
             Some(Page::Artist(_)) => { i.push(opt("share", &trs("Copy link"), "share")); i.push(opt("block", &trs("Don't play this artist"), "close")); }
             _ if !id.is_empty() => i.push(opt("share", &trs("Copy link"), "share")),
             _ => {}
@@ -548,6 +550,7 @@ impl Ui {
             "queue" => { let s = self.head_songs(); self.queue_in(s, false); }
             "add" => { let (s, (x, y)) = (self.head_songs(), self.menu_at()); self.add_menu(s, x, y); }
             "write" => self.write_list(),
+            "copy" => { let s = self.music.whole.clone(); self.keep_list(name, s); }
             "doubles" => self.remove_doubles(id),
             "rename" => self.ask_rename(id, &name),
             "delete" => self.ask_delete(id, &name),
@@ -615,6 +618,8 @@ impl Ui {
             Menu::Head => self.head_chose(k),
             Menu::Window => self.window_chose(k),
             Menu::Sort => self.sort_list(k),
+            Menu::SideSort => self.side_sort(k),
+            Menu::SideNew => if k == "bring" { self.music_go(Page::Bring); } else { self.music_ask(Question::NewList(vec![]), "New playlist", "", Some(""), "Create", false); },
             Menu::Sleep => self.sleep_at(match k {
                 "song" => Sleep::Song,
                 n => n.parse().ok().map_or(Sleep::Off, |n: u64| Sleep::At(Instant::now() + Duration::from_secs(n * 60))),
@@ -625,6 +630,18 @@ impl Ui {
                 self.say(&trs("{name} may be played again").replace("{name}", &name));
             },
         }
+    }
+
+    /// What stands at the right of the page: "" nothing, "now", "queue", "lyrics".
+    fn pick_side(&mut self, to: &str) {
+        self.music.w.global::<Music>().set_side(to.into());
+        self.fill_singer();
+        self.music_keep();
+    }
+
+    fn side_menu(&mut self, what: &str, x: f32, y: f32) {
+        if what == "sort" { let i = self.side_sorts(); self.music_menu(Menu::SideSort, i, x, y); return; }
+        self.music_menu(Menu::SideNew, vec![opt("new", &trs("New playlist"), "add"), opt("bring", &trs("Bring in playlists"), "link")], x, y);
     }
 
     // ------------------------------------------------------------------ the keys
@@ -647,7 +664,8 @@ impl Ui {
             Key::Mute => self.song_mute(),
             Key::Shuffle => self.toggle_shuffle(),
             Key::Repeat => self.cycle_repeat(),
-            Key::Side(s) => m.set_side(if m.get_side() == s { "" } else { s }.into()),
+            Key::Side(s) => self.pick_side(if m.get_side() == s { "" } else { s }),
+            Key::All => self.pick_all(),
             Key::Now => self.music_now(),
             Key::Small => { let on = self.music.win.before.is_none(); self.music_small(on); }
             Key::Scroll(by) => self.glide_in(by, true),
@@ -713,6 +731,19 @@ pub(crate) fn wire(w: &MusicWindow) {
     m.on_move_song(|from, to| with(move |u| u.move_song(from.max(0) as usize, to.max(0) as usize)));
     m.on_pick_span(|i| with(move |u| u.pick_span(i)));
     m.on_bring(|a, i| { let a = a.to_string(); with(move |u| u.bring(&a, i.max(0) as usize)) });
+    m.on_side_pick(|k| { let k = k.to_string(); with(move |u| { u.music.w.global::<Music>().set_side_only(k.as_str().into()); u.fill_side(); }) });
+    m.on_side_typed(|| with(|u| u.fill_side()));
+    m.on_side_menu(|k, x, y| { let k = k.to_string(); with(move |u| u.side_menu(&k, x, y)) });
+    m.on_widths(|| with(|u| u.music_keep()));
+    m.on_pick_side(|k| { let k = k.to_string(); with(move |u| u.pick_side(&k)) });
+    m.on_pick_song(|i, range| with(move |u| u.pick_song(i.max(0) as usize, range)));
+    m.on_picks_do(|k, x, y| { let k = k.to_string(); with(move |u| u.picks_do(&k, x, y)) });
+    m.on_haul_song(|i| with(move |u| u.haul_song(i.max(0) as usize)));
+    m.on_drop_song(|_| with(|u| u.drop_song()));
+    m.on_song_go(|i, k| { let k = k.to_string(); with(move |u| u.song_go(i.max(0) as usize, &k)) });
+    m.on_follow_singer(|| with(|u| u.follow_singer()));
+    m.on_sort_by(|k| { let k = k.to_string(); with(move |u| u.sort_list(&k)) });
+    m.on_queue_like(|i| with(move |u| if let Some(s) = u.music.queue.get(i.max(0) as usize).cloned() { u.like_song(&s) }));
     m.on_new_list(|| with(|u| u.music_ask(Question::NewList(vec![]), "New playlist", "", Some(""), "Create", false)));
     m.on_play_queue(|i| with(move |u| u.song(i.max(0) as usize, crate::steady::How::Chosen)));
     m.on_queue_drop(|i| with(move |u| u.queue_drop(i.max(0) as usize)));
@@ -765,16 +796,6 @@ pub(crate) fn wire(w: &MusicWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_covers_colour() {
-        let one = |r, g, b| { let mut p = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(8, 8); p.make_mut_slice().fill(slint::Rgba8Pixel { r, g, b, a: 255 }); tint(&Image::from_rgba8(p)) };
-        let red = one(255, 20, 20);
-        assert!(red.red() > 2 * red.green() && red.red() <= 170);
-        // black stays dark, white isn't glaring, and nothing falls over without a picture
-        assert!(one(0, 0, 0).red() < 90 && one(255, 255, 255).green() <= 170);
-        assert_eq!(tint(&Image::default()), Color::default());
-    }
 
     #[test]
     fn links_to_youtube_music() {
