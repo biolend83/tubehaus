@@ -54,7 +54,7 @@ jobs:
         run: brew install nasm meson ninja pkgconf >/dev/null || true; nasm -v && meson -v && ninja --version && pkg-config --version
       - name: Rust
         run: rustup toolchain install ${{ matrix.rust }} --profile minimal && rustup default ${{ matrix.rust }}
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: ffmpeg
         with:
           path: ${{ runner.temp }}/ff
@@ -64,6 +64,12 @@ jobs:
         run: |
           to="$RUNNER_TEMP/ff"; [ "$RUNNER_OS" = Windows ] && to="$(cygpath -m "$to")"
           bash app/player/build-ffmpeg.sh "$to"
+      # (at once: it takes long, and is kept also when something after it fails)
+      - uses: actions/cache/save@v4
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ff
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
       - uses: actions/cache/restore@v4
         with:
           path: |

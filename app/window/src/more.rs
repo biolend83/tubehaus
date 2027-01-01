@@ -73,11 +73,24 @@ pub fn call(what: &str, a: &Value) -> Got<Value> {
         // is it there, and who am I there
         "serverIs" => {
             let p = Place { origin: s("origin").into(), cookie: s("cookie").into() };
-            engine::get_from(&p, "/api/p/health", SHORT).or_else(|e| if e.kind == "SIGN_IN" { Ok(json!({ "ok": true })) } else { Err(e) })?;
-            Ok(engine::get_from(&p, "/api/p/auth/me", SHORT).unwrap_or(Value::Null))
+            let h = engine::get_from(&p, "/api/p/health", SHORT).or_else(|e| if e.kind == "SIGN_IN" { Ok(json!({ "ok": true, "accounts": true })) } else { Err(e) })?;
+            // (one that says nothing to strangers still says that it has accounts)
+            Ok(engine::get_from(&p, "/api/p/auth/me", SHORT).unwrap_or_else(|_| json!({ "accounts": h["accounts"], "user": null })))
         }
         "codeAsk" | "codeSays" => {
             let p = Place { origin: s("origin").into(), cookie: s("cookie").into() };
+            // an app's own sign-in, where the server has it
+            if what == "codeAsk" {
+                match engine::post_to(&Place { cookie: String::new(), ..p.clone() }, "/api/p/auth/app/start", &json!({ "name": "TubeHaus desktop" }), SHORT) {
+                    Ok(v) if !str(&v["code"]).is_empty() => return Ok(json!({ "code": v["code"], "app": true, "expires_in": 600, "interval": 3, "cookie": "" })),
+                    Err(e) if e.kind == "NETWORK" => return Err(e),
+                    _ => {}
+                }
+            } else if yes(&a["app"]) {
+                let v = engine::get_from(&Place { cookie: String::new(), ..p }, &format!("/api/p/auth/app/poll?{}", query(&[("c", s("code"))])), SHORT)?;
+                let token = str(&v["token"]);
+                return Ok(if token.is_empty() { json!({ "state": "wait" }) } else { json!({ "state": "ok", "user": v["user"], "cookie": format!("Bearer {token}") }) });
+            }
             let (path, body) = if what == "codeAsk" { ("/api/p/auth/code/start", json!({ "new": true })) } else { ("/api/p/auth/code/poll", json!({})) };
             let (mut v, new) = engine::sign(&p, path, &body)?;
             if !v.is_object() { return Err(bad()); }

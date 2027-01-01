@@ -26,9 +26,16 @@ impl std::fmt::Display for EngineError {
 
 pub type Got<T> = Result<T, EngineError>;
 
-/// Who answers: an origin, and the cookies it knows this window by.
+/// Who answers: an origin, and what it knows this window by: cookies, or "Bearer …", an app's own sign-in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Place { pub origin: String, pub cookie: String }
+
+impl Place {
+    /// The header that says who asks. A server behind a proxy that checks browsers lets an app in by Authorization only.
+    fn who(&self) -> Option<(&'static str, &str)> {
+        match self.cookie.as_str() { "" => None, c if c.starts_with("Bearer ") => Some(("Authorization", c)), c => Some(("Cookie", c)) }
+    }
+}
 
 /// What the program gives the window at its start.
 #[derive(Clone, Debug, Default)]
@@ -126,7 +133,7 @@ const MOST: u64 = 256 << 20;
 /// Any status comes back with its body and what the server set as cookies; an error is only that nobody answered.
 fn ask(p: &Place, method: &str, path: &str, body: Option<&Value>, wait: Duration) -> Got<(u16, Vec<u8>, Vec<String>, String)> {
     let mut r = agent_for(&p.origin).request(method, &format!("{}{path}", p.origin)).timeout(wait);
-    if !p.cookie.is_empty() { r = r.set("Cookie", &p.cookie); }
+    if let Some((k, v)) = p.who() { r = r.set(k, v); }
     let answer = match body { Some(b) => r.set("Content-Type", "application/json").send_string(&b.to_string()), None => r.call() };
     let a = match answer {
         Ok(a) | Err(ureq::Error::Status(_, a)) => a,
@@ -186,7 +193,7 @@ pub fn text_from(p: &Place, path: &str, wait: Duration) -> Got<(String, String)>
 /// A text, and one of the answer's headers.
 pub fn marked(p: &Place, path: &str, header: &str, wait: Duration) -> Got<(String, String)> {
     let mut r = agent_for(&p.origin).get(&format!("{}{path}", p.origin)).timeout(wait);
-    if !p.cookie.is_empty() { r = r.set("Cookie", &p.cookie); }
+    if let Some((k, v)) = p.who() { r = r.set(k, v); }
     let a = match r.call() { Ok(a) | Err(ureq::Error::Status(_, a)) => a, Err(e) => return Err(silent(p, &e.to_string())) };
     let (status, said) = (a.status(), a.header(header).unwrap_or("").to_owned());
     let mut b = Vec::new();
@@ -209,7 +216,7 @@ pub fn address(u: &str) -> String { if u.starts_with('/') && !u.starts_with("//"
 /// What the player and the pictures send along to `url`: "Name: value", or nothing for somebody else's.
 pub fn headers(url: &str) -> String {
     let p = [away(), Some(home())].into_iter().flatten().find(|p| !p.origin.is_empty() && url.strip_prefix(p.origin.as_str()).is_some_and(|r| r.starts_with('/')));
-    p.filter(|p| !p.cookie.is_empty()).map_or_else(String::new, |p| format!("Cookie: {}", p.cookie))
+    p.as_ref().and_then(Place::who).map_or_else(String::new, |(k, v)| format!("{k}: {v}"))
 }
 
 /// One of the screens' questions; it waits for the answer, so what asks YouTube belongs on a thread of its own.
@@ -248,6 +255,14 @@ pub fn none() -> Value { json!(null) }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_asks() {
+        let p = |c: &str| Place { origin: "https://a.b".into(), cookie: c.into() };
+        assert_eq!(p("").who(), None);
+        assert_eq!(p("a=1").who(), Some(("Cookie", "a=1")));
+        assert_eq!(p("Bearer x").who(), Some(("Authorization", "Bearer x")));
+    }
 
     #[test]
     fn a_query() {

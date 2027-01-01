@@ -24,7 +24,7 @@ impl Input {
         unsafe {
             let mut ctx = sys::avformat_alloc_context();
             if ctx.is_null() { return Err("out of memory".into()); }
-            let env = Box::new(Env { headers, abort });
+            let env = Box::new(Env { url: url.to_owned(), headers, abort });
             (*ctx).opaque = &*env as *const Env as *mut c_void;
             (*ctx).io_open = Some(io_open);
             (*ctx).io_close2 = Some(io_close2);

@@ -241,8 +241,13 @@ pub unsafe fn free_avio(pb: &mut *mut sys::AVIOContext) {
     sys::avio_context_free(pb);
 }
 
+/// "https://host:port"
+fn origin(u: &str) -> &str { let from = u.find("://").map_or(0, |i| i + 3); u[from..].find(['/', '?', '#']).map_or(u, |i| &u[..from + i]) }
+
 /// what an input's extra files (a live playlist's segments) are opened with: in the AVFormatContext's opaque
 pub struct Env {
+    /// what was opened: only its own server gets the headers (a playlist may name files of others)
+    pub url: String,
     pub headers: Arc<Vec<(String, String)>>,
     pub abort: Arc<AtomicBool>,
 }
@@ -252,7 +257,8 @@ pub unsafe extern "C" fn io_open(s: *mut sys::AVFormatContext, pb: *mut *mut sys
     if flags & sys::AVIO_FLAG_WRITE as c_int != 0 { return averror(libc::EPERM); }
     let env = &*((*s).opaque as *const Env);
     let u = CStr::from_ptr(url).to_string_lossy();
-    match open_source(&u, env.headers.clone(), env.abort.clone()) {
+    let headers = if origin(&u) == origin(&env.url) { env.headers.clone() } else { Arc::default() };
+    match open_source(&u, headers, env.abort.clone()) {
         Ok(src) => { *pb = avio_for(src); 0 }
         Err(_) => averror(libc::EIO),
     }

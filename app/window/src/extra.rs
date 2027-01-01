@@ -63,7 +63,7 @@ struct Room {
 struct Screen2 { id: String, name: String, asked: Instant, pos: i64, video: String }
 
 #[derive(Default)]
-struct Code { origin: String, cookie: String, code: String, ends: i64, every: i64, renewed: u32 }
+struct Code { origin: String, cookie: String, code: String, app: bool, ends: i64, every: i64, renewed: u32 }
 
 #[derive(Default)]
 pub struct Extra {
@@ -1172,7 +1172,7 @@ impl Ui {
                 Err(e) => { u.sheet_wrong(&e.text); u.w.global::<Sheet>().set_ok(tr("Get a new code")); return; }
             };
             let c = &mut u.ex.code;
-            (c.code, c.cookie) = (str(&v["code"]).to_owned(), str(&v["cookie"]).to_owned());
+            (c.code, c.cookie, c.app) = (str(&v["code"]).to_owned(), str(&v["cookie"]).to_owned(), yes(&v["app"]));
             (c.ends, c.every) = (now_secs() + int(&v["expires_in"]).max(30), int(&v["interval"]).clamp(2, 30));
             let shown = if c.code.len() == 8 { format!("{}-{}", &c.code[..4], &c.code[4..]) } else { c.code.clone() };
             let s = u.w.global::<Sheet>();
@@ -1190,13 +1190,13 @@ impl Ui {
 
     fn code_look(&mut self, run: u64) {
         if self.ex.run != run || self.ex.on != On::Code { return; }
-        let a = json!({ "origin": self.ex.code.origin, "cookie": self.ex.code.cookie });
+        let a = json!({ "origin": self.ex.code.origin, "cookie": self.ex.code.cookie, "app": self.ex.code.app, "code": self.ex.code.code });
         bg(move || engine::call_raw("codeSays", a), move |u, r| {
             if u.ex.run != run || u.ex.on != On::Code { return; }
             match r {
                 Ok(v) if v["state"] == "ok" => {
                     let origin = u.ex.code.origin.clone();
-                    let cookie = join(&u.ex.code.cookie, str(&v["cookie"]));
+                    let cookie = if u.ex.code.app { str(&v["cookie"]).to_owned() } else { join(&u.ex.code.cookie, str(&v["cookie"])) };
                     keep_cookie(&origin, &cookie);
                     let user = v["user"].as_str().or(v["user"]["name"].as_str()).unwrap_or("").to_owned();
                     u.close_sheet();
