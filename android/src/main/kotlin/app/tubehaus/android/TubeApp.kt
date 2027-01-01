@@ -162,6 +162,8 @@ class AndroidPlatform(private val app: Application) : Platform {
         (app.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
             .createMulticastLock("tubehaus-cast").apply { setReferenceCounted(false) }
     }
+    override fun downloading(n: Int) = DownloadService.set(app, n)
+
     override val caster: Caster by lazy {
         GoogleCast(
             CoroutineScope(SupervisorJob() + Dispatchers.Main + Quiet),

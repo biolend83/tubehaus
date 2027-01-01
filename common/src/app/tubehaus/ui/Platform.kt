@@ -29,6 +29,8 @@ interface Platform {
     val stillScreen: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
+    /** [n] downloads under way or waiting (0: none): Android keeps running with the screen off while there are any */
+    fun downloading(n: Int) {}
     /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
     val hasTray: Boolean get() = false
     /** Windows: TubeHaus can start with Windows, in the tray (desktop/Autostart.kt) */
