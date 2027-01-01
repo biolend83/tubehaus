@@ -8,7 +8,7 @@ use serde_json::json;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::icons::icon;
-use crate::{dur, tr, trs, MenuOption, MenuRow, Player, Screen, Ui, Watch};
+use crate::{dur, tr, trs, MenuOption, MenuRow, Player, Ui, Watch};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sleep { At(Instant), EndOfVideo, EndOfChapter }

@@ -103,8 +103,7 @@ export global Saves {
 component SheetLine inherits Rectangle {
     in property <SheetRow> r;
     callback clicked();
-    min-height: r.head ? 36px : 52px;
-    height: max(self.min-height, sl.preferred-height);
+    height: max(r.head ? 36px : 52px, sl.preferred-height);
     border-radius: 12px * Theme.corners;
     background: r.head ? transparent : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
     sl := HorizontalLayout {

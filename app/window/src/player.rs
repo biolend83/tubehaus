@@ -492,7 +492,8 @@ impl Source {
 fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: impl Fn(State), reopen: Reopen) {
     let mut reported = String::new();
     // the screen stays on while a video plays (this thread asks for it, and lives as long as the player)
-    let mut awake = crate::awake::Awake { dark: sh.sound, ..Default::default() };
+    let mut awake = crate::awake::Awake::default();
+    awake.dark = sh.sound;
     while !sh.closing.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));
         if !sh.loaded.load(Ordering::Relaxed) { awake.set(false); continue; }

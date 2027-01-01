@@ -75,7 +75,7 @@ impl Ui {
     }
 
     /// The list's songs, those that are looked for, in the order picked.
-    pub(crate) fn show_list(&mut self) {
+    pub(crate) fn show_songs(&mut self) {
         let w = self.music.w.clone_strong(); let m = w.global::<Music>();
         let (by, find) = (self.music.sort.clone(), m.get_list_find().trim().to_string());
         let plays = if by == "plays" { self.music.heard.plays() } else { HashMap::new() };
@@ -104,7 +104,7 @@ impl Ui {
         self.music.sort = by.to_owned();
         let (key, by) = (self.list_key(), by.to_owned());
         if !key.is_empty() { keep::change("musicsort", |v| { if !v.is_object() { *v = json!({}); } v[&key] = by.into(); }); }
-        self.show_list();
+        self.show_songs();
     }
 
     // ------------------------------------------------------------------ its songs moved about

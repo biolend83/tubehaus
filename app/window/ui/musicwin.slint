@@ -50,9 +50,9 @@ component Side inherits Rectangle {
             }
         }
         Rectangle { height: 8px; }
-        SideItem { thin: root.thin; d: on ? Sym.home-fill : Sym.home; label: T.tr("Home"); on: Music.lit == "home"; clicked => { Music.go("home"); } }
-        if !Music.no-explore: SideItem { thin: root.thin; d: on ? Sym.explore-fill : Sym.explore; label: T.tr("Explore"); on: Music.lit == "explore"; clicked => { Music.go("explore"); } }
-        SideItem { thin: root.thin; d: on ? Sym.video-library-fill : Sym.video-library; label: T.tr("Library"); on: Music.lit == "library"; clicked => { Music.go("library"); } }
+        SideItem { thin: root.thin; d: self.on ? Sym.home-fill : Sym.home; label: T.tr("Home"); on: Music.lit == "home"; clicked => { Music.go("home"); } }
+        if !Music.no-explore: SideItem { thin: root.thin; d: self.on ? Sym.explore-fill : Sym.explore; label: T.tr("Explore"); on: Music.lit == "explore"; clicked => { Music.go("explore"); } }
+        SideItem { thin: root.thin; d: self.on ? Sym.video-library-fill : Sym.video-library; label: T.tr("Library"); on: Music.lit == "library"; clicked => { Music.go("library"); } }
         Rectangle { height: 17px; Rectangle { height: 1px; background: Theme.outline; } }
         SideItem { thin: root.thin; d: Sym.add; label: T.tr("New playlist"); clicked => { Music.new-list(); } }
         if Music.bring-note != "": SideItem { thin: root.thin; d: Sym.link; label: Music.bring-note; on: Music.lit == "bring"; clicked => { Music.go("bring"); } }
@@ -127,6 +127,24 @@ component SearchField inherits Rectangle {
     }
 }
 
+component HitCard inherits Rectangle {
+    in property <CardItem> c;
+    height: 60px;
+    border-radius: 10px * Theme.corners;
+    background: ta.has-hover ? Theme.hover : transparent;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { Find.open = false; Find.leave += 1; Music.open-card(c); } }
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 12px; spacing: 14px;
+        Rectangle { width: 44px; height: 44px; y: 8px; clip: true; border-radius: c.round ? 22px : 6px * Theme.corners; background: Theme.surface-variant; Image { source: c.art; width: 100%; height: 100%; image-fit: cover; } }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1; spacing: 2px;
+            Text { text: c.title; font-size: 15px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+            Text { text: c.subtitle; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
+        }
+        Icon { d: Sym.chevron-right; size: 20px; y: 20px; color: Theme.on-surface-variant; }
+    }
+}
+
 component FindList inherits Rectangle {
     property <bool> blank: Music.query == "";
     x: Find.x; y: Find.y + 46px; width: Find.w;
@@ -153,24 +171,6 @@ component FindList inherits Rectangle {
                 for c in Music.hit-cards: HitCard { c: c; }
             }
         }
-    }
-}
-
-component HitCard inherits Rectangle {
-    in property <CardItem> c;
-    height: 60px;
-    border-radius: 10px * Theme.corners;
-    background: ta.has-hover ? Theme.hover : transparent;
-    ta := TouchArea { mouse-cursor: pointer; clicked => { Find.open = false; Find.leave += 1; Music.open-card(c); } }
-    HorizontalLayout {
-        padding-left: 8px; padding-right: 12px; spacing: 14px;
-        Rectangle { width: 44px; height: 44px; y: 8px; clip: true; border-radius: c.round ? 22px : 6px * Theme.corners; background: Theme.surface-variant; Image { source: c.art; width: 100%; height: 100%; image-fit: cover; } }
-        VerticalLayout {
-            alignment: center; horizontal-stretch: 1; spacing: 2px;
-            Text { text: c.title; font-size: 15px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
-            Text { text: c.subtitle; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
-        }
-        Icon { d: Sym.chevron-right; size: 20px; y: 20px; color: Theme.on-surface-variant; }
     }
 }
 
@@ -314,6 +314,19 @@ component NowPage inherits Rectangle {
 }
 
 /** the small window: the cover with everything on it while the mouse is there, or a strip when it is pulled flat */
+component SmallKey inherits Rectangle {
+    in property <bool> light;
+    in property <string> d;
+    in property <string> tip;
+    callback clicked();
+    width: 44px; height: 44px; border-radius: 22px;
+    background: ta.has-hover ? (root.light ? #FFFFFF33 : Theme.hover) : transparent;
+    accessible-role: button;
+    accessible-label: root.tip;
+    Icon { d: root.d; size: 28px; color: root.light ? white : Theme.on-surface; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 component SmallMusic inherits Rectangle {
     property <bool> flat: root.height < 160px;
     property <bool> over: ta.has-hover || row.has-hover || up.has-hover;
@@ -359,19 +372,6 @@ component SmallMusic inherits Rectangle {
         opacity: root.over ? 1 : 0;
         SmallKey { light: true; d: Sym.fullscreen; tip: T.tr("Open TubeHaus Music"); clicked => { Music.small-window(false); } }
     }
-}
-
-component SmallKey inherits Rectangle {
-    in property <bool> light;
-    in property <string> d;
-    in property <string> tip;
-    callback clicked();
-    width: 44px; height: 44px; border-radius: 22px;
-    background: ta.has-hover ? (root.light ? #FFFFFF33 : Theme.hover) : transparent;
-    accessible-role: button;
-    accessible-label: root.tip;
-    Icon { d: root.d; size: 28px; color: root.light ? white : Theme.on-surface; }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 export component MusicWindow inherits Window {

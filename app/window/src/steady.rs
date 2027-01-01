@@ -222,7 +222,7 @@ impl Ui {
     fn song_over(&mut self, i: usize, how: How, over: i64) {
         let Some(s) = self.music.queue.get(i).cloned() else { return };
         self.count_song();
-        self.end_fade();
+        self.end_blend();
         let was = self.deck().wants();
         let wants = match how { How::Chosen => true, How::Next => was, How::Back(_) => false };
         let at = if let How::Back(ms) = how { ms } else { 0 };
@@ -328,7 +328,7 @@ impl Ui {
     /// A video begins: the song waits where it is.
     pub(crate) fn pause_song(&mut self) {
         if !self.music.playing_song { return; }
-        self.end_fade();
+        self.end_blend();
         self.deck().pause();
         self.steady.wanted = false;
     }
@@ -339,7 +339,7 @@ impl Ui {
         self.keep_queue();
         self.count_song();
         self.music.playing_song = false;
-        self.end_fade();
+        self.end_blend();
         self.steady.stop();
         self.steady.c.leave();
         let st = &mut self.steady;
@@ -492,7 +492,7 @@ impl Ui {
     }
 
     /// The song before is heard no longer.
-    fn end_fade(&mut self) {
+    fn end_blend(&mut self) {
         if self.steady.fade.take().is_none() { return; }
         self.steady.other().stop();
         self.deck().set_gain(self.level());
@@ -501,7 +501,7 @@ impl Ui {
     fn fade_step(&mut self) {
         let Some(f) = &self.steady.fade else { return };
         let t = f.began.elapsed().as_secs_f64() * 1000.0 / f.ms;
-        if t >= 1.0 || !self.deck().wants() { self.end_fade(); return; }
+        if t >= 1.0 || !self.deck().wants() { self.end_blend(); return; }
         if f.flat { return; }
         let (out, in_) = across(t);
         self.steady.other().set_gain(out * self.level());
@@ -539,7 +539,7 @@ impl Ui {
     /// To another place, in the player or not.
     pub(crate) fn seek_song(&mut self, ms: i64) {
         if !self.music.playing_song { return; }
-        self.end_fade();
+        self.end_blend();
         (self.steady.handing, self.steady.ended) = (false, false);
         if self.steady.c.loaded() { self.deck().seek(ms); } else { self.steady.c.seek(ms); self.song_bar(); }
     }

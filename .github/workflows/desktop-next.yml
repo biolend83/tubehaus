@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-next-${{ github.ref }}
+  group: desktop-next-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -18,11 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # (FFmpeg is made with GCC on Windows, and what it goes into has to be too)
-          - { os: windows-latest, name: windows-x64, rust: stable-x86_64-pc-windows-gnu }
-          - { os: macos-latest, name: macos-arm64, rust: stable }
-          - { os: ubuntu-22.04, name: linux-x64, rust: stable }
+        # a push makes the one for Windows, by hand all three
+        # (FFmpeg is made with GCC on Windows, and what it goes into has to be too)
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"os":"windows-latest","name":"windows-x64","rust":"stable-x86_64-pc-windows-gnu"}]' || '[{"os":"windows-latest","name":"windows-x64","rust":"stable-x86_64-pc-windows-gnu"},{"os":"macos-latest","name":"macos-arm64","rust":"stable"},{"os":"ubuntu-22.04","name":"linux-x64","rust":"stable"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -81,7 +79,8 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
             env="$(cygpath -u "$GITHUB_ENV")"
-            echo "PKG_CONFIG_PATH=$(cygpath -m "$RUNNER_TEMP/ff")/lib/pkgconfig" >> "$env"
+            # (by the system's name: MSYS2 sets PKG_CONFIG_PATH itself in every step)
+            echo "PKG_CONFIG_PATH_x86_64_pc_windows_gnu=$(cygpath -m "$RUNNER_TEMP/ff")/lib/pkgconfig" >> "$env"
             echo "LIBCLANG_PATH=$(cygpath -m "$MINGW_PREFIX/bin")" >> "$env"
             echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$env"
             # (clang's headers for AMX have tiles that bindgen can't lay out in Rust: marked as read already)
@@ -89,7 +88,9 @@ jobs:
           else
             echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ff/lib/pkgconfig" >> "$GITHUB_ENV"
           fi
+      # (by hand only: a push is for the program)
       - name: Tests
+        if: github.event_name != 'push'
         run: |
           cargo test --release --features static --manifest-path app/Cargo.toml
           cargo test --release --features static --manifest-path app/Cargo.toml -p tubehaus-window -p thplay

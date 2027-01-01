@@ -255,9 +255,9 @@ impl Lists {
         let head = first(&d["header"], "pageHeaderViewModel");
         let old = &d["header"]["c4TabbedHeaderRenderer"];
         let id = meta["externalId"].as_str().unwrap_or(id);
-        let rows: Vec<String> = list(&head["metadata"]["contentMetadataViewModel"]["metadataRows"]).iter().flat_map(|r| list(&r["metadataParts"])).map(|p| txt(&p["text"])).collect();
-        let handle = rows.iter().find(|r| r.starts_with('@')).cloned().unwrap_or_default();
-        let stats: Vec<&String> = rows.iter().filter(|r| !r.starts_with('@') && r.contains(char::is_numeric)).collect();
+        let parts: Vec<String> = list(&head["metadata"]["contentMetadataViewModel"]["metadataRows"]).iter().flat_map(|r| list(&r["metadataParts"])).map(|p| txt(&p["text"])).collect();
+        let handle = parts.iter().find(|r| r.starts_with('@')).cloned().unwrap_or_default();
+        let stats: Vec<&String> = parts.iter().filter(|r| !r.starts_with('@') && r.contains(char::is_numeric)).collect();
         let tabs: Vec<String> = tabs(&d).into_iter().map(|(n, _)| match n.as_str() { "posts" => "community".into(), "featured" => "home".into(), _ => n }).collect();
         let home = open_tab(&d);
         let title = [str(&meta["title"]).to_owned(), txt(&head["title"]), txt(&old["title"])].into_iter().find(|t| !t.is_empty()).unwrap_or_default();

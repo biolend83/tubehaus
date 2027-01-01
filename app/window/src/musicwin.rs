@@ -708,7 +708,7 @@ pub(crate) fn wire(w: &MusicWindow) {
         if let Some(s) = s { u.song_menu(s, at, x, y); }
     }));
     m.on_onward(|| with(|u| u.music_onward()));
-    m.on_list_typed(|| with(|u| u.show_list()));
+    m.on_list_typed(|| with(|u| u.show_songs()));
     m.on_sort_menu(|x, y| with(move |u| { let i = u.sort_menu(); u.music_menu(Menu::Sort, i, x, y); }));
     m.on_move_song(|from, to| with(move |u| u.move_song(from.max(0) as usize, to.max(0) as usize)));
     m.on_pick_span(|i| with(move |u| u.pick_span(i)));

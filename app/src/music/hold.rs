@@ -628,7 +628,8 @@ mod tests {
         assert!(Song::open(&dir, "aaaaaaaaaaa", "best").state().have.is_empty());
         std::fs::File::create(&s.at).unwrap().set_len(PIECE * 2 + 5).unwrap();
         let again = Song::open(&dir, "aaaaaaaaaaa", "best");
-        assert_eq!((again.state().step, again.state().have.len()), (Step::Coming, 2));
+        let now = { let x = again.state(); (x.step, x.have.len()) };
+        assert_eq!(now, (Step::Coming, 2));
         again.state().have.insert(1);
         again.note();
         assert_eq!(Song::open(&dir, "aaaaaaaaaaa", "best").state().step, Step::Held);

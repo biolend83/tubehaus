@@ -556,6 +556,11 @@ export component AppWindow inherits Window {
     max-height: 100000px;
     background: Theme.bg;
 
+    // room for the long guide. (Not asked of the width where the guide is laid out: what is there decides how wide the
+    // window has to be, and the two would wait for each other)
+    property <bool> roomy: true;
+    changed width => { root.roomy = root.width >= 1100px; }
+
     // a new page fades in, a little up from below (AnimatedContent in the Kotlin app)
     property <string> page-now: Nav.page;
     property <bool> page-in: true;
@@ -632,8 +637,8 @@ export component AppWindow inherits Window {
                 }
             }
             HorizontalLayout {
-                if Nav.guide-open && !Nav.full-screen && Nav.page != "watch" && root.width >= 1100px: Guide { }
-                if !(Nav.guide-open && Nav.page != "watch" && root.width >= 1100px) && !Nav.full-screen: Rail { }
+                if Nav.guide-open && !Nav.full-screen && Nav.page != "watch" && root.roomy: Guide { }
+                if !(Nav.guide-open && Nav.page != "watch" && root.roomy) && !Nav.full-screen: Rail { }
                 VerticalLayout {
                   horizontal-stretch: 1;
                   Rectangle {

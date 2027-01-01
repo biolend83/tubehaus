@@ -78,10 +78,6 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("Fashion & beauty", "UCrpQ4p1Ql_hG8rKXIKM1MOQ"),
 ];
 
-pub const TAB_VIDEOS: &str = "EgZ2aWRlb3PyBgQKAjoA";
-pub const TAB_SHORTS: &str = "EgZzaG9ydHPyBgUKA5oBAA%3D%3D";
-pub const TAB_LIVE: &str = "EgdzdHJlYW1z8gYECgJ6AA%3D%3D";
-pub const TAB_PLAYLISTS: &str = "EglwbGF5bGlzdHPyBgQKAkIA";
 /// a channel's first tab, asked for with no params
 pub const HOME_TAB: &str = "home";
 
@@ -136,6 +132,7 @@ impl Ui {
             square: false,
             selected: false,
             dim: self.dims(&v.id),
+            seen: self.seen_to_end(&v.id),
         }
     }
 
@@ -445,27 +442,6 @@ impl Ui {
             }
             _ => {}
         }
-    }
-
-    /// Home's "Continue watching" card: the last video stopped in the middle
-    fn show_resume(&mut self) {
-        let l_win = self.w.clone_strong(); let l = l_win.global::<Lists>();
-        if !self.flag("continueHome") { return; }
-        let hidden = self.settings["resumeHidden"].as_str().unwrap_or("").to_string();
-        let hist = self.local_list("hist");
-        let Some(v) = hist.into_iter().take(10).find(|v| {
-            let p = &self.lib["pos"][&v.id];
-            let (s, len) = (p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0));
-            v.id != hidden && !v.live && s > 30.0 && len > 0.0 && s < len * 0.95
-        }) else { return };
-        let mut it = self.video_item(&v);
-        let p = &self.lib["pos"][&v.id];
-        let left = p[1].as_i64().unwrap_or(0) - p[0].as_i64().unwrap_or(0);
-        it.details = trs("{t} left").replace("{t}", &dur(left)).into();
-        l.set_resume(it);
-        l.set_has_resume(true);
-        self.image(&v.thumb(), Img::Resume);
-        self.resume_video = Some(v);
     }
 
     fn load_videos(&mut self, method: &'static str, args: Value, gen: u64) {
@@ -1363,6 +1339,7 @@ impl Ui {
             if let (Entry::Video(v), Some(mut r)) = (e, self.items.row_data(i)) {
                 r.progress = self.watched(&v.id);
                 r.dim = self.dims(&v.id);
+                r.seen = self.seen_to_end(&v.id);
                 self.items.set_row_data(i, r);
             }
         }

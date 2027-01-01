@@ -897,7 +897,7 @@ impl Ui {
     fn put_songs(&mut self, songs: Vec<Song>, none: &'static str) {
         if let Some(s) = songs.first() { self.image(&cover(s), Img::MusicCover); }
         (self.music.whole, self.music.none) = (songs, none);
-        self.show_list();
+        self.show_songs();
     }
 
     fn page_mine(&mut self, id: &str) {
@@ -941,7 +941,7 @@ impl Ui {
                     u.music.head.2 = art;
                     m.set_keepable(!songs.is_empty());
                     (u.music.whole, u.music.none) = (songs, "Nothing found");
-                    u.show_list();
+                    u.show_songs();
                 }
                 Err(e) => u.put(Build::default().plain("head", "").plain("wrong", &e.text), true),
             }

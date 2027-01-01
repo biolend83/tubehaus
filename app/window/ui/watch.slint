@@ -1115,26 +1115,6 @@ component BoneComment inherits HorizontalLayout {
     }
 }
 
-/** the buttons under the title: likes, dislikes, Share, Save, ... */
-component Pill inherits Rectangle {
-    in property <string> d;
-    in property <string> label;
-    in property <bool> on;
-    callback clicked();
-    height: 36px;
-    width: lay.preferred-width;
-    border-radius: Theme.r-pill == 0 ? 0 : 18px;
-    background: ta.has-hover ? Theme.surface-highest : Theme.surface-variant;
-    lay := HorizontalLayout {
-        padding-left: label == "" ? 10px : 14px;
-        padding-right: label == "" ? 10px : 16px;
-        spacing: 6px;
-        Icon { d: d; size: 22px; y: 7px; color: on ? Theme.accent : Theme.on-surface; }
-        if label != "": Text { text: label; font-size: 14px; font-weight: 600; color: Theme.on-surface; vertical-alignment: center; }
-    }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
 /** the queue: a playlist or Mix playing, its videos with the one now lit */
 component QueueBox inherits Rectangle {
     border-radius: Theme.r-s;
@@ -1244,7 +1224,7 @@ export component WatchPage inherits Rectangle {
     property <length> tallest: max(240px, root.height - 120px);
     property <length> main-w: wide ? min(root.width - side-w - 3 * pad, tallest * 16 / 9) : root.width - 2 * pad;
     property <length> want: Watch.scroll-to;
-    changed want => { sv.viewport-y = -self.want; }
+    changed want => { sv.content-y = -self.want; }
     sv := ScrollView {
         content-width: self.visible-width;
         content-height: page.preferred-height;
