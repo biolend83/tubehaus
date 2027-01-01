@@ -1,389 +1,686 @@
-// Music, after MusicScreens.kt (home, search, your songs), MusicPages.kt (album, artist) and NowPlaying.kt (the
-// cover, the lyrics running with the song, what's queued). One page drawn from sections Rust fills: each is a
-// shelf of cards or a list of songs, slices of the two arrays below.
+// TubeHaus Music: what its window (musicwin.slint) is made of. The page is one list of rows that Rust fills
+// (src/music.rs): a greeting, a shelf's title, a song, a shelf of cards... Only the rows in sight are made, so a list of
+// a thousand songs is as quick as one of ten.
 
-import { ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, Icon, IconButton, PillButton, Spinner, Chip } from "parts.slint";
+import { T, Icon, IconButton, PillButton, TextButton, Spinner, Chip } from "parts.slint";
 
-export struct SongItem { id: string, title: string, line: string, cover: image, liked: bool, playing: bool, number: int }
+export struct SongItem { id: string, title: string, line: string, length: string, cover: image, liked: bool, playing: bool, number: int }
 export struct CardItem { id: string, title: string, subtitle: string, art: image, kind: string, round: bool }
 export struct LyricLine { text: string, ms: int }
-// kind: "songs", "cards", "quick" (the grid of Quick picks), "searches", "words" (suggestions), "text"
 export struct PlaylistLink { id: string, title: string }
-export struct MusicSection { kind: string, title: string, note: string, start: int, count: int, actions: string }
 
+// kind: "hello" (the greeting), "big" (a page's own title), "moods", "filters", "head" (an album's, an artist's or a
+// playlist's), "title" (a shelf's), "song", "quick" (songs four high), "cards" (a shelf that goes sideways), "grid" (one
+// row of cards, on a page full of them), "words" (one thing searched before), "text", "busy", "wrong", "gap"
+export struct MusicRow {
+    kind: string, title: string, note: string,
+    // the shelf it belongs to, and the first of its songs or cards among all those of the page
+    shelf: int, at: int,
+    song: SongItem, songs: [SongItem], cards: [CardItem],
+    // the buttons at its end: "play", "shuffle", "more", "new"
+    play: bool, shuffle: bool, more: bool, new: bool,
+}
+
+/** what the page shows, and what is pressed on it */
 export global Music {
-    in-out property <string> page;        // "home", "explore", "search", "library", "list", "album", "artist", "now"
+    in-out property <string> page;            // "home", "explore", "search", "library", "list", "album", "artist", "now"
+    in-out property <string> lit;             // the side's entry that is lit
+    in-out property <[MusicRow]> rows;
+    in-out property <int> turn;               // another page: from its top again
+    in-out property <length> start;           // where that page begins (a page come back to: where it was left)
+    in-out property <length> place;           // where it is scrolled to now
+    callback seen(string, int, int);          // "song", "card" or "queue", from where, how many: on screen, so their pictures are wanted
+    in-out property <int> columns: 5;         // cards beside each other in a grid
+    callback recut();
     in-out property <string> greeting;
+    in-out property <bool> can-back;
+    in-out property <bool> can-forward;
+    in-out property <bool> no-explore;
+    in-out property <[PlaylistLink]> lists;
+    // an album's, an artist's or a playlist's own
     in-out property <string> title;
+    in-out property <string> kind-line;       // "Album", "Playlist"
     in-out property <string> subtitle;
     in-out property <string> about;
     in-out property <image> cover;
-    in-out property <bool> round-cover;
-    in-out property <[MusicSection]> sections;
-    in-out property <[SongItem]> songs;
-    in-out property <[CardItem]> cards;
-    in-out property <[string]> searches;
+    in-out property <color> tint: #00000000;  // from that picture
+    in-out property <bool> mine;              // a playlist of the person's own
+    in-out property <bool> followed;
+    // the moods over Home, what Search looks for
+    in-out property <[string]> moods;
+    in-out property <int> mood-at: -1;
+    in-out property <string> filter;          // "", "songs", "albums", "artists"
+    // the search box
     in-out property <string> query;
-    in-out property <bool> loading;
-    in-out property <string> error;
-    in-out property <string> empty;
-    // now playing
+    in-out property <int> focus-search;
+    in-out property <[string]> recent;
+    in-out property <[string]> words;
+    in-out property <[SongItem]> hits;
+    in-out property <[CardItem]> hit-cards;
+    // what plays
     in-out property <SongItem> now;
     in-out property <bool> has-now;
+    in-out property <string> album;           // the album it is on
+    in-out property <color> now-tint: #00000000;
     in-out property <[LyricLine]> lyrics;
+    in-out property <bool> timed;
     in-out property <float> lyrics-at: 0.45;
+    in-out property <float> lyrics-size: 1;
     in-out property <int> lyric-at: -1;
     in-out property <string> lyrics-note;
     in-out property <[SongItem]> queue;
-    in-out property <string> side: "lyrics";   // "lyrics", "queue"
+    in-out property <int> queue-at;
+    in-out property <string> queue-note;      // "12 songs · 48 min"
+    in-out property <string> side;            // the panel at the right: "", "queue", "lyrics"
     in-out property <bool> shuffle;
-    in-out property <int> repeat;              // 0 off, 1 all, 2 one
+    in-out property <int> repeat;             // 0 off, 1 all, 2 one
+    // the window
+    in-out property <bool> small;
+    in-out property <bool> on-top;
+    in-out property <string> toast;
+    in-out property <string> toast-action;
+    callback toast-act();
+    callback go(string);
+    callback back();
+    callback forward();
+    callback open-list(string);
+    callback retry();
+    callback pick-mood(int);
+    callback pick-filter(string);
     callback search(string);
-    callback play(int);                        // a song of songs[]
-    callback play-section(int, bool);          // section, shuffled
-    callback section-action(int, string);
+    callback typed(string);
+    callback forget-search(string);
+    callback play(int);                       // a song of the page, by where it is among all its songs
+    callback play-shelf(int, bool);           // all of a shelf; shuffled
+    callback more-of(int);
+    callback head-action(string);             // "play", "shuffle", "radio", "follow"
+    callback head-menu(length, length);
     callback open-card(CardItem);
-    callback like(int);
+    callback play-card(CardItem);
+    callback card-menu(CardItem, length, length);
+    callback play-hit(int);
+    callback like(int);                       // -1: what plays
     callback song-menu(int, length, length);
+    callback new-list();
     callback play-queue(int);
+    callback queue-drop(int);
+    callback queue-move(int, int);
+    callback queue-clear();
+    callback queue-save();
+    callback queue-menu(int, length, length);
     callback seek-lyric(int);
     callback toggle-shuffle();
     callback cycle-repeat();
     callback watch-video();
-    callback retry();
-    callback forget-search(string);
-    // music mode (musicmode.slint)
-    in-out property <string> waiting;          // why the song isn't playing yet
-    in-out property <string> lit;
-    in-out property <bool> can-back;
-    in-out property <bool> no-explore;
-    in-out property <[PlaylistLink]> lists;
-    in-out property <[string]> moods;
-    in-out property <int> mood-at: -1;
-    in-out property <[string]> words;
-    callback toggle-mode();
-    callback go(string);
-    callback back();
-    callback open-list(string);
-    callback typed(string);
-    callback pick-mood(int);
+    callback open-artist();
+    callback open-album();
+    callback small-window(bool);
+    callback open-main();                     // TubeHaus's own window
+    callback window-menu(length, length);
+    callback key(string, bool, bool) -> bool;
 }
 
-/** a song: cover, title, artist • album • length, the heart and ⋮ (MusicScreens.kt SongRow) */
+/** the player of songs */
+export global Deck {
+    in-out property <float> at;
+    in-out property <float> buffered;
+    in-out property <string> time;
+    in-out property <string> length;
+    in-out property <bool> playing;
+    in-out property <bool> buffering;
+    in-out property <string> waiting;         // why it doesn't play yet
+    in-out property <float> volume: 1;
+    in-out property <bool> muted;
+    in-out property <string> sleep;           // how long until it stops by itself, "" when it doesn't
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(float);
+    callback volume-to(float);
+    callback mute();
+    callback sleep-menu(length, length);
+}
+
+/** the sound: the equalizer and what goes with it (src/tone.rs) */
+export global Tone {
+    in-out property <bool> open;
+    in-out property <bool> on;
+    in-out property <[float]> bands;          // dB, -12 to 12
+    in-out property <[string]> names: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+    in-out property <[string]> presets;
+    in-out property <int> preset: -1;
+    in-out property <int> width: 100;
+    in-out property <int> balance;
+    in-out property <bool> night;
+    in-out property <bool> even;              // loudness matching
+    in-out property <bool> video;             // for videos too
+    in-out property <int> fade;               // seconds one song runs over into the next
+    callback set-on(bool);
+    callback band(int, float);
+    callback pick-preset(int);
+    callback set-width(int);
+    callback set-balance(int);
+    callback set-night(bool);
+    callback set-even(bool);
+    callback set-video(bool);
+    callback set-fade(int);
+    callback reset();
+}
+
+/** a line to press or pull: how far the song is, how loud. It follows the hand, and tells where it was let go; [live]: also on the way */
+export component Pull inherits Rectangle {
+    in property <float> at;
+    in property <float> buffered;
+    in property <bool> live;
+    in property <color> fill: Theme.on-surface;
+    out property <bool> held: ta.pressed;
+    callback picked(float);
+    callback wheel(float);
+    property <float> hand: clamp(ta.mouse-x / max(1px, root.width), 0, 1);
+    property <float> shown: ta.pressed ? hand : clamp(at, 0, 1);
+    property <bool> over: ta.has-hover || ta.pressed;
+    height: 16px;
+    min-width: 40px;
+    Rectangle {
+        height: root.over ? 6px : 4px;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.height / 2;
+        clip: true;
+        background: Theme.on-surface.with-alpha(0.18);
+        animate height { duration: 120ms * Theme.motion; }
+        Rectangle { x: 0; width: parent.width * clamp(root.buffered, 0, 1); background: Theme.on-surface.with-alpha(0.18); }
+        Rectangle { x: 0; width: parent.width * root.shown; background: root.fill; border-radius: parent.height / 2; }
+    }
+    if root.over: Rectangle {
+        width: 14px; height: 14px; border-radius: 7px; background: root.fill;
+        x: clamp(parent.width * root.shown - 7px, 0px, parent.width - 14px);
+        y: 1px;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        moved => { if root.live { root.picked(root.hand); } }
+        pointer-event(e) => { if e.kind == PointerEventKind.up && e.button == PointerEventButton.left { root.picked(root.hand); } }
+        scroll-event(e) => {
+            if !root.live { return reject; }
+            root.wheel(e.delta-y > 0 ? 0.05 : -0.05);
+            accept
+        }
+    }
+}
+
+/** three bars that move while the song of this row plays */
+component Bars inherits Rectangle {
+    in property <color> color: white;
+    property <float> t: Deck.playing ? animation-tick() / 1ms / 1000 : 0;
+    width: 16px; height: 16px;
+    for k in 3: Rectangle {
+        x: k * 6px;
+        width: 4px;
+        height: Deck.playing ? 5px + 10px * abs(sin((t * 1.3 + k * 0.37) * 360deg)) : 4px;
+        y: parent.height - self.height;
+        border-radius: 1px;
+        background: root.color;
+    }
+}
+
+/** a song: its cover (Play over it under the mouse), title, artist, length, the heart and ⋮ */
 export component SongRow inherits Rectangle {
     in property <SongItem> s;
-    // without the heart and ⋮ (the queue)
-    in property <bool> bare;
+    in property <bool> tight;
     callback clicked();
     callback like();
     callback menu(length, length);
+    property <bool> over: ta.has-hover || heart.over || dots.over;
     height: 60px;
-    border-radius: 10px;
-    background: s.playing ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    border-radius: 10px * Theme.corners;
+    background: s.playing ? Theme.accent-soft : over ? Theme.hover : transparent;
+    animate background { duration: 100ms * Theme.motion; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
     HorizontalLayout {
         padding-left: 8px; padding-right: 4px; spacing: 14px;
-        if s.number > 0: Text { width: 24px; text: s.number; color: Theme.on-surface-variant; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-        Rectangle {
-            width: 48px; height: 48px; y: 6px; border-radius: 6px; clip: true; background: Theme.surface-variant;
+        if s.number > 0: Rectangle {
+            width: 28px;
+            if !s.playing && !root.over: Text { text: s.number; color: Theme.on-surface-variant; font-size: 14px; }
+            if !s.playing && root.over: Icon { d: Sym.play-arrow-fill; size: 22px; }
+            if s.playing: Bars { color: Theme.accent; }
+        }
+        if s.number == 0: Rectangle {
+            width: 44px; height: 44px; y: 8px; border-radius: 6px * Theme.corners; clip: true; background: Theme.surface-variant;
             Image { source: s.cover; width: 100%; height: 100%; image-fit: cover; }
+            if s.playing || root.over: Rectangle {
+                background: #00000088;
+                if s.playing: Bars { }
+                if !s.playing: Icon { d: Sym.play-arrow-fill; color: white; size: 26px; }
+            }
         }
         VerticalLayout {
             alignment: center; horizontal-stretch: 1; spacing: 2px;
-            Text { text: s.title; font-size: 15px; font-weight: 600; color: s.playing ? Theme.accent : Theme.on-surface; overflow: elide; }
-            Text { text: s.line; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
+            Text { text: s.title; font-size: 15px * Theme.text-scale; font-weight: 600; color: s.playing ? Theme.accent : Theme.on-surface; overflow: elide; }
+            Text { text: s.line; font-size: 13px * Theme.text-scale; color: Theme.on-surface-variant; overflow: elide; }
         }
-        if !root.bare: IconButton { y: 10px; d: s.liked ? Sym.favorite-fill : Sym.favorite; color: s.liked ? #FF0033 : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { root.like(); } }
-        if !root.bare: IconButton { y: 10px; d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
+        heart := Small { shown: root.over || s.liked; d: s.liked ? Sym.favorite-fill : Sym.favorite; color: s.liked ? Theme.red : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { root.like(); } }
+        if !root.tight: Text { width: 44px; text: s.length; font-size: 13px; color: Theme.on-surface-variant; horizontal-alignment: right; vertical-alignment: center; }
+        dots := Small { shown: root.over; d: Sym.more-vert-fill; color: Theme.on-surface-variant; tip: T.tr("More"); clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
     }
 }
 
-component CardTile inherits Rectangle {
-    in property <CardItem> c;
+/** a button at a row's end, only there while the mouse is on the row */
+component Small inherits Rectangle {
+    in property <bool> shown;
+    in property <string> d;
+    in property <color> color;
+    in property <string> tip;
+    out property <bool> over: ta.has-hover;
     callback clicked();
-    width: 168px;
-    height: col.preferred-height;
-    col := VerticalLayout {
-        spacing: 8px;
-        Rectangle {
-            height: 168px; border-radius: c.round ? 84px : 10px; clip: true; background: Theme.surface-variant;
-            Image { source: c.art; width: 100%; height: 100%; image-fit: cover; }
-            Rectangle { background: ta.has-hover ? #00000033 : transparent; }
-        }
-        Text { text: c.title; font-size: 14px; font-weight: 600; color: Theme.on-surface; overflow: elide; horizontal-alignment: c.round ? center : left; }
-        Text { text: c.subtitle; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; horizontal-alignment: c.round ? center : left; }
+    width: 40px;
+    Rectangle {
+        width: 36px; height: 36px; border-radius: 18px;
+        background: ta.has-hover ? Theme.hover : transparent;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 100ms * Theme.motion; }
+        Icon { d: root.d; size: 20px; color: root.color; }
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    ta := TouchArea { width: 40px; height: 40px; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.tip;
 }
 
-/** a section's head: its title, a note, Play all / Shuffle */
-component SectionHead inherits HorizontalLayout {
-    in property <MusicSection> sec;
-    in property <int> index;
-    spacing: 8px;
-    height: 48px;
-    VerticalLayout {
-        alignment: center; horizontal-stretch: 1;
-        Text { text: sec.title; font-size: 20px; font-weight: 800; color: Theme.on-surface; overflow: elide; }
-        if sec.note != "": Text { text: sec.note; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+/** an album, an artist, a playlist or a mix; Play over its picture under the mouse */
+export component CardTile inherits Rectangle {
+    in property <CardItem> c;
+    in property <length> w: 168px;
+    property <bool> over: ta.has-hover || pta.has-hover;
+    width: w;
+    height: w + 56px;
+    Rectangle {
+        x: 0; y: 0; width: root.w; height: root.w;
+        border-radius: c.round ? root.w / 2 : 10px * Theme.corners;
+        clip: true;
+        background: Theme.surface-variant;
+        Image { source: c.art; width: 100%; height: 100%; image-fit: cover; }
+        Rectangle { background: root.over ? #00000055 : transparent; animate background { duration: 120ms * Theme.motion; } }
     }
-    if sec.kind == "songs" || sec.kind == "quick": PillButton { y: 6px; label: T.tr("Play all"); d: Sym.play-arrow-fill; clicked => { Music.play-section(index, false); } }
-    if sec.kind == "songs": PillButton { y: 6px; label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.play-section(index, true); } }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Music.open-card(c); }
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Music.card-menu(c, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    Rectangle {
+        x: c.round ? (root.w - 48px) / 2 : root.w - 60px;
+        y: c.round ? (root.w - 48px) / 2 : root.w - (root.over ? 60px : 52px);
+        animate y { duration: 140ms * Theme.motion; easing: ease-out; }
+        width: 48px; height: 48px; border-radius: 24px;
+        background: #000000B0;
+        opacity: root.over ? 1 : 0;
+        animate opacity { duration: 120ms * Theme.motion; }
+        Icon { d: Sym.play-arrow-fill; color: white; size: 28px; }
+        pta := TouchArea { mouse-cursor: pointer; clicked => { Music.play-card(c); } }
+    }
+    Text { x: 0; y: root.w + 8px; width: root.w; text: c.title; font-size: 14px * Theme.text-scale; font-weight: 600; color: Theme.on-surface; overflow: elide; horizontal-alignment: c.round ? center : left; }
+    Text { x: 0; y: root.w + 30px; width: root.w; text: c.subtitle; font-size: 12px * Theme.text-scale; color: Theme.on-surface-variant; overflow: elide; horizontal-alignment: c.round ? center : left; }
 }
 
-/** the page as it was: home, search, your songs, an album, an artist */
-component Sections inherits VerticalLayout {
-    spacing: 24px;
-    for sec[si] in Music.sections: VerticalLayout {
-        spacing: 8px;
-        if sec.title != "": SectionHead { sec: sec; index: si; }
-        if sec.kind == "songs": VerticalLayout {
-            for s[i] in Music.songs: SongRow {
-                visible: i >= sec.start && i < sec.start + sec.count;
-                height: self.visible ? 60px : 0;
-                s: s;
-                clicked => { Music.play(i); }
-                like => { Music.like(i); }
-                menu(x, y) => { Music.song-menu(i, x, y); }
-            }
-        }
-        // Quick picks: four rows across as many columns as fit
-        if sec.kind == "quick": Flickable {
-            height: 4 * 60px;
-            content-width: ceil(sec.count / 4) * 360px;
-            for s[i] in Music.songs: SongRow {
-                visible: i >= sec.start && i < sec.start + sec.count;
-                x: floor((i - sec.start) / 4) * 360px;
-                y: mod(i - sec.start, 4) * 60px;
-                width: 352px;
-                s: s;
-                clicked => { Music.play(i); }
-                like => { Music.like(i); }
-                menu(x, y) => { Music.song-menu(i, x, y); }
-            }
-        }
-        if sec.kind == "cards": Flickable {
-            height: 240px;
-            content-width: sec.count * 184px;
-            for c[i] in Music.cards: CardTile {
-                visible: i >= sec.start && i < sec.start + sec.count;
-                x: (i - sec.start) * 184px;
-                c: c;
-                clicked => { Music.open-card(c); }
-            }
-        }
-        if sec.kind == "searches": VerticalLayout {
-            for q in Music.searches: Rectangle {
-                height: 44px;
-                border-radius: 10px;
-                background: qta.has-hover ? Theme.hover : transparent;
-                qta := TouchArea { mouse-cursor: pointer; clicked => { Music.query = q; Music.search(q); } }
-                HorizontalLayout {
-                    padding-left: 12px; padding-right: 4px; spacing: 14px;
-                    Icon { d: Sym.history; size: 20px; color: Theme.on-surface-variant; y: 12px; }
-                    Text { text: q; font-size: 15px; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                    IconButton { y: 2px; d: Sym.close; icon-size: 20px; tip: T.tr("Remove"); clicked => { Music.forget-search(q); } }
-                }
-            }
-        }
-        if sec.kind == "words": VerticalLayout {
-            for q in Music.words: Rectangle {
-                height: 40px;
-                border-radius: 10px;
-                background: wta.has-hover ? Theme.hover : transparent;
-                wta := TouchArea { mouse-cursor: pointer; clicked => { Music.query = q; Music.search(q); } }
-                HorizontalLayout {
-                    padding-left: 12px; spacing: 14px;
-                    Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; y: 10px; }
-                    Text { text: q; font-size: 15px; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                }
-            }
-        }
-        if sec.kind == "text": Text { text: sec.note; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; }
+/** what goes sideways, with an arrow at each end that has more */
+component Sideways inherits Rectangle {
+    in property <length> content;
+    in property <length> step;
+    in property <length> arrows-y;
+    out property <length> left: fl.content-x;
+    clip: true;
+    fl := Flickable {
+        content-width: max(self.width, root.content);
+        content-height: self.height;
+        animate content-x { duration: 260ms * Theme.motion; easing: ease-out; }
+        @children
     }
+    if fl.content-x < -4px: Arrow { x: 4px; y: root.arrows-y - 20px; d: Sym.chevron-left; clicked => { fl.content-x = min(0px, fl.content-x + root.by()); } }
+    if fl.content-x > fl.width - fl.content-width + 4px: Arrow { x: root.width - 44px; y: root.arrows-y - 20px; d: Sym.chevron-right; clicked => { fl.content-x = max(fl.width - fl.content-width, fl.content-x - root.by()); } }
+    // whole steps, as many as are in sight
+    pure function by() -> length { return max(1, floor(root.width / root.step)) * root.step; }
 }
 
-/** what is queued, or the lyrics running with the song */
-export component SidePanel inherits VerticalLayout {
-    spacing: 12px;
+component Arrow inherits Rectangle {
+    in property <string> d;
+    callback clicked();
+    width: 40px; height: 40px; border-radius: 20px;
+    background: Theme.surface-high;
+    drop-shadow-blur: 8px; drop-shadow-color: #00000055;
+    Icon { d: root.d; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** the top of an album's, an artist's or a playlist's page, in its picture's colour */
+component Head inherits Rectangle {
+    in property <length> side;
+    property <bool> artist: Music.page == "artist";
+    property <bool> wide: root.width >= 720px;
+    property <length> pic: wide ? 232px : 140px;
+    height: max(pic, words.preferred-height) + 56px;
+    background: @linear-gradient(180deg, Music.tint.with-alpha(0.45) 0%, Music.tint.with-alpha(0) 100%);
     HorizontalLayout {
-        spacing: 8px;
-        alignment: start;
-        height: 44px;
+        padding-left: root.side; padding-right: root.side; padding-top: 24px; padding-bottom: 32px; spacing: 28px;
         Rectangle {
-            width: lt.preferred-width + 32px; height: 36px; border-radius: 18px;
-            background: Music.side == "lyrics" ? Theme.on-surface : Theme.surface-variant;
-            lt := Text { text: T.tr("Lyrics"); color: Music.side == "lyrics" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
-            TouchArea { mouse-cursor: pointer; clicked => { Music.side = "lyrics"; } }
-        }
-        Rectangle {
-            width: qt.preferred-width + 32px; height: 36px; border-radius: 18px;
-            background: Music.side == "queue" ? Theme.on-surface : Theme.surface-variant;
-            qt := Text { text: T.tr("Up next"); color: Music.side == "queue" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
-            TouchArea { mouse-cursor: pointer; clicked => { Music.side = "queue"; } }
-        }
-    }
-    if Music.side == "lyrics" && Music.lyrics.length == 0: Text {
-        text: Music.lyrics-note; color: Theme.on-surface-variant; font-size: 16px; wrap: word-wrap;
-    }
-    if Music.side == "lyrics" && Music.lyrics.length > 0: lyr := Flickable {
-        content-height: lcol.preferred-height;
-        // keeps the line being sung where Settings has it
-        property <int> at: Music.lyric-at;
-        init => { self.content-y = min(0, -(self.at * 52px) + self.height * Music.lyrics-at); }
-        changed at => { self.content-y = min(0, -(self.at * 52px) + self.height * Music.lyrics-at); }
-        animate content-y { duration: 300ms * Theme.motion; easing: ease-out; }
-        lcol := VerticalLayout {
-            padding-bottom: 300px;
-            for l[i] in Music.lyrics: Rectangle {
-                height: max(52px, lt2.preferred-height + 16px);
-                lt2 := Text {
-                    width: parent.width;
-                    text: l.text;
-                    wrap: word-wrap;
-                    font-size: 26px;
-                    font-weight: 800;
-                    color: i == Music.lyric-at ? Theme.on-surface : i < Music.lyric-at ? Theme.on-surface-variant.with-alpha(0.6) : Theme.on-surface-variant;
-                    animate color { duration: 200ms * Theme.motion; }
-                }
-                TouchArea { mouse-cursor: pointer; clicked => { Music.seek-lyric(i); } }
-            }
-        }
-    }
-    if Music.side == "queue": Flickable {
-        content-height: qcol.preferred-height;
-        qcol := VerticalLayout {
-            for s[i] in Music.queue: SongRow { s: s; bare: true; clicked => { Music.play-queue(i); } }
-        }
-    }
-}
-
-/** Now playing: the cover and the controls on the left, the lyrics or the queue on the right (NowPlaying.kt) */
-component NowPlaying inherits Rectangle {
-    property <bool> wide: root.width > 900px;
-    HorizontalLayout {
-        padding: 32px;
-        spacing: 40px;
-        VerticalLayout {
-            width: root.wide ? min(480px, root.width * 0.42) : root.width - 64px;
-            alignment: start;
-            spacing: 16px;
+            width: root.pic;
             Rectangle {
-                height: self.width;
-                border-radius: 16px;
-                clip: true;
-                background: Theme.surface-variant;
-                drop-shadow-blur: 24px;
-                drop-shadow-color: #00000055;
-                Image { source: Music.now.cover; width: 100%; height: 100%; image-fit: cover; }
-            }
-            Text { text: Music.now.title; font-size: 24px; font-weight: 800; color: Theme.on-surface; wrap: word-wrap; }
-            Text { text: Music.now.line; font-size: 15px; color: Theme.on-surface-variant; wrap: word-wrap; }
-            HorizontalLayout {
-                alignment: start;
-                spacing: 8px;
-                PillButton { label: T.tr("Watch video"); d: Sym.music-video; clicked => { Music.watch-video(); } }
-                IconButton { d: Music.now.liked ? Sym.favorite-fill : Sym.favorite; color: Music.now.liked ? #FF0033 : Theme.on-surface; tip: T.tr("Like"); clicked => { Music.like(-1); } }
-                IconButton { d: Sym.shuffle; color: Music.shuffle ? Theme.accent : Theme.on-surface; tip: T.tr("Shuffle"); clicked => { Music.toggle-shuffle(); } }
-                IconButton { d: Music.repeat == 2 ? Sym.repeat-one : Sym.repeat; color: Music.repeat > 0 ? Theme.accent : Theme.on-surface; tip: T.tr("Repeat"); clicked => { Music.cycle-repeat(); } }
+                width: root.pic; height: root.pic; y: 0;
+                border-radius: root.artist ? root.pic / 2 : 12px * Theme.corners;
+                clip: true; background: Theme.surface-variant;
+                Image { source: Music.cover; width: 100%; height: 100%; image-fit: cover; }
             }
         }
-        if root.wide: SidePanel { horizontal-stretch: 1; }
+        words := VerticalLayout {
+            alignment: center; spacing: 8px; horizontal-stretch: 1;
+            if Music.kind-line != "": Text { text: Music.kind-line; font-size: 13px; font-weight: 700; color: Theme.on-surface-variant; }
+            Text { text: Music.title; font-size: (root.wide ? 40px : 26px) * Theme.text-scale; font-weight: 800; color: Theme.on-surface; wrap: word-wrap; }
+            if Music.subtitle != "": Text { text: Music.subtitle; font-size: 15px; color: Theme.on-surface-variant; wrap: word-wrap; }
+            if Music.about != "": About { }
+            HorizontalLayout {
+                alignment: start; spacing: 8px; padding-top: 8px;
+                PillButton { h: 40px; label: root.artist ? T.tr("Shuffle") : T.tr("Play"); d: root.artist ? Sym.shuffle-fill : Sym.play-arrow-fill; filled: true; clicked => { Music.head-action(root.artist ? "shuffle" : "play"); } }
+                if !root.artist: PillButton { h: 40px; label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.head-action("shuffle"); } }
+                if root.artist || !Music.mine: PillButton { h: 40px; label: T.tr("Radio"); d: Sym.sparkle; clicked => { Music.head-action("radio"); } }
+                if root.artist && root.wide: PillButton { h: 40px; label: Music.followed ? T.tr("Subscribed") : T.tr("Subscribe"); d: Music.followed ? Sym.check : Sym.add; clicked => { Music.head-action("follow"); } }
+                dots := IconButton { d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { Music.head-menu(dots.absolute-position.x, dots.absolute-position.y + dots.height); } }
+            }
+        }
+    }
+}
+
+/** an artist's own words: three lines, and all of them when pressed */
+component About inherits Rectangle {
+    property <bool> all;
+    height: t.preferred-height;
+    clip: true;
+    max-width: 720px;
+    t := Text {
+        width: parent.width;
+        text: Music.about; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap;
+        overflow: elide;
+        max-height: root.all ? 100000px : 60px;
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.all = !root.all; } }
+}
+
+/** one row of the page, whatever it is */
+component PageRow inherits VerticalLayout {
+    in property <MusicRow> r;
+    in property <length> side;
+    in property <length> inner;
+    if r.kind == "head": Head { side: root.side; }
+    if r.kind == "hello": VerticalLayout {
+        padding-left: root.side; padding-right: root.side; padding-top: 20px; padding-bottom: 16px; spacing: 4px;
+        Text { text: "TubeHaus Music"; color: Theme.accent; font-weight: 800; font-size: 13px; letter-spacing: 0.4px; }
+        Text { text: Music.greeting; color: Theme.on-surface; font-weight: 800; font-size: 32px * Theme.text-scale; wrap: word-wrap; }
+    }
+    if r.kind == "big": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-top: 20px; padding-bottom: 8px; spacing: 8px;
+        Text { text: r.title; font-size: 28px * Theme.text-scale; font-weight: 800; color: Theme.on-surface; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+        if r.new: PillButton { label: T.tr("New playlist"); d: Sym.add-fill; clicked => { Music.new-list(); } }
+    }
+    if r.kind == "moods": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-bottom: 8px;
+        Sideways {
+            height: 40px; content: chips.preferred-width; step: 120px; arrows-y: 20px;
+            chips := HorizontalLayout {
+                x: 0; width: self.preferred-width;
+                alignment: start; spacing: 8px;
+                for name[i] in Music.moods: Chip { label: name; selected: Music.mood-at == i; clicked => { Music.pick-mood(i); } }
+            }
+        }
+    }
+    if r.kind == "filters": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-top: 16px; padding-bottom: 8px; spacing: 8px; alignment: start;
+        Chip { label: T.tr("All"); selected: Music.filter == ""; clicked => { Music.pick-filter(""); } }
+        Chip { label: T.tr("Songs"); selected: Music.filter == "songs"; clicked => { Music.pick-filter("songs"); } }
+        Chip { label: T.tr("Albums"); selected: Music.filter == "albums"; clicked => { Music.pick-filter("albums"); } }
+        Chip { label: T.tr("Artists"); selected: Music.filter == "artists"; clicked => { Music.pick-filter("artists"); } }
+    }
+    if r.kind == "title": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-top: 20px; padding-bottom: 8px; spacing: 8px;
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1; spacing: 2px;
+            if r.note != "": Text { text: r.note; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+            Text { text: r.title; font-size: 21px * Theme.text-scale; font-weight: 800; color: Theme.on-surface; overflow: elide; }
+        }
+        if r.more: TextButton { label: T.tr("View all"); clicked => { Music.more-of(r.shelf); } }
+        if r.shuffle: PillButton { label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.play-shelf(r.shelf, true); } }
+        if r.play: PillButton { label: T.tr("Play all"); d: Sym.play-arrow-fill; clicked => { Music.play-shelf(r.shelf, false); } }
+    }
+    if r.kind == "song": HorizontalLayout {
+        init => { Music.seen("song", r.at, 1); }
+        padding-left: root.side - 8px; padding-right: root.side - 8px;
+        SongRow {
+            s: r.song;
+            tight: root.inner < 480px;
+            clicked => { Music.play(r.at); }
+            like => { Music.like(r.at); }
+            menu(x, y) => { Music.song-menu(r.at, x, y); }
+        }
+    }
+    // four rows high, as many columns as there are
+    if r.kind == "quick": HorizontalLayout {
+        init => { Music.seen("song", r.at, r.songs.length); }
+        padding-left: root.side - 8px; padding-right: root.side - 8px;
+        quick := Sideways {
+            property <length> col: max(280px, root.inner / max(1, floor(root.inner / 340px)));
+            height: min(4, r.songs.length) * 60px; content: ceil(r.songs.length / 4) * col; step: col; arrows-y: self.height / 2;
+            for s[i] in r.songs: SongRow {
+                x: floor(i / 4) * quick.col; y: mod(i, 4) * 60px; width: quick.col - 8px;
+                tight: true;
+                s: s;
+                clicked => { Music.play(r.at + i); }
+                like => { Music.like(r.at + i); }
+                menu(x, y) => { Music.song-menu(r.at + i, x, y); }
+            }
+        }
+    }
+    if r.kind == "cards": HorizontalLayout {
+        init => { Music.seen("card", r.at, r.cards.length); }
+        padding-left: root.side; padding-right: root.side;
+        Sideways {
+            height: 228px; content: r.cards.length * 184px - 16px; step: 184px; arrows-y: 84px;
+            for c[i] in r.cards: CardTile { x: i * 184px; y: 0; c: c; }
+        }
+    }
+    if r.kind == "grid": HorizontalLayout {
+        init => { Music.seen("card", r.at, r.cards.length); }
+        padding-left: root.side; padding-right: root.side; padding-bottom: 12px; spacing: 16px; alignment: start;
+        for c in r.cards: CardTile { c: c; w: (root.inner - (Music.columns - 1) * 16px) / Music.columns; }
+    }
+    if r.kind == "words": HorizontalLayout {
+        padding-left: root.side - 8px; padding-right: root.side - 8px;
+        WordRow { text: r.title; old: true; }
+    }
+    if r.kind == "text": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-top: 48px; padding-bottom: 24px;
+        Text { text: r.title; color: Theme.on-surface-variant; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    if r.kind == "busy": Rectangle { height: 96px; Spinner { } }
+    if r.kind == "wrong": VerticalLayout {
+        padding-left: root.side; padding-right: root.side; padding-top: 48px; padding-bottom: 24px; spacing: 16px; alignment: center;
+        Text { text: r.title; color: Theme.on-surface-variant; font-size: 15px; horizontal-alignment: center; wrap: word-wrap; }
+        HorizontalLayout { alignment: center; PillButton { label: T.tr("Try again"); d: Sym.refresh; clicked => { Music.retry(); } } }
+    }
+    if r.kind == "gap": Rectangle { height: 40px; }
+}
+
+/** something to search for: suggested, or searched for before */
+export component WordRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> old;
+    in property <bool> picked;
+    height: 44px;
+    border-radius: 10px * Theme.corners;
+    background: picked || ta.has-hover ? Theme.hover : transparent;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { Music.search(root.text); } }
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 4px; spacing: 14px;
+        Icon { d: old ? Sym.history : Sym.search; size: 20px; color: Theme.on-surface-variant; y: 12px; }
+        Text { text: root.text; font-size: 15px; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        if old: IconButton { y: 2px; d: Sym.close; icon-size: 18px; tip: T.tr("Remove"); clicked => { Music.forget-search(root.text); } }
     }
 }
 
 export component MusicPage inherits Rectangle {
     property <length> inner: min(root.width - 48px, 1400px);
-    if Music.page == "now" && Music.has-now: NowPlaying { }
-    if Music.page == "now" && !Music.has-now: VerticalLayout {
-        alignment: center; spacing: 16px;
-        Text { text: T.tr("Nothing is playing"); font-size: 18px; color: Theme.on-surface-variant; horizontal-alignment: center; }
+    property <length> side: (root.width - root.inner) / 2;
+    property <int> turn: Music.turn;
+    changed turn => { list.content-y = Music.start; }
+    property <length> place: list.content-y;
+    changed place => { Music.place = root.place; }
+    // as many cards beside each other as fit: Rust cuts the rows of a grid by it
+    property <int> fits: max(2, floor((root.inner + 16px) / 196px));
+    init => { Music.columns = root.fits; }
+    changed fits => { Music.columns = root.fits; Music.recut(); }
+    list := ListView {
+        for r in Music.rows: PageRow { width: root.width; r: r; side: root.side; inner: root.inner; }
     }
-    if Music.page != "now": ScrollView {
-        content-width: self.visible-width;
-        content-height: page.preferred-height;
-        page := VerticalLayout {
-            x: (root.width - root.inner) / 2;
-            width: root.inner;
-            padding-top: 16px;
-            padding-bottom: 48px;
-            spacing: 20px;
-            if Music.page == "home": VerticalLayout {
-                spacing: 4px;
-                Text { text: T.tr("Music"); color: Theme.accent; font-weight: 800; font-size: 13px; letter-spacing: 0.4px; }
-                Text { text: Music.greeting; color: Theme.on-surface; font-weight: 800; font-size: 32px; }
-            }
-            if Music.page == "home" && Music.moods.length > 0: Flickable {
-                height: 32px;
-                content-width: chips.preferred-width;
-                chips := HorizontalLayout {
-                    alignment: start; spacing: 8px;
-                    for name[i] in Music.moods: Chip { label: name; selected: Music.mood-at == i; clicked => { Music.pick-mood(i); } }
-                }
-            }
-            if Music.page == "explore": Text { text: T.tr("Explore"); font-size: 28px; font-weight: 800; color: Theme.on-surface; }
-            if Music.page == "search": Rectangle {
-                height: 48px;
-                border-radius: 24px;
-                background: Theme.surface-variant;
-                HorizontalLayout {
-                    padding-left: 18px; padding-right: 6px; spacing: 12px;
-                    Icon { d: Sym.search; size: 22px; color: Theme.on-surface-variant; y: 13px; }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        if qin.text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Songs, artists, albums"); color: Theme.on-surface-variant; font-size: 16px; }
-                        qin := TextInput {
-                            text <=> Music.query;
-                            color: Theme.on-surface;
-                            font-size: 16px;
-                            vertical-alignment: center;
-                            single-line: true;
-                            accepted => { Music.search(self.text); }
-                            edited => { Music.typed(self.text); }
-                            init => { self.focus(); }
-                        }
-                    }
-                    IconButton { y: 4px; d: Sym.search; clicked => { Music.search(qin.text); } }
-                }
-            }
-            // an album's or an artist's head
-            if Music.page == "album" || Music.page == "artist" || Music.page == "list": HorizontalLayout {
-                spacing: 28px;
-                Rectangle {
-                    width: 220px; height: 220px; border-radius: Music.round-cover ? 110px : 12px; clip: true; background: Theme.surface-variant;
-                    Image { source: Music.cover; width: 100%; height: 100%; image-fit: cover; }
-                }
-                VerticalLayout {
-                    alignment: center; spacing: 8px;
-                    Text { text: Music.title; font-size: 34px; font-weight: 800; color: Theme.on-surface; wrap: word-wrap; }
-                    Text { text: Music.subtitle; font-size: 15px; color: Theme.on-surface-variant; wrap: word-wrap; }
-                    if Music.about != "": Text { text: Music.about; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; max-height: 60px; overflow: elide; }
-                    HorizontalLayout {
-                        alignment: start; spacing: 8px;
-                        PillButton { label: Music.page == "artist" ? T.tr("Shuffle") : T.tr("Play"); d: Music.page == "artist" ? Sym.shuffle-fill : Sym.play-arrow-fill; filled: true; clicked => { Music.play-section(0, Music.page == "artist"); } }
-                        if Music.page != "artist": PillButton { label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.play-section(0, true); } }
-                        if Music.page == "artist": PillButton { label: T.tr("Radio"); d: Sym.explore; clicked => { Music.section-action(0, "radio"); } }
+}
+
+// ------------------------------------------------------------------------------------------------ the queue, the lyrics
+
+/** a song of the queue: pulled by its handle to another place, taken out by its cross */
+component QueueRow inherits Rectangle {
+    in property <SongItem> s;
+    in property <int> i;
+    in property <int> count;
+    in property <bool> past;
+    // where the one that is being pulled would go; -1: none is
+    in-out property <int> to: -1;
+    in-out property <int> from: -1;
+    property <bool> over: ta.has-hover || out.over || grip.has-hover || grip.pressed;
+    init => { Music.seen("queue", i, 1); }
+    height: 56px;
+    border-radius: 8px * Theme.corners;
+    background: s.playing ? Theme.accent-soft : over ? Theme.hover : transparent;
+    opacity: from == i ? 0.45 : past ? 0.55 : 1;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Music.play-queue(i); }
+        pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Music.queue-menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } }
+    }
+    HorizontalLayout {
+        padding-left: 6px; spacing: 10px;
+        Rectangle {
+            width: 40px; height: 40px; y: 8px; border-radius: 4px * Theme.corners; clip: true; background: Theme.surface-variant;
+            Image { source: s.cover; width: 100%; height: 100%; image-fit: cover; }
+            if s.playing: Rectangle { background: #00000088; Bars { } }
+        }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1; spacing: 1px;
+            Text { text: s.title; font-size: 14px; font-weight: 600; color: s.playing ? Theme.accent : Theme.on-surface; overflow: elide; }
+            Text { text: s.line; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+        }
+        if !root.over: Text { width: 44px; text: s.length; font-size: 12px; color: Theme.on-surface-variant; horizontal-alignment: right; vertical-alignment: center; }
+        out := Small { visible: root.over; width: root.over ? 40px : 0px; shown: root.over; d: Sym.close; color: Theme.on-surface-variant; tip: T.tr("Remove"); clicked => { Music.queue-drop(i); } }
+        Rectangle {
+            width: 28px;
+            Icon { d: Sym.drag-handle; size: 20px; color: Theme.on-surface-variant; }
+            grip := TouchArea {
+                mouse-cursor: ns-resize;
+                moved => {
+                    if self.pressed {
+                        root.from = i;
+                        root.to = clamp(i + round((self.mouse-y - self.pressed-y) / 56px), 0, root.count - 1);
                     }
                 }
-            }
-            if Music.page == "library": HorizontalLayout {
-                spacing: 8px;
-                Text { text: T.tr("Songs and playlists"); font-size: 28px; font-weight: 800; color: Theme.on-surface; horizontal-stretch: 1; }
-                PillButton { label: T.tr("New playlist"); d: Sym.add-fill; clicked => { Music.section-action(-1, "new"); } }
-            }
-            Sections { }
-            if Music.loading: Rectangle { height: 64px; Spinner { } }
-            if !Music.loading && Music.error != "": VerticalLayout {
-                spacing: 12px; alignment: center;
-                Text { text: Music.error; color: Theme.on-surface-variant; font-size: 15px; horizontal-alignment: center; wrap: word-wrap; }
-                HorizontalLayout { alignment: center; PillButton { label: T.tr("Try again"); d: Sym.refresh; clicked => { Music.retry(); } } }
-            }
-            if !Music.loading && Music.error == "" && Music.sections.length == 0 && Music.empty != "": Text {
-                text: Music.empty; color: Theme.on-surface-variant; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; height: 120px; vertical-alignment: center;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.up && root.from == i {
+                        if root.to != i && root.to >= 0 { Music.queue-move(i, root.to); }
+                        root.from = -1; root.to = -1;
+                    }
+                    if e.kind == PointerEventKind.cancel { root.from = -1; root.to = -1; }
+                }
             }
         }
     }
+    if to == i && from != i && from >= 0: Rectangle { height: 2px; y: from > i ? 0px : parent.height - 2px; background: Theme.accent; }
+}
+
+export component QueueView inherits VerticalLayout {
+    property <int> from: -1;
+    property <int> to: -1;
+    property <int> at: Music.queue-at;
+    // the song that plays stays in sight when the next one begins
+    changed at => { root.show-now(); }
+    init => { root.show-now(); }
+    function show-now() {
+        if at * 56px < -list.content-y || (at + 2) * 56px > list.height - list.content-y { list.content-y = -max(0px, (at - 1) * 56px); }
+    }
+    spacing: 4px;
+    HorizontalLayout {
+        padding-left: 6px; spacing: 4px; height: 40px;
+        Text { text: Music.queue-note; font-size: 13px; color: Theme.on-surface-variant; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        IconButton { d: Sym.library-add; icon-size: 20px; tip: T.tr("Save as a playlist"); clicked => { Music.queue-save(); } }
+        IconButton { d: Sym.close; icon-size: 20px; tip: T.tr("Clear the queue"); clicked => { Music.queue-clear(); } }
+    }
+    list := ListView {
+        for s[i] in Music.queue: QueueRow { width: root.width; s: s; i: i; count: Music.queue.length; past: i < Music.queue-at; from <=> root.from; to <=> root.to; }
+    }
+}
+
+/** the lyrics, the line being sung kept where Settings has it; scrolled by hand they stay there for a few seconds */
+export component LyricsView inherits Rectangle {
+    in property <length> size: 26px;
+    property <bool> follow: true;
+    property <length> goal;
+    clip: true;
+    function there() { if root.follow && Music.timed { fl.content-y = clamp(root.height * Music.lyrics-at - root.goal, min(0px, root.height - fl.content-height), 0px); } }
+    changed goal => { root.there(); }
+    property <string> song: Music.now.id;
+    changed song => { root.follow = true; root.goal = 0px; fl.content-y = 0; }
+    back := Timer { interval: 4s; running: false; triggered => { self.running = false; root.follow = true; root.there(); } }
+    if Music.lyrics.length == 0: Text { width: parent.width; text: Music.lyrics-note; color: Theme.on-surface-variant; font-size: 16px; wrap: word-wrap; horizontal-alignment: center; }
+    fl := Flickable {
+        content-width: self.width;
+        content-height: col.preferred-height;
+        animate content-y { duration: root.follow ? 380ms * Theme.motion : 0ms; easing: ease-out; }
+        flicked => { root.follow = false; back.running = false; back.running = true; }
+        col := VerticalLayout {
+            width: fl.width;
+            padding-top: 8px; padding-bottom: root.height * 0.5;
+            for l[i] in Music.lyrics: line := Rectangle {
+                property <bool> here: Music.timed && i == Music.lyric-at;
+                init => { if self.here { root.goal = self.y; } }
+                changed here => { if self.here { root.goal = self.y; } }
+                height: t.preferred-height + root.size * 0.7;
+                border-radius: 8px * Theme.corners;
+                background: lta.has-hover && Music.timed ? Theme.hover : transparent;
+                t := Text {
+                    x: 8px; width: parent.width - 16px;
+                    text: l.text == "" ? "♪" : l.text;
+                    wrap: word-wrap;
+                    font-size: root.size * Music.lyrics-size;
+                    font-weight: Music.timed ? 800 : 600;
+                    color: !Music.timed || line.here ? Theme.on-surface : Theme.on-surface.with-alpha(i < Music.lyric-at ? 0.35 : 0.5);
+                    animate color { duration: 220ms * Theme.motion; }
+                }
+                lta := TouchArea { enabled: Music.timed; mouse-cursor: pointer; clicked => { root.follow = true; Music.seek-lyric(l.ms); } }
+            }
+        }
+    }
+}
+
+/** the two beside each other's names: what comes next, the words */
+export component SidePanel inherits VerticalLayout {
+    in property <length> size: 20px;
+    in property <bool> closes;
+    property <bool> words: Music.side == "lyrics";
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 8px; height: 40px;
+        Chip { y: 4px; label: T.tr("Up next"); selected: !root.words; clicked => { Music.side = "queue"; } }
+        Chip { y: 4px; label: T.tr("Lyrics"); selected: root.words; clicked => { Music.side = "lyrics"; } }
+        Rectangle { horizontal-stretch: 1; }
+        if root.closes: IconButton { d: Sym.close; icon-size: 20px; tip: T.tr("Close"); clicked => { Music.side = ""; } }
+    }
+    if root.words: LyricsView { vertical-stretch: 1; size: root.size; }
+    if !root.words: QueueView { vertical-stretch: 1; }
 }

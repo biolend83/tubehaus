@@ -189,5 +189,6 @@
  "soundWidth": 100,
  "soundBalance": 0,
  "nightSound": false,
+ "crossfade": 0,
  "rustEngine": false
 }

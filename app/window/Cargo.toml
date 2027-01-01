@@ -26,9 +26,10 @@ thplay = { path = "../player", default-features = false, optional = true }
 # the video drawn by the graphics card (src/gpu.rs), in the version Slint draws with
 glow = { version = "0.18", optional = true }
 
-# the system's media controls (src/playing.rs)
+# the system's media controls (src/playing.rs), and TubeHaus Music's shortcut and its own place on the taskbar (src/shortcut.rs)
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_WinRT"] }
+windows = { version = "0.62", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_WinRT", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
 
 [build-dependencies]
 slint-build = "1"

@@ -12,7 +12,7 @@ pub const CATS: &[Cat] = &[
     Cat { key: "language", icon: "language", title: "Language & region", sub: "The app's language, the region of videos" },
     Cat { key: "player", icon: "play-circle", title: "Player & playback", sub: "Speed, autoplay, captions, background play" },
     Cat { key: "quality", icon: "high-quality", title: "Quality", sub: "Resolution, mobile data, video codec" },
-    Cat { key: "music", icon: "music", title: "Music", sub: "Sound only, lyrics" },
+    Cat { key: "music", icon: "music", title: "Music", sub: "TubeHaus Music, equalizer, lyrics" },
     Cat { key: "focus", icon: "feed", title: "Feeds & focus", sub: "Home, Shorts, thumbnails, what's under the video" },
     Cat { key: "home", icon: "home", title: "Home page", sub: "Continue watching, Shorts, your interests, its rows" },
     Cat { key: "integrations", icon: "extension", title: "Integrations", sub: "SponsorBlock, DeArrow, dislikes" },
@@ -192,7 +192,7 @@ pub fn all(s: &Value, c: &Ctx) -> Vec<Def> {
     r.push(toggle("display", "miniDetails", "Title under the mini player", "Off: the video alone, its buttons on it when tapped"));
     r.push(choice("display", "sideTab", "Beside the video", vec![o(json!("next"), "Up next"), o(json!("comments"), "Comments")]));
     r.push(toggle_not("display", "noNeon", "Neon frame", "Lights running round the video playing, in its list"));
-    r.push(toggle("display", "openInMusic", "Open in music mode", "The app starts on music (Ctrl+Shift+M goes in and out)"));
+    r.push(toggle("display", "openInMusic", "Start with TubeHaus Music", "Only the music window opens when the app starts (Ctrl+Shift+M goes from one to the other)"));
     for (k, label) in RAIL_EXTRAS {
         r.push(in_list("display", "railExtra", k, true, t(label), t("Show in the side menu, below the tabs")));
     }
@@ -263,7 +263,10 @@ pub fn all(s: &Value, c: &Ctx) -> Vec<Def> {
     r.push(note("quality", "note:codec", t("Automatic picks what this device decodes best. H.264 is the most compatible, VP9 and AV1 look better for the same data but need a newer device. A video without the codec plays in another.")));
 
     // ---------------------------------------------------------------- music
-    r.push(toggle("music", "musicAudioOnly", "Sound only for music", "Songs from the Music tab load only their sound, which saves data. \"Watch video\" brings the picture back."));
+    r.push(item("music", "music-window", "Open TubeHaus Music", "Music has a window of its own, and plays on while you do something else"));
+    if crate::shortcut::CAN { r.push(item("music", "music-shortcut", "Add a TubeHaus Music shortcut", "Starts only the music, without this window")); }
+    r.push(item("music", "equalizer", "Equalizer", "Bass, treble, ready-made sounds, balance, the same loudness for every song"));
+    r.push(choice("music", "crossfade", "Crossfade", [0, 2, 4, 6, 8, 10, 12].iter().map(|x| ol(json!(x), if *x == 0 { t("Off") } else { format!("{x} s") })).collect()));
     r.push(choice("music", "lyricsAt", "Lyrics position", [25, 35, 45, 55, 65].iter().map(|x| ol(json!(x), if *x == 45 { format!("{x}% ({})", t("Default")) } else { format!("{x}%") })).collect()));
     let shift = |ms: i64| if ms == 0 { format!("0 ({})", t("Default")) } else { format!("{}{}.{} s", if ms > 0 { "+" } else { "-" }, ms.abs() / 1000, ms.abs() % 1000 / 100) };
     r.push(choice("music", "lyricsShift", "Lyrics timing", [-1000, -500, 0, 250, 500, 750, 1000, 1500, 2000, 3000].iter().map(|x| ol(json!(x), shift(*x))).collect()));

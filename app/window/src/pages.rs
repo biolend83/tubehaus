@@ -31,7 +31,6 @@ pub enum Menu {
     Video(Video),
     /// a playlist to add the video to
     AddTo(Video),
-    Song(Song),
     Channel(String, String),
     LocalList(String),
     /// Home's More: the other topics
@@ -1235,7 +1234,7 @@ impl Ui {
         let own = matches!(page, Some(Screen::Local(_)) | Some(Screen::Playlist { .. }) | Some(Screen::History));
         let mut items = vec![];
         // while a video plays: line this one up after it
-        if !self.watch.video.id.is_empty() && !self.music.playing_song && self.watch.video.id != v.id {
+        if !self.watch.video.id.is_empty() && self.watch.video.id != v.id {
             items.push(opt("next", &trs("Play next"), "skip-next"));
             items.push(opt("queue", &trs("Add to queue"), "queue-music"));
         }
@@ -1343,7 +1342,6 @@ impl Ui {
                 let name = self.local_title(&list);
                 self.toast(&trs(if on { "Saved to {name}" } else { "Removed from {name}" }).replace("{name}", &name));
             }
-            Menu::Song(s) => self.song_menu_chose(s, k),
             Menu::Channel(id, name) => match k {
                 "open" => self.go(Screen::Channel { id, name, tab: String::new() }),
                 "unsub" => {
@@ -1403,7 +1401,7 @@ impl Ui {
                 let r = engine::call::<String>("newPlaylist", json!({ "title": input, "video": v, "music": music }));
                 self.refresh_store(true);
                 if r.is_ok() && v.is_some() { self.toast(&trs("Saved to {name}").replace("{name}", &input)); }
-                if matches!(self.stack.last(), Some(Screen::Playlists | Screen::MusicLib | Screen::Library)) { let s = self.stack.last().cloned().unwrap(); self.show(s); }
+                if matches!(self.stack.last(), Some(Screen::Playlists | Screen::Library)) { let s = self.stack.last().cloned().unwrap(); self.show(s); }
             }
             AskFor::Rename(id) => {
                 if input.is_empty() { return; }
@@ -1611,6 +1609,12 @@ impl Ui {
         match a {
             // as the Kotlin app: no question, then Done
             "clear-music" => { let _ = engine::call_raw("clearMusic", json!({})); self.refresh_store(true); self.toast(&trs("Done")); }
+            "equalizer" => self.w.global::<crate::Tone>().set_open(true),
+            "music-window" => self.music_open(None),
+            "music-shortcut" => bg(crate::shortcut::make, |u, r| match r {
+                Ok(()) => u.toast(&trs(crate::shortcut::MADE)),
+                Err(e) => { crate::bridge::note(&format!("shortcut: {e}")); u.toast(&trs("The shortcut couldn't be made")); }
+            }),
             "interests" | "learned" => self.go(Screen::Learned),
             "stats" => self.go(Screen::Stats),
             "manage-subs" => self.go(Screen::ManageSubs),
@@ -1727,40 +1731,29 @@ impl Ui {
     }
 
     // ------------------------------------------------------------------ the mini player
-    /// shown when a video or a song plays and its page isn't in front
+    /// shown when a video plays and its page isn't in front
     pub fn update_mini(&mut self) {
         let m_win = self.w.clone_strong(); let m = m_win.global::<Mini>();
         let page = self.w.global::<Nav>().get_page();
-        let song = self.music.now.is_some() && self.music.playing_song;
-        // (a song is there also while it is waited for)
-        let playing = song || self.player.stream().is_some() && !self.player.state().ended;
-        self.w.global::<Nav>().set_playing_song(song);
-        let shown = playing && page != "watch" && page != "shorts" && !(song && page == "now-playing");
+        let playing = self.player.stream().is_some() && !self.player.state().ended;
+        let shown = playing && page != "watch" && page != "shorts";
         if shown && !m.get_shown() { m.set_off_x(0.0); m.set_off_y(0.0); }
         m.set_shown(shown);
-        m.set_song(song);
         m.set_details(self.settings["miniDetails"].as_bool().unwrap_or(true));
         let mw = self.settings["miniWidth"].as_i64().unwrap_or(0);
         if mw > 0 { m.set_card_width(mw as f32); }
-        if song {
-            if let Some(s) = &self.music.now { m.set_title(s.title.clone().into()); m.set_author(s.artist.clone().into()); }
-        } else {
-            m.set_title(self.watch.video.title.clone().into());
-            m.set_author(self.watch.video.author.clone().into());
-        }
+        m.set_title(self.watch.video.title.clone().into());
+        m.set_author(self.watch.video.author.clone().into());
     }
 
     pub fn open_mini(&mut self) {
-        if self.music.playing_song { self.go(Screen::NowPlaying); return; }
         let id = self.watch.video.id.clone();
         if !id.is_empty() { self.go(Screen::Watch(id)); }
     }
 
     pub fn close_mini(&mut self) {
-        if self.music.playing_song { self.leave_song(); self.forget_queue(); } else { self.left_watch(); }
+        self.left_watch();
         self.player.stop();
-        self.music.now = None;
-        self.w.global::<Music>().set_has_now(false);
         self.watch.video = Video::default();
         self.update_mini();
     }
@@ -1775,6 +1768,13 @@ pub fn items_entries(items: Vec<Item>) -> Vec<Entry> {
     }).collect()
 }
 
+/// any of 0..n
+pub fn some_number(n: usize) -> usize {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
+    // (the clock's last digits alone go in steps)
+    (t.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as usize % n.max(1)
+}
+
 pub fn shuffle_vec<T>(v: &mut [T]) {
     // xorshift from the clock: enough to shuffle a queue
     let mut x = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7) | 1;
@@ -1783,8 +1783,6 @@ pub fn shuffle_vec<T>(v: &mut [T]) {
         v.swap(i, (x % (i as u64 + 1)) as usize);
     }
 }
-
-use crate::Music;
 
 pub fn wire(w: &AppWindow) {
     let l = w.global::<Lists>();

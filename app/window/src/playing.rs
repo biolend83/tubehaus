@@ -25,6 +25,8 @@ pub struct Playing {
     due: Option<Instant>,
     /// where it was when the card last heard, and when that was
     told: Option<(i64, Instant)>,
+    /// the card is the music window's
+    of_music: bool,
 }
 
 pub fn pressed(p: Press) { let _ = slint::invoke_from_event_loop(move || with(move |u| u.pressed(p))); }
@@ -36,22 +38,28 @@ impl Ui {
         self.playing.due = Some(Instant::now() + Duration::from_millis(250));
         let card = self.card();
         if card.is_none() && self.playing.shown.is_none() { return; }
-        let pos = self.whereabouts().0;
+        let pos = if self.song_front() { self.song_place().0 } else { self.whereabouts().0 };
         // (the card counts on by itself: told again only after a jump)
         let moved = match (&card, self.playing.told) {
             (Some(c), Some((was, at))) => { let there = was + if c.playing { at.elapsed().as_millis() as i64 } else { 0 }; (there - pos).abs() > 1500 }
             _ => true,
         };
         if card == self.playing.shown && (!moved || card.is_none()) { return; }
+        // (on Windows the card belongs to a window: to the one that plays)
+        let music = card.as_ref().map_or(self.playing.of_music, |c| c.music);
+        if cfg!(windows) && music != self.playing.of_music {
+            if let Some(mut s) = self.playing.system.take() { let _ = s.show(None, 0, 1.0); }
+        }
+        self.playing.of_music = music;
         if self.playing.system.is_none() {
-            match system::Controls::new(&self.w) {
+            match system::Controls::new(if music { self.music.w.window() } else { self.w.window() }) {
                 Ok(c) => self.playing.system = Some(c),
                 // (the window isn't there yet: a moment later)
                 Err(None) => return,
                 Err(Some(e)) => { crate::bridge::note(&format!("media controls: {e}")); self.playing.without = true; return; }
             }
         }
-        let speed = if self.music.playing_song { 1.0 } else { self.player_speed_now() };
+        let speed = if music { 1.0 } else { self.player_speed_now() };
         if let Some(s) = &mut self.playing.system {
             if let Err(e) = s.show(card.as_ref(), pos, speed) { crate::bridge::note(&format!("media controls: {e}")); }
         }
@@ -59,17 +67,15 @@ impl Ui {
         self.playing.shown = card;
     }
 
-    /// A video or a song, also one that is being waited for.
-    pub(crate) fn something_on(&self) -> bool { self.music.playing_song || self.player.stream().is_some() }
+    /// The song is what the system's buttons are about, and not the video: it was begun last.
+    pub(crate) fn song_front(&self) -> bool { self.music.playing_song && (self.steady.front || self.player.stream().is_none()) }
 
     pub fn card(&self) -> Option<Card> {
-        let st = self.player.state();
         // (a song is there also while it is waited for: its buttons work)
-        if let (true, Some(n)) = (self.music.playing_song, &self.music.now) {
-            let playing = if self.steady.c.loaded() { st.playing || st.buffering && self.player.wants() } else { self.player.wants() && !self.steady.c.stopped() };
-            return Some(Card { title: n.title.clone(), author: n.artist.clone(), picture: crate::thumbs::https(&n.art), music: true, playing, live: false, len_ms: self.whereabouts().1 });
+        if let (true, Some(n)) = (self.song_front(), &self.music.now) {
+            return Some(Card { title: n.title.clone(), author: n.artist.clone(), picture: crate::thumbs::https(&crate::music::cover(n)), music: true, playing: self.song_sounds(), live: false, len_ms: self.song_place().1 });
         }
-        let s = self.player.stream()?;
+        let (s, st) = (self.player.stream()?, self.player.state());
         if st.ended { return None; }
         Some(Card {
             title: self.title(&self.watch.video.title), author: self.watch.video.author.clone(), picture: format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", s.id),
@@ -77,15 +83,28 @@ impl Ui {
         })
     }
 
-    fn pressed(&mut self, p: Press) {
+    pub(crate) fn pressed(&mut self, p: Press) {
+        if self.song_front() {
+            let (at, len) = self.song_place();
+            match p {
+                Press::Open => self.music_open(None),
+                Press::Play => self.song_play(true),
+                Press::Pause | Press::Stop => self.song_play(false),
+                Press::Toggle => self.song_toggle(),
+                Press::Next => self.music_next(),
+                Press::Previous => self.music_prev(),
+                Press::Seek(ms) => self.seek_song(ms.clamp(0, len.max(0))),
+                Press::By(ms) => self.seek_song((at + ms).clamp(0, len.max(0))),
+            }
+            return;
+        }
         if p == Press::Open { self.come(); return; }
-        if !self.something_on() { return; }
+        if self.player.stream().is_none() { return; }
         let (at, len) = self.whereabouts();
         match p {
             Press::Play => self.player.play(),
-            Press::Pause => self.player.pause(),
+            Press::Pause | Press::Stop => self.player.pause(),
             Press::Toggle => self.player.toggle(),
-            Press::Stop => self.player.pause(),
             Press::Next => self.next(),
             Press::Previous => self.previous(),
             Press::Seek(ms) => self.seek_to(ms.clamp(0, len.max(0))),
@@ -95,12 +114,17 @@ impl Ui {
     }
 }
 
+/// The window, as Windows names it. None: it isn't there yet.
+#[cfg(windows)]
+pub(crate) fn handle(w: &slint::Window) -> Option<isize> {
+    use slint::winit_030::{winit::raw_window_handle::{HasWindowHandle, RawWindowHandle}, WinitWindowAccessor};
+    w.with_winit_window(|w| w.window_handle().ok().and_then(|h| match h.as_raw() { RawWindowHandle::Win32(h) => Some(h.hwnd.get()), _ => None })).flatten()
+}
+
 // ---------------------------------------------------------------------------------------------- Windows
 
 #[cfg(windows)]
 mod system {
-    use slint::winit_030::{winit, WinitWindowAccessor};
-    use slint::ComponentHandle;
     use windows::core::{factory, HSTRING};
     use windows::Foundation::{TypedEventHandler, Uri};
     use windows::Media::{MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls, SystemMediaTransportControlsButton as Button, SystemMediaTransportControlsButtonPressedEventArgs};
@@ -109,14 +133,12 @@ mod system {
     use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 
     use super::{pressed, Card, Press};
-    use crate::AppWindow;
 
     pub struct Controls { to: SystemMediaTransportControls, token: i64, shown: Option<(String, String, String, bool)> }
 
     impl Controls {
-        pub fn new(w: &AppWindow) -> Result<Self, Option<String>> {
-            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            let hwnd = w.window().with_winit_window(|w| w.window_handle().ok().and_then(|h| match h.as_raw() { RawWindowHandle::Win32(h) => Some(h.hwnd.get()), _ => None })).flatten().ok_or(None)?;
+        pub fn new(w: &slint::Window) -> Result<Self, Option<String>> {
+            let hwnd = super::handle(w).ok_or(None)?;
             Self::at(HWND(hwnd as *mut core::ffi::c_void)).map_err(|e| Some(e.to_string()))
         }
 
@@ -194,7 +216,6 @@ mod system {
 
     use super::bus::{Msg, Out, Val};
     use super::{pressed, Card, Press};
-    use crate::AppWindow;
 
     #[derive(Default)]
     struct Now { card: Option<Card>, pos: i64, at: Option<Instant>, speed: f64, n: u64 }
@@ -240,7 +261,7 @@ mod system {
     }
 
     impl Controls {
-        pub fn new(_: &AppWindow) -> Result<Self, Option<String>> { Self::begin().map_err(|e| Some(e.to_string())) }
+        pub fn new(_: &slint::Window) -> Result<Self, Option<String>> { Self::begin().map_err(|e| Some(e.to_string())) }
 
         fn begin() -> std::io::Result<Self> {
             let s = connect()?;
@@ -506,7 +527,6 @@ mod system {
     use std::sync::Once;
 
     use super::{pressed, Card, Press};
-    use crate::AppWindow;
 
     type Id = *mut c_void;
     type Sel = *const c_void;
@@ -581,7 +601,7 @@ mod system {
     pub struct Controls;
 
     impl Controls {
-        pub fn new(_: &AppWindow) -> Result<Self, Option<String>> {
+        pub fn new(_: &slint::Window) -> Result<Self, Option<String>> {
             if class("MPNowPlayingInfoCenter").is_null() { return Err(Some("not on this Mac".into())); }
             listen();
             Ok(Self)
@@ -620,7 +640,7 @@ mod system {
 mod system {
     pub struct Controls;
     impl Controls {
-        pub fn new(_: &crate::AppWindow) -> Result<Self, Option<String>> { Err(Some("not on this system".into())) }
+        pub fn new(_: &slint::Window) -> Result<Self, Option<String>> { Err(Some("not on this system".into())) }
         pub fn show(&mut self, _: Option<&super::Card>, _: i64, _: f64) -> Result<(), String> { Ok(()) }
     }
 }

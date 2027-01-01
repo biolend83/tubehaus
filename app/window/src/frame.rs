@@ -12,23 +12,28 @@ use crate::{bg, engine, keep, now_secs, trs, with, AppWindow, Ask, Nav, Popup, S
 /// How the window was before it became the small one.
 struct Before { size: PhysicalSize, at: PhysicalPosition, big: bool }
 
+/// A title bar as it was last told to be: its colour, dark or not, the theme's mode.
+pub(crate) type Bar = Option<(u32, bool, i32)>;
+
 #[derive(Default)]
 pub struct Frame {
     /// the pages Back came from
     pub forward: Vec<Screen>,
     before: Option<Before>,
     /// the title bar's colour as it was last told
-    bar: Option<(u32, bool, i32)>,
+    bar: Bar,
     /// the subscriptions' newest, for the bell
     news: Vec<Video>,
     news_due: Option<Instant>,
     /// a scroll by keys under way: how much is left of it
     gliding: f32,
+    /// ... in the music window
+    of_music: bool,
     /// the first start's questions were asked, in this run
     welcomed: bool,
 }
 
-const SMALL: (u32, u32) = (480, 300);
+const SMALL: (f32, f32) = (480.0, 300.0);
 /// The bell looks this far back.
 const TWO_WEEKS: i64 = 14 * 86_400;
 
@@ -47,7 +52,7 @@ impl Ui {
     /// None: not one of these.
     pub fn frame_key(&mut self, k: &str, shift: bool, ctrl: bool) -> Option<bool> {
         let page = self.w.global::<Nav>().get_page();
-        let plays = matches!(page.as_str(), "watch" | "shorts" | "now-playing");
+        let plays = matches!(page.as_str(), "watch" | "shorts");
         match k {
             "\u{1b}" => { self.escape(); return Some(true); }
             "q" | "Q" if ctrl => { let _ = slint::quit_event_loop(); return Some(true); }
@@ -99,11 +104,14 @@ impl Ui {
         }
     }
 
-    /// Moves the page by `by` as the wheel would, in a short glide.
-    fn glide(&mut self, by: f32) {
+    fn glide(&mut self, by: f32) { self.glide_in(by, false); }
+
+    /// Moves the page by `by` as the wheel would, in a short glide. `music`: the music window's.
+    pub(crate) fn glide_in(&mut self, by: f32, music: bool) {
         let running = self.fr.gliding != 0.0;
-        // the other way: what was left of the first is forgotten
-        if self.fr.gliding * by < 0.0 { self.fr.gliding = 0.0; }
+        // the other way, or in the other window: what was left of the first is forgotten
+        if self.fr.gliding * by < 0.0 || self.fr.of_music != music { self.fr.gliding = 0.0; }
+        self.fr.of_music = music;
         self.fr.gliding += by;
         if self.w.global::<Theme>().get_motion() <= 0.0 { let all = std::mem::take(&mut self.fr.gliding); self.wheel(all); return; }
         if !running { glide_on(); }
@@ -111,35 +119,18 @@ impl Ui {
 
     /// The wheel over the page. (Later: this may be a key's callback, and the page's own come out of it.)
     fn wheel(&self, by: f32) {
-        let w = self.w.clone_strong();
-        let s = w.window().size().to_logical(w.window().scale_factor());
-        let at = slint::LogicalPosition::new(s.width * 0.6, s.height * 0.6);
+        let (main, music) = (self.w.as_weak(), self.fr.of_music.then(|| self.music.w.as_weak()));
         slint::Timer::single_shot(Duration::ZERO, move || {
-            let _ = w.window().try_dispatch_event(slint::platform::WindowEvent::PointerScrolled { position: at, delta_x: 0.0, delta_y: -by });
+            let roll = |w: &slint::Window, x: f32, y: f32| {
+                let s = w.size().to_logical(w.scale_factor());
+                let _ = w.try_dispatch_event(slint::platform::WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(s.width * x, s.height * y), delta_x: 0.0, delta_y: -by });
+            };
+            // (in the music window the queue may be at the right)
+            match music { Some(w) => if let Some(w) = w.upgrade() { roll(w.window(), 0.45, 0.5); }, None => if let Some(w) = main.upgrade() { roll(w.window(), 0.6, 0.6); } }
         });
     }
 
-    // ------------------------------------------------------------------ the title bar
-    /// The window's own bar (its name, its three buttons) in the page's colour, so it lines up with the top bar under it.
-    fn paint_bar(&mut self) {
-        let (colour, dark, mode) = {
-            let th = self.w.global::<Theme>();
-            (th.get_bg(), th.get_dark(), th.get_mode())
-        };
-        let now = (colour.as_argb_encoded(), dark, mode);
-        if self.fr.bar == Some(now) || !self.w.window().is_visible() { return; }
-        let told = self.w.window().with_winit_window(|w| {
-            // (following the system it is left to it, or the system's change would never be heard of)
-            w.set_theme(if mode == 0 { None } else if dark { Some(winit::window::Theme::Dark) } else { Some(winit::window::Theme::Light) });
-            #[cfg(windows)]
-            {
-                use winit::platform::windows::{Color, WindowExtWindows};
-                w.set_title_background_color(Some(Color::from_rgb(colour.red(), colour.green(), colour.blue())));
-                w.set_title_text_color(if dark { Color::from_rgb(0xf1, 0xf1, 0xf1) } else { Color::from_rgb(0x0f, 0x0f, 0x0f) });
-            }
-        });
-        if told.is_some() { self.fr.bar = Some(now); }
-    }
+    fn paint_bar(&mut self) { paint(self.w.window(), &self.w.global::<Theme>(), &mut self.fr.bar); }
 
     // ------------------------------------------------------------------ the small window
     pub fn is_small(&self) -> bool { self.fr.before.is_some() }
@@ -148,7 +139,7 @@ impl Ui {
     pub fn small_window(&mut self, on: bool) {
         if on == self.is_small() { return; }
         if on {
-            if self.player.stream().is_none() || self.music.playing_song { return; }
+            if self.player.stream().is_none() { return; }
             if self.w.global::<Nav>().get_full_screen() { self.set_full(false); }
             let win = self.w.window();
             let big = win.is_maximized();
@@ -156,21 +147,11 @@ impl Ui {
             // (still as large as the screen at this moment: its own size is the one it had before that)
             let own = if big { self.normal_place() } else { None };
             let before = match own { Some([x, y, w, h]) => Before { size: PhysicalSize::new(w as u32, h as u32), at: PhysicalPosition::new(x as i32, y as i32), big }, None => Before { size: win.size(), at: win.position(), big } };
-            let kept = keep::part("small");
-            let n = |k: &str| kept[k].as_i64();
-            let scale = win.scale_factor();
-            let size = match (n("w"), n("h")) { (Some(w), Some(h)) if w > 150 && h > 100 => PhysicalSize::new(w as u32, h as u32), _ => PhysicalSize::new((SMALL.0 as f32 * scale) as u32, (SMALL.1 as f32 * scale) as u32) };
-            let screen = win.with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size()))).flatten();
-            let corner = screen.map(|(p, s)| PhysicalPosition::new(p.x + s.width as i32 - size.width as i32 - (24.0 * scale) as i32, p.y + s.height as i32 - size.height as i32 - (72.0 * scale) as i32));
-            // where it was put last time, if that is still on this screen
-            let had = match (n("x"), n("y"), screen) {
-                (Some(x), Some(y), Some((p, s))) if x + 40 > p.x as i64 && y + 40 > p.y as i64 && x + 40 < p.x as i64 + s.width as i64 && y + 40 < p.y as i64 + s.height as i64 => Some(PhysicalPosition::new(x as i32, y as i32)),
-                _ => None,
-            };
+            let (size, at) = small_place(win, "small", SMALL, (24, 72));
             self.fr.before = Some(before);
             self.w.global::<Nav>().set_small(true);
             self.w.window().set_size(size);
-            if let Some(at) = had.or(corner) { self.w.window().set_position(at); }
+            if let Some(at) = at { self.w.window().set_position(at); }
             return;
         }
         let Some(b) = self.fr.before.take() else { return };
@@ -268,6 +249,41 @@ impl Ui {
             if k == "import" || k == "takeout" { u.go(Screen::Settings("data".into())); u.pref_item(k); }
         });
     }
+}
+
+/// A window's own bar (its name, its three buttons) in the page's colour, so it lines up with what is under it.
+pub(crate) fn paint(win: &slint::Window, th: &Theme<'_>, had: &mut Bar) {
+    let (colour, dark, mode) = (th.get_bg(), th.get_dark(), th.get_mode());
+    let now = (colour.as_argb_encoded(), dark, mode);
+    if *had == Some(now) || !win.is_visible() { return; }
+    let told = win.with_winit_window(|w| {
+        // (following the system it is left to it, or the system's change would never be heard of)
+        w.set_theme(if mode == 0 { None } else if dark { Some(winit::window::Theme::Dark) } else { Some(winit::window::Theme::Light) });
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::{Color, WindowExtWindows};
+            w.set_title_background_color(Some(Color::from_rgb(colour.red(), colour.green(), colour.blue())));
+            w.set_title_text_color(if dark { Color::from_rgb(0xf1, 0xf1, 0xf1) } else { Color::from_rgb(0x0f, 0x0f, 0x0f) });
+        }
+    });
+    if told.is_some() { *had = Some(now); }
+}
+
+/// How large a small window is, and where: as it was left ([kept]), if that is still on this screen; or in its corner,
+/// so far from the right and from the bottom.
+pub(crate) fn small_place(win: &slint::Window, kept: &str, size: (f32, f32), edge: (i32, i32)) -> (PhysicalSize, Option<PhysicalPosition>) {
+    let kept = keep::part(kept);
+    let n = |k: &str| kept[k].as_i64();
+    let scale = win.scale_factor();
+    let to = |px: i32| (px as f32 * scale) as i32;
+    let size = match (n("w"), n("h")) { (Some(w), Some(h)) if w > 150 && h > 100 => PhysicalSize::new(w as u32, h as u32), _ => PhysicalSize::new((size.0 * scale) as u32, (size.1 * scale) as u32) };
+    let Some((p, s)) = win.with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size()))).flatten() else { return (size, None) };
+    let on_it = |at: i64, from: i32, long: u32| at + 40 > i64::from(from) && at + 40 < i64::from(from) + i64::from(long);
+    let at = match (n("x"), n("y")) {
+        (Some(x), Some(y)) if on_it(x, p.x, s.width) && on_it(y, p.y, s.height) => PhysicalPosition::new(x as i32, y as i32),
+        _ => PhysicalPosition::new(p.x + s.width as i32 - size.width as i32 - to(edge.0), p.y + s.height as i32 - size.height as i32 - to(edge.1)),
+    };
+    (size, Some(at))
 }
 
 /// One step of a glide, and the next in a moment: about a sixth of a second for all of it.

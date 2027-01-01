@@ -875,6 +875,15 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
             let v = if a["video"].is_object() { meta(&a["video"]) } else { Value::Null };
             tell("pl/new", json!({ "title": s("title"), "video": v, "music": yes(&a["music"]) })).map(|r| r["id"].clone())
         }
+        "newMusicList" => {
+            let all: Vec<Value> = list(&a["videos"]).iter().take(1000).map(meta).collect();
+            let made = engine::post_to(&engine::place(), "/api/p/yt/pl/new", &json!({ "title": s("title"), "music": true, "items": all }), LONG)?;
+            let id = str(&made["id"]).to_owned();
+            // (a server from before this takes them one by one)
+            for v in all.iter().skip(int(&made["playlist"]["count"]).max(0) as usize) { engine::post_to(&engine::place(), "/api/p/yt/list", &json!({ "list": id, "video": v, "on": true }), SHORT)?; }
+            stale();
+            Ok(id.into())
+        }
         "renamePlaylist" => tell("pl/rename", json!({ "id": s("id"), "title": s("title") })),
         "deletePlaylist" => tell("pl/del", json!({ "id": s("id") })),
         "movePlaylistItem" => tell("pl/move", json!({ "id": s("id"), "from": int(&a["from"]), "to": int(&a["to"]) })),

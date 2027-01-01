@@ -1,0 +1,104 @@
+// What opens over a window: a menu, a question. Both windows have them (app.slint, musicwin.slint), each its own.
+
+import { Theme } from "theme.slint";
+import { T, PillButton, DropItem } from "parts.slint";
+import { MenuOption } from "watch.slint";
+
+/** a menu by a video, a song or a button: the choices, at where it was opened */
+export global Popup {
+    in-out property <bool> open;
+    in-out property <length> at-x;
+    in-out property <length> at-y;
+    in-out property <[MenuOption]> items;
+    callback chose(string);
+}
+
+/** a question with a line to type in (a new playlist's name) or just Yes and Cancel */
+export global Ask {
+    in-out property <bool> open;
+    in-out property <string> title;
+    in-out property <string> text;
+    in-out property <bool> has-input;
+    in-out property <string> input;
+    in-out property <string> ok;
+    in-out property <bool> danger;
+    // the second button's name, "" for Cancel
+    in-out property <string> cancel;
+    callback done(bool);
+}
+
+/** the menu, over the whole window it is in */
+export component PopupBox inherits Rectangle {
+    property <bool> on;
+    init => { self.on = true; }
+    TouchArea { clicked => { Popup.open = false; } pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Popup.open = false; } } }
+    menu := Rectangle {
+        x: min(Popup.at-x, root.width - self.width - 8px);
+        y: Popup.at-y + self.height > root.height - 8px ? max(8px, Popup.at-y - self.height) : Popup.at-y;
+        // as Material's drop-down menu: words only, 48 tall, 112 to 280 wide, a soft shadow and no border
+        width: clamp(mcol.preferred-width, 112px, 280px);
+        // (longer than the window, as with many playlists: it scrolls)
+        height: min(mcol.preferred-height, root.height - 16px);
+        clip: true;
+        border-radius: 12px;
+        background: Theme.surface-container;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000040;
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: 120ms * Theme.motion; }
+        Flickable {
+            content-height: mcol.preferred-height;
+            mcol := VerticalLayout {
+                width: menu.width;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                for it in Popup.items: DropItem { label: it.label; on: it.on; clicked => { Popup.open = false; Popup.chose(it.key); } }
+            }
+        }
+    }
+}
+
+/** the question, over the whole window it is in */
+export component AskBox inherits Rectangle {
+    property <bool> on;
+    init => { self.on = true; }
+    opacity: on ? 1 : 0;
+    animate opacity { duration: 160ms * Theme.motion; }
+    background: Theme.scrim;
+    TouchArea { }
+    Rectangle {
+        width: min(440px, root.width - 48px);
+        height: acol.preferred-height;
+        border-radius: 28px;
+        background: Theme.surface-container;
+        acol := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text { text: Ask.title; font-size: 22px; font-weight: 700; color: Theme.on-surface; wrap: word-wrap; }
+            if Ask.text != "": Text { text: Ask.text; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; }
+            if Ask.has-input: Rectangle {
+                height: 48px;
+                border-radius: 8px;
+                border-width: 2px;
+                border-color: Theme.primary;
+                ain := TextInput {
+                    x: 12px; width: parent.width - 24px;
+                    text <=> Ask.input;
+                    color: Theme.on-surface;
+                    font-size: 16px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    init => { self.focus(); self.select-all(); }
+                    accepted => { Ask.open = false; Ask.done(true); }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                PillButton { label: Ask.cancel != "" ? Ask.cancel : T.tr("Cancel"); clicked => { Ask.open = false; Ask.done(false); } }
+                PillButton { label: Ask.ok; filled: true; fill: Ask.danger ? Theme.error : Theme.on-surface; clicked => { Ask.open = false; Ask.done(true); } }
+            }
+        }
+    }
+}

@@ -37,6 +37,8 @@ if (process.platform === "win32") {
   cpSync(join(from, "TubeHaus/tubehaus.png"), to("usr/share/icons/hicolor/512x512/apps/tubehaus-next.png"));
   writeFileSync(to("usr/share/applications/tubehaus-next.desktop"), readFileSync(join(from, "TubeHaus/tubehaus.desktop"), "utf8")
     .replace("Name=TubeHaus", "Name=TubeHaus Next").replace("Exec=tubehaus ", "Exec=tubehaus-next ").replace("Icon=tubehaus", "Icon=tubehaus-next"));
+  cpSync(join(from, "TubeHaus/tubehaus-music.png"), to("usr/share/icons/hicolor/512x512/apps/tubehaus-music.png"));
+  writeFileSync(to("usr/share/applications/tubehaus-music.desktop"), readFileSync(join(from, "TubeHaus/tubehaus-music.desktop"), "utf8").replace("Exec=tubehaus ", "Exec=tubehaus-next "));
   writeFileSync(to("DEBIAN/control"), `Package: tubehaus-next
 Version: ${version.replace("-", "~")}
 Architecture: ${chip === "x64" ? "amd64" : "arm64"}

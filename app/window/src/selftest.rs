@@ -34,8 +34,10 @@ impl SelfTest {
     }
 }
 
-fn shot(u: &Ui, out: &PathBuf, name: &str) -> bool {
-    let Ok(px) = u.w.window().take_snapshot() else { return false };
+fn shot(u: &Ui, out: &PathBuf, name: &str) -> bool { shot_of(u.w.window(), out, name) }
+
+fn shot_of(w: &slint::Window, out: &PathBuf, name: &str) -> bool {
+    let Ok(px) = w.take_snapshot() else { return false };
     let img = image::RgbaImage::from_raw(px.width(), px.height(), px.as_bytes().to_vec());
     img.map(|i| i.save(out.join(name)).is_ok()).unwrap_or(false)
 }
@@ -199,15 +201,17 @@ pub fn step(u: &mut Ui) {
             if since > Duration::from_secs(5) {
                 let ok = shot(u, &t.out, "4-library.png");
                 note(&mut t, "library", json!({ "rows": u.w.global::<Lists>().get_items().row_count(), "shot": ok, "mini": u.w.global::<crate::Mini>().get_shown() }));
-                u.go(Screen::Music);
+                u.music_open(None);
                 t.step = 4;
                 t.at = Instant::now();
             }
         }
         4 => {
             if since > Duration::from_secs(4) {
-                let ok = shot(u, &t.out, "5-music.png");
-                note(&mut t, "music", json!({ "shot": ok, "page": u.w.global::<crate::Music>().get_page().to_string() }));
+                let ok = shot_of(u.music.w.window(), &t.out, "5-music.png");
+                let (page, rows) = { let m = u.music.w.global::<crate::Music>(); (m.get_page().to_string(), m.get_rows().row_count()) };
+                note(&mut t, "music", json!({ "shot": ok, "page": page, "rows": rows }));
+                u.music_close();
                 // the light theme, on Home
                 u.patch(json!({ "dark": 1 }));
                 u.go(Screen::Home);

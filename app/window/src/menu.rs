@@ -47,7 +47,6 @@ impl Ui {
         let Some(s) = self.player.stream() else { return };
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         let m = &self.watch.menu;
-        let music = self.music.playing_song;
         let codec = self.player.want().codec;
         let mut families: Vec<&str> = s.video.iter().map(|f| f.family()).collect();
         families.sort(); families.dedup();
@@ -58,17 +57,17 @@ impl Ui {
         if p.get_audio_options().iter().count() > 1 { r.push(row("audio", "volume-up", "Audio track", p.get_audio_now().to_string())); }
         if !s.captions.is_empty() {
             r.push(row("captions", "closed-caption-fill", "Captions", p.get_caption_now().to_string()));
-            if !music { r.push(row("transcript", "transcript", "Transcript", String::new())); }
+            r.push(row("transcript", "transcript", "Transcript", String::new()));
         }
         r.push(head("Playback"));
         r.push(row("speed", "speed", "Speed", p.get_speed_now().to_string()));
-        if p.get_full() && !music {
+        if p.get_full() {
             let f = FITS.iter().find(|x| x.0 == self.fit_key()).map(|x| trs(x.1)).unwrap_or_default();
             r.push(row("fit", "fullscreen", "Fit to screen", f));
         }
-        if !music { r.push(row("dim", "brightness-medium-fill", "Dim screen", if m.dim > 0.0 { format!("{}%", (m.dim * 100.0).round() as i32) } else { trs("Off") })); }
+        r.push(row("dim", "brightness-medium-fill", "Dim screen", if m.dim > 0.0 { format!("{}%", (m.dim * 100.0).round() as i32) } else { trs("Off") }));
         r.push(row("loop", "replay", "Loop video", trs(if p.get_loop() { "On" } else { "Off" })));
-        if !music && !s.audio.is_empty() && !s.live { r.push(row("audioOnly", "music", "Audio only", trs(if m.audio_only { "On" } else { "Off" }))); }
+        if !s.audio.is_empty() && !s.live { r.push(row("audioOnly", "music", "Audio only", trs(if m.audio_only { "On" } else { "Off" }))); }
         r.push(row("ab", "swap-vert", "A-B repeat", match (m.ab_a, m.ab_b) {
             (Some(a), Some(b)) => format!("{}–{}", dur(a / 1000), dur(b / 1000)),
             (Some(a), None) => format!("A {}", dur(a / 1000)),
@@ -80,7 +79,7 @@ impl Ui {
             Some(Sleep::At(t)) => trs("{n} min left").replace("{n}", &(t.saturating_duration_since(Instant::now()).as_secs() / 60 + 1).to_string()),
             None => trs("Off"),
         }));
-        r.push(row("sound", "tune", "Sound & equalizer", trs(if self.settings["soundNorm"].as_bool().unwrap_or(true) { "Loudness matching" } else { "Off" })));
+        r.push(row("sound", "tune", "Sound & equalizer", trs(if self.flag("soundVideo") && self.flag("eqOn") { "Equalizer" } else if self.settings["soundNorm"].as_bool().unwrap_or(true) { "Loudness matching" } else { "Off" })));
         r.push(head("More"));
         r.push(row("stats", "bolt", "Stats for nerds", String::new()));
         p.set_rows(model(r));
@@ -153,7 +152,7 @@ impl Ui {
                 self.w.global::<Watch>().set_transcript_open(true);
                 p.set_menu("".into());
             }
-            "sound" => { p.set_menu("".into()); self.go(Screen::Settings("player".into())); }
+            "sound" => { p.set_menu("".into()); self.w.global::<crate::Tone>().set_open(true); }
             "stats" => { p.set_menu("stats".into()); self.fill_stats(); }
             _ => {}
         }

@@ -13,6 +13,7 @@ use crate::icons::icon;
 use crate::models::{Details, Video};
 use crate::more::{file_name, join, size};
 use crate::pages::AskFor;
+use crate::playing::Press;
 use crate::{AppTray, AppWindow, Ask, Img, Nav, Order, Player, SaveItem, Saves, Screen, Sheet, SheetRow, Side, SideLine, Slot, Ui, Watch};
 use crate::{bg, bridge, engine, keep, now_secs, tr, trs, with};
 
@@ -137,17 +138,41 @@ pub fn pick<T: 'static>(asked: impl std::future::Future<Output = Option<T>> + 's
 
 // ---------------------------------------------------------------------------------------------- where the window is
 
-fn place_file() -> std::path::PathBuf { crate::data_dir().join("place.txt") }
+const PLACE: &str = "place.txt";
+/// What is asked for when TubeHaus Music is to open, and nothing else.
+pub const MUSIC: &str = "/music";
 
-/// As it was left. Before it is shown.
-pub fn place_window(w: &AppWindow) {
-    let Ok(t) = std::fs::read_to_string(place_file()) else { return };
+/// As it was left. Before it is shown. True: over all of the screen.
+pub fn place_window(w: &slint::Window, file: &str) -> bool {
+    let Ok(t) = std::fs::read_to_string(crate::data_dir().join(file)) else { return false };
     let n: Vec<i64> = t.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-    let [x, y, wide, high, big] = n[..] else { return };
-    if wide < 200 || high < 200 { return; }
-    w.window().set_size(slint::PhysicalSize::new(wide as u32, high as u32));
-    w.window().set_position(slint::PhysicalPosition::new(x as i32, y as i32));
-    if big == 1 { w.window().set_maximized(true); }
+    let [x, y, wide, high, big] = n[..] else { return false };
+    if wide < 200 || high < 200 { return false; }
+    w.set_size(slint::PhysicalSize::new(wide as u32, high as u32));
+    w.set_position(slint::PhysicalPosition::new(x as i32, y as i32));
+    if big == 1 { w.set_maximized(true); }
+    big == 1
+}
+
+pub fn write_place(file: &str, [x, y, w, h]: [i64; 4], big: bool) {
+    if let Err(e) = std::fs::write(crate::data_dir().join(file), format!("{x} {y} {w} {h} {}", i32::from(big))) { bridge::note(&format!("{file}: {e}")); }
+}
+
+/// The screen it was on may be gone: then it comes to the first one.
+pub fn on_a_screen(w: &slint::Window, [x, y, wide, _]: [i64; 4]) {
+    use slint::winit_030::WinitWindowAccessor;
+    let to = w.with_winit_window(|w| {
+        let mut first = None;
+        for m in w.available_monitors() {
+            let (p, s) = (m.position(), m.size());
+            let (l, t, r, b) = (i64::from(p.x), i64::from(p.y), i64::from(p.x) + i64::from(s.width), i64::from(p.y) + i64::from(s.height));
+            // (its bar can be taken hold of)
+            if x + wide > l + 80 && x < r - 80 && y >= t - 20 && y < b - 60 { return None; }
+            first.get_or_insert((l + 60, t + 60));
+        }
+        first
+    });
+    if let Some(Some((x, y))) = to { w.set_position(slint::PhysicalPosition::new(x as i32, y as i32)); }
 }
 
 impl Ui {
@@ -159,36 +184,13 @@ impl Ui {
             let (p, s) = (w.position(), w.size());
             if s.width > 200 && s.height > 200 { self.ex.place = Some([p.x.into(), p.y.into(), s.width.into(), s.height.into()]); }
         }
-        if !self.ex.checked { self.ex.checked = true; self.on_a_screen(); }
-    }
-
-    /// The screen it was on may be gone: then it comes to the first one.
-    fn on_a_screen(&self) {
-        use slint::winit_030::WinitWindowAccessor;
-        let Some([x, y, wide, _]) = self.ex.place else { return };
-        let to = self.w.window().with_winit_window(|w| {
-            let mut all = w.available_monitors().peekable();
-            all.peek()?;
-            let mut first = None;
-            for m in all {
-                let (p, s) = (m.position(), m.size());
-                let (l, t, r, b) = (i64::from(p.x), i64::from(p.y), i64::from(p.x) + i64::from(s.width), i64::from(p.y) + i64::from(s.height));
-                // (its bar can be taken hold of)
-                if x + wide > l + 80 && x < r - 80 && y >= t - 20 && y < b - 60 { return None; }
-                first.get_or_insert((l + 60, t + 60));
-            }
-            first
-        });
-        if let Some(Some((x, y))) = to { self.w.window().set_position(slint::PhysicalPosition::new(x as i32, y as i32)); }
+        if !self.ex.checked { self.ex.checked = true; if let Some(p) = self.ex.place { on_a_screen(w, p); } }
     }
 
     /// Where it was before it filled the screen.
     pub fn normal_place(&self) -> Option<[i64; 4]> { self.ex.place }
 
-    pub fn keep_place(&mut self) {
-        let Some([x, y, w, h]) = self.ex.place else { return };
-        if let Err(e) = std::fs::write(place_file(), format!("{x} {y} {w} {h} {}", i32::from(self.ex.big))) { bridge::note(&format!("place: {e}")); }
-    }
+    pub fn keep_place(&mut self) { if let Some(p) = self.ex.place { write_place(PLACE, p, self.ex.big); } }
 
     /// The window in front, wherever it was.
     pub fn come(&mut self) {
@@ -196,6 +198,8 @@ impl Ui {
         if let Err(e) = self.w.show() { bridge::note(&format!("show: {e}")); }
         self.w.window().set_minimized(false);
         let _ = self.w.window().with_winit_window(|w| w.focus_window());
+        // (only the music was there until now)
+        if self.stack.is_empty() { self.first_page(); self.welcome(); }
     }
 
     /// Its close button: with the icon beside the clock it only goes out of sight, and what plays goes on.
@@ -203,12 +207,16 @@ impl Ui {
         // (the small window's close button closes only that)
         if self.is_small() { self.small_window(false); return; }
         self.keep_place();
-        if self.ex.tray.is_some() { let _ = self.w.hide(); } else { let _ = slint::quit_event_loop(); }
+        if self.ex.tray.is_some() { let _ = self.w.hide(); return; }
+        // TubeHaus Music is open still: only the video ends
+        if self.music_shown() { self.player.pause(); let _ = self.w.hide(); return; }
+        let _ = slint::quit_event_loop();
     }
 
     // ------------------------------------------------------------------ the program
     pub fn obey(&mut self, o: Order) {
         match o {
+            Order::Open(at) if at == MUSIC => self.music_open(None),
             Order::Open(at) => { self.come(); self.open_at(&at); }
             Order::Tray(on) => self.tray(on),
             Order::End(again) => { AGAIN.store(again, Ordering::Relaxed); let _ = slint::quit_event_loop(); }
@@ -254,10 +262,17 @@ impl Ui {
 
     fn first(&mut self, asked: Option<String>) {
         self.pg.home_mode = self.num("homeStart", 0.0).clamp(0.0, 2.0) as u8;
+        // (this window's own page comes when the window does)
+        if asked.as_deref() == Some(MUSIC) || asked.is_none() && self.flag("openInMusic") {
+            // (started with the computer, it waits beside the clock)
+            if self.music_shown() { self.music_open(None); }
+            return;
+        }
         if let Some(a) = asked { self.open_at(&a); }
-        if self.stack.is_empty() && self.flag("openInMusic") { self.go(Screen::Music); }
-        if self.stack.is_empty() { self.go(if self.flag("homeOff") { Screen::Subs } else { Screen::Home }); }
+        if self.stack.is_empty() { self.first_page(); }
     }
+
+    fn first_page(&mut self) { self.go(if self.flag("homeOff") { Screen::Subs } else { Screen::Home }); }
 
     pub fn ask_desk(&mut self) { bg(|| engine::call_raw("desk", json!({})), |u, r| if let Ok(d) = r { u.desk_is(d); }); }
 
@@ -334,19 +349,21 @@ impl Ui {
     // ------------------------------------------------------------------ the icon beside the clock
     fn tray(&mut self, on: bool) {
         if !on {
-            if self.ex.tray.take().is_some() && !self.w.window().is_visible() { self.come(); }
+            if self.ex.tray.take().is_some() && !self.w.window().is_visible() && !self.music_shown() { self.come(); }
             return;
         }
         if self.ex.tray.is_some() { return; }
         match AppTray::new() {
             Ok(t) => {
                 t.set_open_label(tr("Open TubeHaus"));
+                t.set_music_label(tr("Open TubeHaus Music"));
                 t.set_play_label(tr("Play / pause"));
                 t.set_next_label(tr("Up next"));
                 t.set_quit_label(tr("Quit"));
                 t.on_open(|| with(|u| u.come()));
-                t.on_play(|| with(|u| if u.something_on() { u.player.toggle(); }));
-                t.on_next(|| with(|u| if u.something_on() { u.next(); }));
+                t.on_music(|| with(|u| u.music_open(None)));
+                t.on_play(|| with(|u| u.pressed(Press::Toggle)));
+                t.on_next(|| with(|u| u.pressed(Press::Next)));
                 t.on_quit(|| { let _ = slint::quit_event_loop(); });
                 if let Err(e) = t.show() { bridge::note(&format!("tray: {e}")); }
                 self.ex.tray = Some(t);
@@ -394,7 +411,7 @@ impl Ui {
         p.set_caption_scale((self.num("captionSize", 100.0) / 100.0).clamp(0.25, 4.0) as f32);
         p.set_caption_back((self.num("captionBg", 75.0) / 100.0).clamp(0.0, 1.0) as f32);
         p.set_caption_place(self.num("captionPos", 0.0) as i32);
-        self.w.global::<crate::Music>().set_lyrics_at((self.num("lyricsAt", 45.0) / 100.0).clamp(0.1, 0.9) as f32);
+        self.music.w.global::<crate::Music>().set_lyrics_at((self.num("lyricsAt", 45.0) / 100.0).clamp(0.1, 0.9) as f32);
         let away = engine::away().is_some();
         let s = self.w.global::<Side>();
         s.set_has_room(away);
@@ -1105,6 +1122,9 @@ impl Ui {
         self.pg.lib_sig = Default::default();
         self.refresh_store(true);
         self.fill_guide();
+        // (the song that plays plays on; the pages are the other place's)
+        self.music.stack.clear();
+        if self.music_shown() { self.music_go(crate::music::Page::Home); }
     }
 
     fn server_chosen(&mut self, k: &str) {
@@ -1121,7 +1141,6 @@ impl Ui {
                 u.go(Screen::Home);
             }),
             "home" => {
-                self.leave_song();
                 self.left_watch();
                 self.player.stop();
                 engine::go_away(None);

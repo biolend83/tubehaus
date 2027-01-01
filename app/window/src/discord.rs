@@ -66,28 +66,17 @@ impl Ui {
     }
 
     fn discord_now(&mut self) -> Value {
-        let Some(s) = self.player.stream() else {
-            // (between two songs: what was said stands a moment longer)
-            if self.music.playing_song && self.player.wants() && !self.steady.c.stopped() && !self.steady.c.waiting() { return self.discord.last.clone(); }
-            self.discord.paused = None;
-            return Value::Null;
-        };
-        let st = self.player.state();
-        if st.ended { return Value::Null; }
-        let playing = st.playing || st.buffering;
-        if playing { self.discord.paused = None; }
+        let Some(c) = self.card() else { self.discord.paused = None; return Value::Null };
+        // (between two songs: what was said stands a moment longer)
+        if c.music && !self.steady.c.loaded() && self.deck().wants() && !self.steady.c.stopped() && !self.steady.c.waiting() { return self.discord.last.clone(); }
+        if c.playing { self.discord.paused = None; }
         else if self.discord.paused.get_or_insert_with(Instant::now).elapsed() > LEFT { return Value::Null; }
-        let music = self.music.playing_song;
-        let speed = if music { 1.0 } else { self.player_speed_now() };
-        let (title, author, picture) = match &self.music.now {
-            Some(n) if music => (n.title.clone(), n.artist.clone(), n.art.clone()),
-            _ => (self.watch.video.title.clone(), self.watch.video.author.clone(), format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", s.id)),
-        };
-        if title.is_empty() { return Value::Null; }
-        let begun = now_secs() - (st.pos_ms as f64 / 1000.0 / speed.max(0.1)) as i64;
+        if c.title.is_empty() { return Value::Null; }
+        let (pos, speed) = if c.music { (self.song_place().0, 1.0) } else { (self.whereabouts().0, self.player_speed_now()) };
+        let begun = now_secs() - (pos as f64 / 1000.0 / speed.max(0.1)) as i64;
         // (a second's difference is the clock's, not a jump)
         if (begun - self.discord.start).abs() > 2 { self.discord.start = begun; }
-        activity(&title, &author, &picture, music, playing, self.discord.start, if s.live { 0 } else { st.len_ms / 1000 }, speed)
+        activity(&c.title, &c.author, &c.picture, c.music, c.playing, self.discord.start, c.len_ms / 1000, speed)
     }
 }
 

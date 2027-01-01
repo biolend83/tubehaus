@@ -359,10 +359,12 @@ export component SavePill inherits Rectangle {
 /** the icon beside the clock (its words are given: it doesn't share the window's) */
 export component AppTray inherits SystemTrayIcon {
     in property <string> open-label: "Open TubeHaus";
+    in property <string> music-label: "Open TubeHaus Music";
     in property <string> play-label: "Play / pause";
     in property <string> next-label: "Up next";
     in property <string> quit-label: "Quit";
     callback open();
+    callback music();
     callback play();
     callback next();
     callback quit();
@@ -372,6 +374,7 @@ export component AppTray inherits SystemTrayIcon {
     clicked => { root.open(); }
     Menu {
         MenuItem { title: root.open-label; activated => { root.open(); } }
+        MenuItem { title: root.music-label; activated => { root.music(); } }
         MenuSeparator { }
         MenuItem { title: root.play-label; activated => { root.play(); } }
         MenuItem { title: root.next-label; activated => { root.next(); } }

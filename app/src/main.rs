@@ -99,13 +99,13 @@ fn listen(data: &std::path::Path) -> std::io::Result<TcpListener> {
     Ok(on)
 }
 
-/// tubehaus://, and YouTube's own links
+/// What is to be opened: a video (tubehaus://, and YouTube's own links), or TubeHaus Music by itself (its shortcut's --music)
 fn link(args: impl Iterator<Item = String>) -> Option<String> {
     let id_at = |s: &str| {
         let id: String = s.chars().take_while(|c| c.is_ascii_alphanumeric() || "-_".contains(*c)).collect();
         (id.len() == 11).then(|| format!("/watch?v={id}"))
     };
-    args.skip(1).find_map(|a| ["?v=", "&v=", "youtu.be/", "/shorts/", "tubehaus://", "tubehaus:"].iter().find_map(|m| a.split_once(m).and_then(|(_, r)| id_at(r))))
+    args.skip(1).find_map(|a| if matches!(a.trim_end_matches('/'), "--music" | "/music" | "tubehaus:music" | "tubehaus://music") { Some("/music".to_owned()) } else { ["?v=", "&v=", "youtu.be/", "/shorts/", "tubehaus://", "tubehaus:"].iter().find_map(|m| a.split_once(m).and_then(|(_, r)| id_at(r))) })
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -152,6 +152,7 @@ mod tests {
         for s in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5", "https://youtu.be/dQw4w9WgXcQ?si=x", "tubehaus://dQw4w9WgXcQ", "https://youtube.com/shorts/dQw4w9WgXcQ"] {
             assert_eq!(go(s).as_deref(), Some("/watch?v=dQw4w9WgXcQ"), "{s}");
         }
+        for s in ["--music", "/music", "tubehaus://music", "tubehaus://music/"] { assert_eq!(go(s).as_deref(), Some("/music"), "{s}"); }
         assert_eq!(go("https://example.com/"), None);
         assert_eq!(go("tubehaus://nope"), None);
     }

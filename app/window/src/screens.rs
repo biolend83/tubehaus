@@ -1211,7 +1211,7 @@ impl Ui {
                 "queue" => {
                     let vs = self.local_videos(&id);
                     if vs.is_empty() { return; }
-                    if self.watch.video.id.is_empty() || self.music.playing_song {
+                    if self.watch.video.id.is_empty() {
                         let title = self.local_title(&id);
                         let first = vs[0].clone();
                         self.open_video(first, Some((vs, title, 0)));

@@ -93,7 +93,7 @@ struct Shared {
     paused: AtomicBool,
     /// one at a time: the person picks another video while this one is being opened again
     opening: Mutex<()>,
-    /// (there is one player, for as long as the program runs)
+    /// (there are three players, for as long as the program runs: one for videos, two for songs)
     bell: &'static Bell,
     /// the picture's shape (width / height) ×1000
     dar: AtomicI32,
@@ -103,6 +103,8 @@ struct Shared {
     loaded: AtomicBool,
     /// bumped per video: a frame of the one before isn't shown
     serial: AtomicU32,
+    /// it only ever has sound: nothing is drawn
+    sound: bool,
 }
 
 impl Shared {
@@ -140,11 +142,18 @@ impl Player {
     /// [frame] gets each new picture the processor drew (on the render thread); [redraw] asks for the window to be drawn,
     /// with the picture the card draws; [state] gets the state ten times a second (on the state thread)
     pub fn new(frame: impl Fn(Frame, u32) + Send + 'static, redraw: impl Fn() + Send + 'static, state: impl Fn(State) + Send + 'static) -> Player {
+        Self::made(frame, redraw, state, false)
+    }
+
+    /// One for songs: no picture, a volume of its own, and the screen may go dark meanwhile.
+    pub fn sound(state: impl Fn(State) + Send + 'static) -> Player { Self::made(|_, _| {}, || {}, state, true) }
+
+    fn made(frame: impl Fn(Frame, u32) + Send + 'static, redraw: impl Fn() + Send + 'static, state: impl Fn(State) + Send + 'static, sound: bool) -> Player {
         let sh = Arc::new(Shared {
-            view_w: AtomicI32::new(0), view_h: AtomicI32::new(0), fit: AtomicU8::new(0), draws: AtomicU8::new(PROCESSOR), odd: AtomicU32::new(0),
+            view_w: AtomicI32::new(0), view_h: AtomicI32::new(0), fit: AtomicU8::new(0), draws: AtomicU8::new(if sound { NOBODY } else { PROCESSOR }), odd: AtomicU32::new(0),
             asked: AtomicBool::new(false), paused: AtomicBool::new(false), bell: Box::leak(Box::<Bell>::default()), opening: Mutex::new(()), dar: AtomicI32::new(1778),
             light: AtomicBool::new(false), redraw: AtomicBool::new(true), closing: AtomicBool::new(false),
-            loaded: AtomicBool::new(false), serial: AtomicU32::new(0),
+            loaded: AtomicBool::new(false), serial: AtomicU32::new(0), sound,
         });
         let imp = Arc::new(imp::Thp::new());
         imp.when_due(sh.bell);
@@ -255,6 +264,10 @@ impl Player {
         VOL.store((v as f32).to_bits(), Ordering::Relaxed);
         self.imp.set_volume((v * boost() as f64).min(2.0));
     }
+    /// How loud a player of songs is: its own, apart from the videos' volume and boost.
+    pub fn set_gain(&self, v: f64) { self.imp.set_volume(v.clamp(0.0, 1.0)); }
+    /// Where it is this moment (ms), not when it was last looked at.
+    pub fn now_ms(&self) -> i64 { if self.sh.loaded.load(Ordering::Relaxed) { self.imp.state().pos_ms } else { 0 } }
     /// Volume boost (1 = off): the slider's volume times this, up to twice; not kept
     pub fn set_boost(&self, x: f32) {
         BOOST.store(x.to_bits(), Ordering::Relaxed);
@@ -479,7 +492,7 @@ impl Source {
 fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: impl Fn(State), reopen: Reopen) {
     let mut reported = String::new();
     // the screen stays on while a video plays (this thread asks for it, and lives as long as the player)
-    let mut awake = crate::awake::Awake::default();
+    let mut awake = crate::awake::Awake { dark: sh.sound, ..Default::default() };
     while !sh.closing.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));
         if !sh.loaded.load(Ordering::Relaxed) { awake.set(false); continue; }
@@ -540,7 +553,7 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
             };
             c.state.clone()
         };
-        awake.set(st.playing && st.first_frame);
+        awake.set(st.playing && (st.first_frame || sh.sound));
         state(st);
         // (unless another video took its place meanwhile)
         if let Some((pos, keep)) = again.filter(|_| sh.serial.load(Ordering::Relaxed) == serial) { open(&reopen.sh, &reopen.imp, &reopen.cur, pos, keep); }

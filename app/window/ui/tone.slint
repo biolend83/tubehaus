@@ -1,0 +1,99 @@
+// The equalizer and the rest of the sound, over the page: the same box in the music window and in TubeHaus's own
+// (Settings, and the player's menu). What it does: src/tone.rs.
+
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, IconButton, TextButton, Switch, Chip } from "parts.slint";
+import { Tone, Pull } from "music.slint";
+
+/** the equalizer */
+export component ToneBox inherits Rectangle {
+    background: Theme.scrim;
+    TouchArea { clicked => { Tone.open = false; } }
+    Rectangle {
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        width: min(680px, root.width - 32px);
+        height: min(col.preferred-height, root.height - 32px);
+        border-radius: Theme.r-l;
+        background: Theme.surface-container;
+        clip: true;
+        TouchArea { }
+        Flickable {
+            content-height: col.preferred-height;
+            col := VerticalLayout {
+                width: parent.width;
+                padding: 24px; spacing: 16px; alignment: start;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: T.tr("Equalizer"); font-size: 22px; font-weight: 800; color: Theme.on-surface; horizontal-stretch: 1; vertical-alignment: center; }
+                    TextButton { y: 2px; label: T.tr("Reset"); clicked => { Tone.reset(); } }
+                    Switch { y: 4px; checked: Tone.on; toggled(on) => { Tone.set-on(on); } }
+                    IconButton { d: Sym.close; tip: T.tr("Close"); clicked => { Tone.open = false; } }
+                }
+                // what they are called in this language differs in length: they go sideways
+                Flickable {
+                    height: 32px;
+                    content-width: sets.preferred-width;
+                    sets := HorizontalLayout {
+                        x: 0; width: self.preferred-width; alignment: start; spacing: 8px;
+                        for p[i] in Tone.presets: Chip { label: p; selected: Tone.preset == i; clicked => { Tone.pick-preset(i); } }
+                    }
+                }
+                HorizontalLayout {
+                    height: 220px; spacing: 4px;
+                    opacity: Tone.on ? 1 : 0.5;
+                    for g[i] in Tone.bands: Band { horizontal-stretch: 1; db: g; name: Tone.names[i]; moved(v) => { Tone.band(i, v); } }
+                }
+                Line { label: T.tr("Stereo width"); value: Tone.width + "%"; at: Tone.width / 200; picked(f) => { Tone.set-width(round(f * 20) * 10); } }
+                Line { label: T.tr("Balance"); value: Tone.balance == 0 ? "0" : Tone.balance < 0 ? T.tr("Left") + " " + (-Tone.balance) : T.tr("Right") + " " + Tone.balance; at: (Tone.balance + 100) / 200; picked(f) => { Tone.set-balance(round(f * 20) * 10 - 100); } }
+                Line { label: T.tr("Crossfade"); value: Tone.fade == 0 ? T.tr("Off") : Tone.fade + " s"; at: Tone.fade / 12; picked(f) => { Tone.set-fade(round(f * 12)); } }
+                On { label: T.tr("Same loudness for every song"); on: Tone.even; toggled(v) => { Tone.set-even(v); } }
+                On { label: T.tr("Night sound"); on: Tone.night; toggled(v) => { Tone.set-night(v); } }
+                On { label: T.tr("For videos too"); on: Tone.video; toggled(v) => { Tone.set-video(v); } }
+            }
+        }
+    }
+}
+
+component Band inherits Rectangle {
+    in property <float> db;
+    in property <string> name;
+    callback moved(float);
+    min-width: 32px;
+    property <length> line: root.height - 48px;
+    property <float> hand: clamp(12 - 24 * (ta.mouse-y / max(1px, root.line)), -12, 12);
+    Text { y: 0; height: 16px; width: 100%; text: round(db * 10) / 10; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: center; }
+    Rectangle {
+        y: 20px; height: root.line;
+        Rectangle { width: 4px; border-radius: 2px; background: Theme.on-surface.with-alpha(0.18); }
+        Rectangle { width: 4px; border-radius: 2px; background: Theme.accent; y: min(0.5, (12 - db) / 24) * parent.height; height: abs(db) / 24 * parent.height; }
+        Rectangle { width: 16px; height: 16px; border-radius: 8px; background: ta.has-hover || ta.pressed ? Theme.accent : Theme.on-surface; y: clamp((12 - db) / 24 * parent.height - 8px, 0px, parent.height - 16px); }
+        ta := TouchArea {
+            mouse-cursor: ns-resize;
+            moved => { root.moved(round(root.hand * 2) / 2); }
+            clicked => { root.moved(round(root.hand * 2) / 2); }
+            double-clicked => { root.moved(0); }
+        }
+    }
+    Text { y: root.height - 20px; height: 16px; width: 100%; text: name; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: center; }
+}
+
+component Line inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <float> at;
+    callback picked(float);
+    spacing: 16px;
+    Text { width: 150px; text: label; font-size: 14px; color: Theme.on-surface; vertical-alignment: center; overflow: elide; }
+    Pull { horizontal-stretch: 1; at: root.at; live: true; fill: Theme.accent; picked(f) => { root.picked(f); } wheel(d) => { root.picked(clamp(root.at + d, 0, 1)); } }
+    Text { width: 84px; text: value; font-size: 13px; color: Theme.on-surface-variant; horizontal-alignment: right; vertical-alignment: center; }
+}
+
+component On inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> on;
+    callback toggled(bool);
+    spacing: 16px;
+    Text { horizontal-stretch: 1; text: label; font-size: 14px; color: Theme.on-surface; vertical-alignment: center; wrap: word-wrap; }
+    Switch { checked: root.on; toggled(v) => { root.toggled(v); } }
+}

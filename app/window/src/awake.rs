@@ -1,9 +1,11 @@
-//! The screen doesn't go dark while a video plays.
+//! The screen doesn't go dark while a video plays, and the computer doesn't fall asleep while a song does.
 
 /// Asked for by one thread, which keeps it: Windows remembers it by the thread.
 #[derive(Default)]
 pub struct Awake {
     on: bool,
+    /// only sound plays: the computer stays awake, its screen may go dark
+    pub dark: bool,
     /// the system's small program that holds it (macOS, Linux) for as long as `cat` runs: until its input is closed, which
     /// happens here, or when this program ends
     #[cfg(not(windows))]
@@ -24,7 +26,7 @@ impl Awake {
         const CONTINUOUS: u32 = 0x8000_0000;
         const SYSTEM: u32 = 1;
         const DISPLAY: u32 = 2;
-        unsafe { SetThreadExecutionState(if on { CONTINUOUS | SYSTEM | DISPLAY } else { CONTINUOUS }) };
+        unsafe { SetThreadExecutionState(if !on { CONTINUOUS } else if self.dark { CONTINUOUS | SYSTEM } else { CONTINUOUS | SYSTEM | DISPLAY }) };
     }
 
     #[cfg(not(windows))]
@@ -33,11 +35,11 @@ impl Awake {
         if !on { return; }
         let mut c = if cfg!(target_os = "macos") {
             let mut c = std::process::Command::new("caffeinate");
-            c.args(["-d", "-i", "cat"]);
+            c.args(if self.dark { &["-i", "cat"][..] } else { &["-d", "-i", "cat"][..] });
             c
         } else {
             let mut c = std::process::Command::new("systemd-inhibit");
-            c.args(["--what=idle", "--who=TubeHaus", "--why=A video is playing", "cat"]);
+            c.args([if self.dark { "--what=sleep" } else { "--what=idle" }, "--who=TubeHaus", if self.dark { "--why=Music is playing" } else { "--why=A video is playing" }, "cat"]);
             c
         };
         use std::process::Stdio;

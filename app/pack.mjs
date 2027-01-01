@@ -49,6 +49,9 @@ ${text("CFBundleName", "TubeHaus")}${text("CFBundleIdentifier", "io.github.biole
 } else if (!win) {
   cpSync(icon, join(files, "tubehaus.png"));
   writeFileSync(join(files, "tubehaus.desktop"), "[Desktop Entry]\nType=Application\nName=TubeHaus\nComment=YouTube without ads or an account\nExec=tubehaus %u\nIcon=tubehaus\nCategories=AudioVideo;Video;Network;\nMimeType=x-scheme-handler/tubehaus;\n");
+  // the music window by itself
+  cpSync(join(app, "window/music.png"), join(files, "tubehaus-music.png"));
+  writeFileSync(join(files, "tubehaus-music.desktop"), "[Desktop Entry]\nType=Application\nName=TubeHaus Music\nComment=Music without ads or an account\nExec=tubehaus --music\nIcon=tubehaus-music\nCategories=AudioVideo;Audio;Player;\n");
 }
 
 const size = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(join(d, e.name)) : statSync(join(d, e.name)).size), 0);

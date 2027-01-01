@@ -51,6 +51,9 @@ Source: "{#From}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{autoprograms}\TubeHaus Next"; Filename: "{app}\TubeHaus.exe"
 Name: "{autodesktop}\TubeHaus Next"; Filename: "{app}\TubeHaus.exe"; Tasks: desktopicon
+; the music window by itself, with its own place on the taskbar (app/window/src/shortcut.rs gives the window the same name)
+Name: "{autoprograms}\TubeHaus Music"; Filename: "{app}\TubeHaus.exe"; Parameters: "--music"; IconFilename: "{app}\TubeHaus.exe"; IconIndex: 1; AppUserModelID: "TubeHaus.Music"
+Name: "{autodesktop}\TubeHaus Music"; Filename: "{app}\TubeHaus.exe"; Parameters: "--music"; IconFilename: "{app}\TubeHaus.exe"; IconIndex: 1; AppUserModelID: "TubeHaus.Music"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\tubehaus"; ValueType: string; ValueData: "URL:TubeHaus"; Flags: uninsdeletekey

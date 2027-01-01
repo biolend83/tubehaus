@@ -21,7 +21,7 @@ mod menu;
 mod models;
 mod more;
 mod music;
-mod musicmode;
+mod musicwin;
 mod pages;
 mod player;
 mod playing;
@@ -29,9 +29,11 @@ mod prefs;
 mod rich;
 mod screens;
 mod selftest;
+mod shortcut;
 mod steady;
 mod text;
 mod thumbs;
+mod tone;
 mod watch;
 
 use std::cell::RefCell;
@@ -66,17 +68,6 @@ pub enum Screen {
     Learned,
     Topic(String),
     Settings(String),
-    Music,
-    MusicSearch,
-    MusicLib,
-    MusicExplore,
-    /// a music playlist of yours
-    MusicPlaylist(String),
-    /// a playlist of YouTube Music's
-    MusicList { id: String, title: String },
-    Album(String),
-    Artist(String),
-    NowPlaying,
     /// what is being saved, what was, and the videos kept here
     Downloads,
 }
@@ -90,9 +81,6 @@ impl Screen {
             Screen::Local(_) => "local", Screen::History => "history", Screen::Playlists => "playlists",
             Screen::Library => "library", Screen::ManageSubs => "manage-subs", Screen::Stats => "stats",
             Screen::Learned => "learned", Screen::Topic(_) => "topic", Screen::Settings(_) => "settings",
-            Screen::Music => "music", Screen::MusicSearch => "music-search", Screen::MusicLib => "music-lib",
-            Screen::MusicExplore => "music-explore", Screen::MusicPlaylist(_) | Screen::MusicList { .. } => "music-list",
-            Screen::Album(_) => "album", Screen::Artist(_) => "artist", Screen::NowPlaying => "now-playing",
             Screen::Downloads => "downloads",
         }
     }
@@ -102,8 +90,6 @@ impl Screen {
             Screen::Local(k) if k == "wl" || k == "likes" => k.clone(),
             Screen::Local(_) | Screen::Playlist { .. } => "playlists".into(),
             Screen::Channel { id, .. } => id.clone(),
-            Screen::Album(_) | Screen::Artist(_) | Screen::MusicList { .. } => "music".into(),
-            Screen::MusicPlaylist(id) => id.clone(),
             Screen::Topic(_) | Screen::Search(_) | Screen::Watch(_) => String::new(),
             s => s.page().to_string(),
         }
@@ -132,8 +118,15 @@ pub enum Img {
     ListAvatar,
     WatchAvatar,
     ShortsAvatar,
+    /// the music window's pictures: a song of the page (its index, its id), a card, one of the queue, what the search box
+    /// suggests, the song that plays, the page's own
+    Song(usize, String),
+    Card(usize, String),
+    QueueSong(usize, String),
+    Hit(usize, String),
+    HitCard(usize, String),
+    NowCover(String),
     MusicCover,
-    NowCover,
     MiniCover,
     Preview,
     Resume,
@@ -147,7 +140,7 @@ pub enum Img {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Slot { List, Shorts, Related, Queue, Comments, Songs, Cards, MusicQueue, Guide, YouHist, YouLists, Saves, Side }
+pub enum Slot { List, Shorts, Related, Queue, Comments, Guide, YouHist, YouLists, Saves, Side }
 
 pub struct Ui {
     pub w: AppWindow,
@@ -198,12 +191,8 @@ pub struct Ui {
 
     // music
     pub music: music::MusicState,
-    pub mode: musicmode::Mode,
     /// the song that plays goes on, whatever happens (steady.rs)
     pub steady: steady::Steady,
-    pub songs: Rc<VecModel<SongItem>>,
-    pub cards: Rc<VecModel<CardItem>>,
-    pub music_queue_model: Rc<VecModel<SongItem>>,
 
     // settings
     pub pref_defs: Vec<prefs::Def>,
@@ -294,9 +283,11 @@ impl Ui {
     pub fn image(&self, url: &str, target: Img) {
         if url.is_empty() { return; }
         let watchy = matches!(&target, Img::Row(Slot::Related | Slot::Queue | Slot::Comments | Slot::Side, ..) | Img::WatchAvatar | Img::Preview);
-        let gen = if watchy { self.wgen } else { self.gen };
-        let lasting = matches!(&target, Img::MiniCover | Img::NowCover | Img::Row(Slot::Guide | Slot::MusicQueue, ..));
-        let full = matches!(&target, Img::Banner | Img::Preview);
+        let of_music = matches!(&target, Img::MusicCover);
+        let gen = if of_music { self.music.gen } else if watchy { self.wgen } else { self.gen };
+        // (these are put only where the same song, card or channel still is)
+        let lasting = matches!(&target, Img::MiniCover | Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::Row(Slot::Guide, ..));
+        let full = matches!(&target, Img::Banner | Img::Preview | Img::MusicCover | Img::NowCover(_));
         IMG_STAT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         {
             let k = match &target { Img::Row(s, ..) => format!("Row{s:?}"), t => format!("{t:?}").split('(').next().unwrap_or("").to_string() };
@@ -305,7 +296,7 @@ impl Ui {
         thumbs::load(thumbs::https(url), full, move |px| {
             IMG_STAT[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let _ = slint::invoke_from_event_loop(move || with(move |u| {
-                let now = if watchy { u.wgen } else { u.gen };
+                let now = if of_music { u.music.gen } else if watchy { u.wgen } else { u.gen };
                 if !lasting && now != gen { IMG_STAT[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed); return; }
                 IMG_STAT[3].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 u.put_image(target, Image::from_rgba8(px));
@@ -328,9 +319,6 @@ impl Ui {
                     Slot::Related => vi(&self.related),
                     Slot::Queue => vi(&self.queue_model),
                     Slot::Comments => set_row(&self.comments, i, |r| r.id.as_str() == id, |r| r.avatar = img.clone()),
-                    Slot::Songs => set_row(&self.songs, i, |r| r.id.as_str() == id, |r| r.cover = img.clone()),
-                    Slot::Cards => set_row(&self.cards, i, |r| r.id.as_str() == id, |r| r.art = img.clone()),
-                    Slot::MusicQueue => set_row(&self.music_queue_model, i, |r| r.id.as_str() == id, |r| r.cover = img.clone()),
                     Slot::Guide => set_row(&self.guide_subs, i, |r| r.id.as_str() == id, |r| r.avatar = img.clone()),
                     Slot::YouHist => vi(&self.pg.you_hist),
                     Slot::YouLists => vi(&self.pg.you_lists),
@@ -342,14 +330,7 @@ impl Ui {
             Img::ListAvatar => self.w.global::<Lists>().set_avatar(img),
             Img::WatchAvatar => self.w.global::<Watch>().set_avatar(img),
             Img::ShortsAvatar => self.w.global::<Shorts>().set_avatar(img),
-            Img::MusicCover => self.w.global::<Music>().set_cover(img),
-            Img::NowCover => {
-                let m_win = self.w.clone_strong(); let m = m_win.global::<Music>();
-                let mut n = m.get_now();
-                n.cover = img.clone();
-                m.set_now(n);
-                self.w.global::<Mini>().set_cover(img);
-            }
+            to @ (Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::MusicCover) => self.put_music_picture(&to, img),
             Img::MiniCover => self.w.global::<Mini>().set_cover(img),
             Img::Preview => self.w.global::<Player>().set_preview(img),
             Img::Featured => {
@@ -400,6 +381,8 @@ impl Ui {
         if let Ok(m) = engine::call_raw("music", json!({})) { self.music_data = m; }
         self.apply_settings();
         self.fill_guide();
+        let other_words = old_lang != self.settings["lang"];
+        if !other_words { self.music_store_changed(); }
         if old_lang != self.settings["lang"] {
             let lang = self.text("lang");
             let _ = engine::call_raw("setLang", json!({ "lang": if lang.is_empty() { "en".to_string() } else { lang } }));
@@ -407,11 +390,12 @@ impl Ui {
             // every text on screen again
             let s = self.stack.last().cloned().unwrap_or(Screen::Home);
             if !matches!(s, Screen::Watch(_)) { self.show(s); }
+            self.music_again();
         } else if reshow {
             let s = self.stack.last().cloned();
             // the short pages made of the library (a long list keeps where it was scrolled to)
             let same = matches!(s, Some(Screen::Library | Screen::Playlists)) && self.lib_sig() == self.pg.lib_sig;
-            if let Some(s @ (Screen::Library | Screen::Playlists | Screen::Stats | Screen::MusicLib | Screen::MusicPlaylist(_))) = s { if !same { self.show(s); } }
+            if let Some(s @ (Screen::Library | Screen::Playlists | Screen::Stats)) = s { if !same { self.show(s); } }
         }
     }
 
@@ -422,13 +406,14 @@ impl Ui {
 
     /// the theme, the text size, the player's settings
     pub fn apply_settings(&mut self) {
-        let th_win = self.w.clone_strong(); let th = th_win.global::<Theme>();
-        th.set_mode(self.num("dark", 0.0) as i32);
-        th.set_look(match self.num("look", 3.0) as i32 { 0 => 0, 4 => 4, _ => 3 });
-        th.set_corners((self.num("corners", 100.0) / 100.0) as f32);
-        th.set_night_black(self.num("nightTheme", 2.0) as i32 == 3);
-        th.set_text_scale(self.num("textScale", 1.0) as f32);
-        th.set_motion(match self.num("motion", 0.0) as i32 { 0 => 1.0, 1 => 0.5, _ => 0.0 });
+        for th in [self.w.global::<Theme>(), self.music.w.global::<Theme>()] {
+            th.set_mode(self.num("dark", 0.0) as i32);
+            th.set_look(match self.num("look", 3.0) as i32 { 0 => 0, 4 => 4, _ => 3 });
+            th.set_corners((self.num("corners", 100.0) / 100.0) as f32);
+            th.set_night_black(self.num("nightTheme", 2.0) as i32 == 3);
+            th.set_text_scale(self.num("textScale", 1.0) as f32);
+            th.set_motion(match self.num("motion", 0.0) as i32 { 0 => 1.0, 1 => 0.5, _ => 0.0 });
+        }
         let nav_win = self.w.clone_strong(); let nav = nav_win.global::<Nav>();
         nav.set_guide_open(!self.flag("railCollapsed"));
         nav.set_home_off(self.flag("homeOff"));
@@ -441,6 +426,9 @@ impl Ui {
         self.player.set_light(self.flag("lightPicture"));
         self.player.set_buffer(self.flag("longBuffer"));
         self.player.set_audio_device(&self.text("audioDevice"));
+        self.steady.each(|p| { p.set_buffer(self.flag("longBuffer")); p.set_audio_device(&self.text("audioDevice")); });
+        self.apply_sound();
+        self.fill_tone();
         self.w.global::<Lists>().set_hide_thumbs(self.flag("hideThumbs"));
         let wt_win = self.w.clone_strong(); let wt = wt_win.global::<Watch>();
         wt.set_hide_comments(self.flag("hideComments") || self.num("underVideo", 0.0) as i32 >= 1);
@@ -525,12 +513,6 @@ impl Ui {
         self.gen += 1;
         let nav_win = self.w.clone_strong(); let nav = nav_win.global::<Nav>();
         let leaving_watch = nav.get_page() == "watch" && !matches!(s, Screen::Watch(_));
-        // into music mode: a video stops being watched (a song plays on)
-        if s.in_mode() && !nav.get_music_mode() {
-            if nav.get_full_screen() { self.set_full(false); }
-            if !self.music.playing_song { self.player.pause(); }
-        }
-        nav.set_music_mode(s.in_mode());
         nav.set_page(s.page().into());
         nav.set_guide_over(false);
         nav.set_lit(s.lit().into());
@@ -541,13 +523,11 @@ impl Ui {
         // Subscriptions without its feed (Settings → Focus): the channels
         let s = if matches!(s, Screen::Subs) && self.flag("subsFeedOff") { nav.set_page("manage-subs".into()); Screen::ManageSubs } else { s };
         self.fill_guide();
-        if s.in_mode() { self.bring_queue(); }
         match s {
             Screen::Watch(id) => self.show_watch(&id),
             Screen::Shorts => self.show_shorts(),
             Screen::Settings(cat) => self.show_settings(&cat),
             Screen::Downloads => self.show_saves(),
-            s if s.in_mode() => self.show_music(s),
             other => self.show_list(other),
         }
         self.update_mini();
@@ -619,6 +599,7 @@ impl Ui {
         if let Some(t) = self.toast_until { if Instant::now() > t { self.toast_until = None; self.pg.undo = None; self.w.global::<Nav>().set_toast("".into()); self.w.global::<Nav>().set_toast_action("".into()); } }
         self.refresh_store(false);
         self.extra_tick();
+        self.music_tick();
         self.song_tick();
         self.playing_tick();
         self.discord_tick();
@@ -626,14 +607,13 @@ impl Ui {
 
     /// a guide entry or a page by its key
     pub fn go_key(&mut self, k: &str) {
+        if k == "music" { self.music_open(None); return; }
         let s = match k {
             "home" => Screen::Home, "shorts" => Screen::Shorts, "subs" => Screen::Subs, "library" => Screen::Library,
             "history" => Screen::History, "playlists" => Screen::Playlists, "wl" => Screen::Local("wl".into()),
             "likes" => Screen::Local("likes".into()), "stats" => Screen::Stats, "manage-subs" => Screen::ManageSubs,
-            "settings" => Screen::Settings(String::new()), "music" => Screen::Music, "music-search" => Screen::MusicSearch,
-            "music-lib" => Screen::MusicLib, "music-explore" => Screen::MusicExplore, "downloads" => Screen::Downloads, "now-playing" => Screen::NowPlaying, "learned" => Screen::Learned,
+            "settings" => Screen::Settings(String::new()), "downloads" => Screen::Downloads, "learned" => Screen::Learned,
             // the slim menu's Resume: the video playing, or the last one watched where it was left
-            "resume" if self.music.playing_song => Screen::NowPlaying,
             "resume" => {
                 if self.player.stream().is_some() && !self.watch.video.id.is_empty() { Screen::Watch(self.watch.video.id.clone()) }
                 else if let Some(v) = self.local_list("hist").into_iter().next() { self.open_video(v, None); return; }
@@ -656,7 +636,7 @@ impl Ui {
             "\u{f70e}" => { let on = !self.w.global::<Nav>().get_full_screen(); self.set_full(on); return true; }
             _ => {}
         }
-        if ctrl || !self.something_on() || !(page == "watch" || page == "shorts" || self.w.global::<Nav>().get_music_mode()) { return false; }
+        if ctrl || self.player.stream().is_none() || !(page == "watch" || page == "shorts") { return false; }
         let (at_ms, len_ms) = self.whereabouts();
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         let seek_by = |u: &mut Ui, sec: i64| {
@@ -742,7 +722,8 @@ pub fn copy_text(t: &str) { let _ = clipboard(|c| c.set_text(t.to_owned())); }
 
 /// What the program tells the window.
 pub enum Order {
-    /// started once more: this window comes to the front, with the video that was asked for ("/watch?v=…")
+    /// started once more: this window comes to the front, with the video that was asked for ("/watch?v=…"); or TubeHaus
+    /// Music's does ("/music")
     Open(String),
     /// from the engine: news, a stream about to begin, an update
     Said(Value),
@@ -765,8 +746,11 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
 
     let w = AppWindow::new()?;
     w.global::<T>().on_tr(|s| tr(&s));
+    let music = music::MusicState::new(MusicWindow::new()?);
+    // (started as TubeHaus Music: this window comes when it is asked for)
+    let only_music = asked.as_deref() == Some(extra::MUSIC) || asked.is_none() && settings["openInMusic"] == true;
     w.global::<Nav>().set_version(VERSION.into());
-    extra::place_window(&w);
+    extra::place_window(w.window(), "place.txt");
 
     // the player hands each picture and its state over to the window's thread
     let shown = w.as_weak();
@@ -784,9 +768,6 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     let related = Rc::new(VecModel::default());
     let queue_model = Rc::new(VecModel::default());
     let comments = Rc::new(VecModel::default());
-    let songs = Rc::new(VecModel::default());
-    let cards = Rc::new(VecModel::default());
-    let music_queue_model = Rc::new(VecModel::default());
     let guide_subs = Rc::new(VecModel::default());
     let shelves_model = Rc::new(VecModel::default());
     let posts_model = Rc::new(VecModel::default());
@@ -797,9 +778,6 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     w.global::<Watch>().set_related(ModelRc::from(related.clone()));
     w.global::<Watch>().set_queue(ModelRc::from(queue_model.clone()));
     w.global::<Watch>().set_comments(ModelRc::from(comments.clone()));
-    w.global::<Music>().set_songs(ModelRc::from(songs.clone()));
-    w.global::<Music>().set_cards(ModelRc::from(cards.clone()));
-    w.global::<Music>().set_queue(ModelRc::from(music_queue_model.clone()));
     w.global::<Nav>().set_subs(ModelRc::from(guide_subs.clone()));
 
     let ui = Ui {
@@ -818,7 +796,7 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
         guide_subs, guide_all: false,
         watch: Default::default(), related, queue_model, comments,
         shorts: Default::default(),
-        music: Default::default(), mode: Default::default(), steady: Default::default(), songs, cards, music_queue_model,
+        music, steady: steady::Steady::new(),
         pref_defs: vec![], devices: player::Player::audio_devices(),
         autostart: false, device_region: String::new(), today_min: 0,
         ai_block: Default::default(), ai_warn: Default::default(), ai_loading: false,
@@ -833,13 +811,15 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     UI.with(|c| *c.borrow_mut() = Some(ui));
 
     wire(&w);
+    with(|u| musicwin::wire(&u.music.w));
 
     with(move |u| {
         u.bind_pages();
         u.refresh_store(true);
         // (the person's own server is asked first, when that one is used: the pages come from there)
+        if only_music && !hidden { u.music_up(); }
         u.begin(asked);
-        u.welcome();
+        if !only_music { u.welcome(); }
         if !player::Player::available() { u.toast("This build has no video player"); }
     });
 
@@ -847,7 +827,7 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     let clock = slint::Timer::default();
     clock.start(slint::TimerMode::Repeated, Duration::from_millis(200), || with(|u| u.tick()));
     let fast = slint::Timer::default();
-    fast.start(slint::TimerMode::Repeated, Duration::from_millis(100), || with(|u| u.player_tick()));
+    fast.start(slint::TimerMode::Repeated, Duration::from_millis(100), || with(|u| { u.player_tick(); u.deck_tick(); }));
     let test = slint::Timer::default();
     test.start(slint::TimerMode::Repeated, Duration::from_millis(500), || with(selftest::step));
     // what the engine changed by itself is seen without anyone asking
@@ -858,9 +838,9 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
         with(|u| u.close_window());
         slint::CloseRequestResponse::KeepWindowShown
     });
-    if !hidden { w.show()?; }
+    if !hidden && !only_music { w.show()?; }
     let ended = slint::run_event_loop_until_quit();
-    with(|u| { u.keep_place(); u.keep_queue(); u.count_song(); u.left_watch(); u.player.stop(); u.leave_room(false); u.ex.tray = None; });
+    with(|u| { u.keep_place(); u.music_keep(); u.keep_queue(); u.count_song(); u.left_watch(); u.steady.stop(); u.player.stop(); u.leave_room(false); u.ex.tray = None; });
     engine::settle(Duration::from_secs(3));
     keep::flush();
     UI.with(|c| *c.borrow_mut() = None);
@@ -872,6 +852,7 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
 fn wire(w: &AppWindow) {
     let nav = w.global::<Nav>();
     nav.on_go(|p| { let p = p.to_string(); with(move |u| u.go_key(&p)) });
+    nav.on_open_music(|| with(|u| u.music_open(None)));
     nav.on_fold_guide(|fold| with(move |u| u.patch(json!({ "railCollapsed": fold }))));
     nav.on_open_channel(|id, name| { let (id, name) = (id.to_string(), name.to_string()); with(move |u| u.go(Screen::Channel { id, name, tab: String::new() })) });
     nav.on_back(|| with(|u| u.back()));
@@ -907,6 +888,5 @@ fn wire(w: &AppWindow) {
     pages::wire(w);
     screens::wire(w);
     watch::wire(w);
-    music::wire(w);
-    musicmode::wire(w);
+    tone::wire(&w.global::<Tone>());
 }
