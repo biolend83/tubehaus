@@ -63,7 +63,7 @@ async function bellDialog() {
       markRead(a.dataset.id);
       setTimeout(close, 0);
     }));
-    const first = () => ($(".bl-it.new", list) || $(".bl-it", list) || x).focus({ preventScroll: true });
+    const first = () => ($(".bl-it.new", list) || $(".bl-it", list) || x).focus();
     if (feed.some(unread)) {
       x.insertAdjacentHTML("beforebegin", `<button class="pill allread">${icon("check")}<span>${esc($t("모두 읽음으로 표시"))}</span></button>`);
       const all = $(".allread", box);
