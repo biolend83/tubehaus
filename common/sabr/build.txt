@@ -1,7 +1,8 @@
 sabr-page.js is page-src.mjs bundled with googlevideo 5.2.0 and bgutils-js 4.0.3 (both MIT, by LuanRT):
 
-  npm install googlevideo@5.2.0 bgutils-js@4.0.3 esbuild@0.25.12
-  node buildpage.mjs
+  cd lite && npm ci && node build.mjs && cp -r node_modules .. && cd .. && node buildpage.mjs
+
+(this makes sabr-lite.js as well; the versions are in lite/package-lock.json, and the files come out the same byte for byte)
 
 The apps load it into a hidden browser page on https://www.youtube.com, after handing it yt-dlp's solver
 (common/ejs) with __thSabr.setSolver().

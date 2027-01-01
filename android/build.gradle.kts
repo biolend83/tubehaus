@@ -9,6 +9,9 @@ val appVersion = providers.gradleProperty("app.version").get()
 val appVersionCode = providers.gradleProperty("app.versionCode").get().toInt()
 val okHttpVersion = providers.gradleProperty("okhttp.version").get()
 
+// -Pfdroid=true: the edition F-Droid builds, without the app's own updater and without Cronet (src/fdroid instead of src/full)
+val fdroid = findProperty("fdroid") == "true"
+
 android {
     namespace = "app.tubehaus.android"
     compileSdk = 36
@@ -41,11 +44,15 @@ android {
     }
 
     // The shared code (engine, library, screens) is compiled into this module as plain sources.
-    sourceSets["main"].java.srcDirs("src/main/kotlin", "../common/src", "../common/jvm")
+    sourceSets["main"].java.srcDirs("src/main/kotlin", if (fdroid) "src/fdroid/kotlin" else "src/full/kotlin", "../common/src", "../common/jvm")
+    if (!fdroid) {
+        sourceSets["main"].res.srcDir("src/full/res")
+        for (b in listOf("debug", "release")) sourceSets[b].manifest.srcFile("src/full/AndroidManifest.xml")
+    }
     sourceSets["test"].java.srcDirs("src/test/kotlin", "../common/test")
     // Pretendard, the type face of the web app 1.0 (one copy for every platform: common/fonts)
     sourceSets["main"].assets.srcDirs("../common/fonts", "../common/ejs", "../common/sabr")
-    // not common/sabr/lite: the sources sabr-lite.js is built from (and its node_modules)
+    // not common/sabr/lite and common/ejs/lite: the sources their scripts are built from (and node_modules)
     androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!lite"
     // .ttf stored as is (the font, and one 3 KB file from a dependency): Android maps the font from the APK, where a
     // compressed one is copied into memory once per weight
@@ -120,10 +127,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
-    // video bytes over QUIC (Chrome's network stack, inside the app: no Play Services)
-    // (without its Play Services part: not free software, and never used, as Chrome's stack comes with the app below)
-    implementation("androidx.media3:media3-datasource-cronet:1.11.1") { exclude(group = "com.google.android.gms") }
-    implementation("org.chromium.net:cronet-embedded:143.7445.0")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")
 
@@ -136,3 +139,5 @@ dependencies {
     implementation("com.squareup.okio:okio:3.10.2")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
 }
+
+if (!fdroid) apply(from = "quick.gradle.kts")

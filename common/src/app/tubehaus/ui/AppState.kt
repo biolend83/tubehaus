@@ -209,6 +209,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         scope.launch {
             store.settings.update { it.copy(checkedAt = Sys.nowMs()) }
             Remote.refreshClients()
+            if (!platform.updates) return@launch
             val os = Sys.osName()
             // Linux: the release page, to pick deb/rpm/tar.gz
             // macOS: the Apple Silicon or the Intel build, whichever this Mac runs
@@ -283,7 +284,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         val s = store.settings.value
         if (s.seenVersion == VERSION) return
         val used = s.welcomed || store.lib.value.subs.isNotEmpty()
-        if (!used || !s.checkUpdates || (s.seenVersion.isNotEmpty() && !Remote.newer(VERSION, s.seenVersion))) {
+        if (!used || !s.checkUpdates || !platform.updates || (s.seenVersion.isNotEmpty() && !Remote.newer(VERSION, s.seenVersion))) {
             store.settings.update { it.copy(seenVersion = VERSION) }
             return
         }
@@ -543,7 +544,7 @@ class AppState(val platform: Platform, val store: Store, private val parent: App
         scope.launch {
             val r = runCatching { YouTube.resolve(u) }.getOrNull()
             when (r?.first) {
-                "video" -> watch(Video(r.second, ""))
+                "video" -> watch(Video(r.second, ""), startSec = linkTime(u))
                 "playlist" -> go(Screen.Playlist(r.second))
                 "channel" -> go(Screen.Channel(r.second))
                 else -> platform.openExternal(u)
@@ -619,4 +620,12 @@ internal class Capped<K, V>(private val max: Int, private val m: LinkedHashMap<K
         while (m.size > max) m.remove(m.keys.first())
         return old
     }
+}
+
+/** the second a video's link starts at: t=300, t=300s, t=1h2m3s (also #t=, start=); null: from the start, or where it was left */
+fun linkTime(url: String): Long? {
+    val t = Regex("[?&#](?:t|start|time_continue)=([0-9hms]+)", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1)?.lowercase() ?: return null
+    val m = Regex("(?:(\\d{1,3})h)?(?:(\\d{1,4})m)?(?:(\\d{1,6})s?)?").matchEntire(t) ?: return null
+    fun n(i: Int) = m.groupValues[i].toLongOrNull() ?: 0L
+    return (n(1) * 3600 + n(2) * 60 + n(3)).takeIf { it > 0 }
 }

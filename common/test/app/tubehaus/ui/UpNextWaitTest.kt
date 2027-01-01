@@ -1,7 +1,7 @@
 package app.tubehaus.ui
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import org.junit.Test
+import org.junit.Assert.assertEquals
 
 class UpNextWaitTest {
     /** the countdown only where someone can see and stop it: a locked phone in a car goes straight on (#752) */

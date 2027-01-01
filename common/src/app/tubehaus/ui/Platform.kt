@@ -94,6 +94,10 @@ interface Platform {
     fun setFullscreen(on: Boolean)
     /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
     fun fullscreenPortrait(portrait: Boolean) {}
+    /** false: a store brings the new versions (F-Droid), so the app doesn't look for them */
+    val updates: Boolean get() = true
+    /** the videos' bytes can come over QUIC (Android, not in the F-Droid edition) */
+    val quic: Boolean get() = false
     /**
      * Downloads [url] (an app update) and opens the system installer; false when this platform
      * can't, and the release page is opened instead.
