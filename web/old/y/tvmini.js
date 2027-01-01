@@ -9,7 +9,7 @@ const closeMini = () => stopPlayer();
 let from = null;
 function toMini() {
   if (!miniOpen()) return false;
-  from = document.activeElement;
+  from = document.activeElement === document.body ? null : document.activeElement;
   $(".mp-exp", box()).focus({ preventScroll: true });
   return true;
 }

@@ -29,7 +29,8 @@ class Server(home.Server):
             return self.out({"subs": subs, "wl": LIST["items"], "likes": LIST["items"][:3], "dislikes": [], "playlists": {"HP1": {**LIST, "count": len(lib)}}, "groups": []})
         if p == "/api/p/yt/feed": return self.out({"items": [{**x, "published": NOW - 3600 * (i + 1)} for i, x in enumerate(LIST["items"])], "at": NOW})
         if p == "/api/p/yt/pl": return self.out(LIST)
-        if p == "/api/p/yt/hist": return self.out({"items": [{**x, "at": NOW - 40000 * i} for i, x in enumerate(LIST["items"])]})
+        # three on each day, whatever time it is now
+        if p == "/api/p/yt/hist": return self.out({"items": [{**x, "at": NOW - 86400 * (i // 3) - i % 3} for i, x in enumerate(LIST["items"])]})
         if p.endswith("/community"): return self.out({"comments": POSTS})
         if p.endswith("/playlists") and "/channels/" in p: return self.out({"playlists": [{"type": "playlist", "playlistId": "PL%d" % i, "title": f"Line {i}", "videoCount": 9, "videos": []} for i in range(5)]})
         if p.startswith("/api/v1/channels/") and p.count("/") == 4:
@@ -358,6 +359,20 @@ async def mini(r):
     await go(r, "/shorts", 2500); ok("a Short ends it", not await small(r))
 
 
+async def nothing(r, name="", on="ArrowRight"):
+    """a page with nothing on it to choose: the mini player all the same, from nowhere and out of the menu"""
+    back = "ArrowLeft" if on == "ArrowRight" else "ArrowRight"
+    api = re.compile(r"/api/p/yt/saved"); await r.page.route(api, lambda x: x.fulfill(json={"items": [], "used": 0, "max": 1}))
+    await go(r, "/feed/saved"); await r.page.unroute(api); n = await r.count("#page a, #page button"); await r.page.evaluate("document.activeElement.blur()")
+    await r.key(on); ok(name + "a page with nothing to choose: to the mini player", not n and await small(r) and await foc(r) == "mini:mp-exp", (n, await foc(r)))
+    await r.key("Escape"); ok(name + "Back: out of it", await small(r) and not await foc_in(r, "#mini"), await foc(r))
+    await r.key(back); m = await foc_in(r, "#mguide"); await r.key(on); ok(name + "and out of the menu to it", m and await foc(r) == "mini:mp-exp", (m, await foc(r)))
+    await r.key("Escape"); ok(name + "Back: the menu again", await foc_in(r, "#mguide"), await foc(r))
+
+
+async def foc_in(r, sel): return await r.page.evaluate("(s) => !!document.activeElement.closest(s)", sel)
+
+
 async def minis(r):
     """how the mini player ends: paused, at the end of its video, closed, on the first screen, switched off"""
     await go(r, "/feed/history"); await start(r, "vid00000003"); await r.key("Enter"); await r.wait(200)
@@ -371,6 +386,7 @@ async def minis(r):
     a = await r.count("#mini .ytp-end.show"); await r.page.evaluate("document.querySelector('#mini .mp-close').click()"); await r.wait(9000); ok("closed while it counts down: the next one does not come", a and path(r) == "/feed/history" and not await playing(r), r.page.url)
     await start(r, "vid00000001"); await leave(r); await into(r); await r.key("ArrowRight"); ok("beside it: close", await foc(r) == "mini:mp-close", await foc(r)); await r.key("Enter"); await r.wait(300)
     ok("closed, the page has the focus", not await small(r) and not await playing(r) and (await foc(r)).startswith("vid"), await foc(r)); ok("and the row ends as ever", not await into(r), await foc(r))
+    await start(r, "vid00000004"); await leave(r); await nothing(r)
     # opened on a list: Back there ends the video first, then the app
     u = urllib.parse.urlparse(r.page.url); f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"miniplayer": False}); await f.wait(1000)
     ok("a TV has it on, once", await f.page.evaluate("async () => (await import('/y/util.js')).settings.miniplayer")); await start(f, "vid00000005"); await leave(f)
@@ -380,7 +396,7 @@ async def minis(r):
     f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"lang": "ar", "tvThemed": True, "theme": "light"}); await f.wait(1000); await start(f, "vid00000004"); await leave(f)
     ok("Arabic: at the bottom left", await small(f) and await f.page.evaluate("document.querySelector('#mini').getBoundingClientRect().right") < 700); ok("Arabic: left leads to it", await into(f, "ArrowLeft"), await foc(f)); await f.shot("mini-arabic")
     for _ in range(4): await f.key("ArrowRight")
-    ok("Arabic: and right out of it", not (await foc(f)).startswith("mini"), await foc(f)); await f.page.context.close()
+    ok("Arabic: and right out of it", not (await foc(f)).startswith("mini"), await foc(f)); await nothing(f, "Arabic: ", "ArrowLeft"); await f.page.context.close()
 
 
 async def minilist(r):

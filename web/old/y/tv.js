@@ -58,14 +58,17 @@ const STRIPS = ".chips, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 function move(dir, from, repeat = false) {
   var _a2;
-  const list = reachable();
+  const list = reachable(), sideways = dir === "left" || dir === "right", out = document.documentElement.dir === "rtl" ? "right" : "left";
+  const inward = sideways && dir !== out && !repeat && scope() === document && state.route !== "watch";
   const cur = from || document.activeElement;
   if (!cur || cur === document.body || !list.includes(cur)) {
     const inView = (el) => {
       const r = rectOf(el);
       return r.top >= 0 && r.bottom <= innerHeight && visible(el);
     };
-    const first = list.find((el) => el.closest("#page") && inView(el)) || list.find(inView) || list.find(visible);
+    const own = list.find((el) => el.closest("#page") && inView(el));
+    if (!own && inward && toMini()) return true;
+    const first = own || list.find(inView) || list.find(visible);
     if (!first) return false;
     focusEl(first);
     return true;
@@ -77,8 +80,7 @@ function move(dir, from, repeat = false) {
       return true;
     }
   }
-  const menu = $("#mguide"), inside = menu.contains(cur), sideways = dir === "left" || dir === "right";
-  const out = document.documentElement.dir === "rtl" ? "right" : "left";
+  const menu = $("#mguide"), inside = menu.contains(cur);
   if (inside && sideways) {
     if (dir === out || fromMenu()) return true;
   }
@@ -116,7 +118,7 @@ function move(dir, from, repeat = false) {
     toMenu();
     return true;
   }
-  if (!best && sideways && dir !== out && !inside && !repeat && scope() === document && state.route !== "watch") return toMini();
+  if (!best && inward) return toMini();
   if (!best) return false;
   focusEl(best, repeat);
   return true;

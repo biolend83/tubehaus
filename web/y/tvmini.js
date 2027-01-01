@@ -16,7 +16,7 @@ let from = null;                // where in the page the focus was before
 /** to its "large again" button; false when there is no mini player */
 export function toMini() {
   if (!miniOpen()) return false;
-  from = document.activeElement;
+  from = document.activeElement === document.body ? null : document.activeElement;
   $(".mp-exp", box()).focus({ preventScroll: true });
   return true;
 }
