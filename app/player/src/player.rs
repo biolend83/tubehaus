@@ -176,6 +176,10 @@ pub struct Session {
     pub ended: AtomicBool,
     pub paused: AtomicBool,
     pub need_first: AtomicBool,
+    /// somebody moved it there by hand: what is passed on a long way is shown
+    pub by_hand: AtomicBool,
+    /// when it was last sent somewhere
+    sent: Mutex<Instant>,
     pub first_frame: AtomicBool,
     /// looked at picture by picture since it was paused: the sound waits at an earlier place
     stepped: AtomicBool,
@@ -232,8 +236,19 @@ impl Session {
         let _one = self.seeking.lock().unwrap();
         let g = self.shared.next_gen();
         self.gen.store(g, Ordering::Relaxed);
-        // what is here already is played again without reading anything
         let (v, a) = (info.has_video, info.has_audio);
+        *self.sent.lock().unwrap() = Instant::now();
+        // (everything that takes the new pictures and sounds is ready before the first of them can come)
+        self.out.clear(g, v && a);
+        self.frames.clear(g);
+        self.clock.set(t, false);
+        self.clock.set_audio(info.has_audio && !self.out.failed.load(Ordering::Relaxed));
+        self.ended.store(false, Ordering::Relaxed);
+        self.stepped.store(false, Ordering::Relaxed);
+        self.need_first.store(true, Ordering::Relaxed);
+        // (the bytes that didn't come were the old place's: this one is asked for first)
+        *self.trouble.lock().unwrap() = None;
+        // what is here already is played again without reading anything
         let here = (!v || self.vq.covers(t)) && (!a || self.aq.covers(t)) && (!v || self.vq.again(g, t)) && (!a || self.aq.again(g, t));
         if !here {
             // the queues first: they turn away what is still read for the old place, until the reader has seen the new one
@@ -241,13 +256,17 @@ impl Session {
             self.aq.flush(g, t);
             *self.want.lock().unwrap() = (g, t);
         }
-        self.frames.clear(g);
-        self.out.clear(g);
-        self.clock.set(t, false);
-        self.clock.set_audio(info.has_audio && !self.out.failed.load(Ordering::Relaxed));
-        self.ended.store(false, Ordering::Relaxed);
-        self.stepped.store(false, Ordering::Relaxed);
-        self.need_first.store(true, Ordering::Relaxed);
+    }
+
+    /// the picture of the place asked for is on screen: a word about it when that took long
+    fn arrived(&self) {
+        let sent = *self.sent.lock().unwrap();
+        let took = sent.elapsed().as_millis();
+        if took < SLOW_MS && std::env::var_os("TUBEHAUS_TELL").is_none() { return; }
+        let t = self.pos();
+        let i = self.info.lock().unwrap().clone();
+        let bytes = self.vq.came().and_then(|c| c.checked_duration_since(sent)).map_or(0, |d| d.as_millis());
+        tell(format!("[player] {took} ms to the picture at {t:.0} s: {bytes} ms for its bytes; {}x{}, {}", i.width, i.height, if self.hw_on.load(Ordering::Relaxed) { "graphics card" } else { "processor" }));
     }
 
     /// the place it is at, decoded anew
@@ -293,6 +312,13 @@ impl Session {
         (!info.has_video || self.vdone.load(Ordering::Relaxed) == g, !info.has_audio || self.adone.load(Ordering::Relaxed) == g)
     }
 }
+
+/// longer than this to a picture is worth a word
+const SLOW_MS: u128 = 700;
+static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+fn tell(s: String) { let mut t = TOLD.lock().unwrap(); if t.len() < 50 { t.push(s); } }
+/// what was said since the last time, for the log
+pub fn told() -> Vec<String> { std::mem::take(&mut *TOLD.lock().unwrap()) }
 
 pub struct LoadReq {
     pub video: String,
@@ -347,6 +373,7 @@ fn open(s: Arc<Session>, req: LoadReq) {
     s.aq.starts_at(target);
     s.clock.set(target, false);
     s.clock.set_audio(has_audio && !s.out.failed.load(Ordering::Relaxed));
+    s.out.clear(g, has_audio && vi.is_some());
     let hw = s.shared.hw.load(Ordering::Relaxed);
     // reading starts where it's asked for: a first seek unless that's the start
     let read_gen = if target > t0 + 0.01 { 0 } else { g };
@@ -380,6 +407,9 @@ fn open(s: Arc<Session>, req: LoadReq) {
     s.wake();
 }
 
+/// so long the sound waits for its picture
+const ALONE: Duration = Duration::from_secs(8);
+
 /// keeps time when the sound doesn't, notices the end, and wakes the screen when a picture is due
 fn watch(s: Arc<Session>) {
     let mut dry_since: Option<Instant> = None;
@@ -400,6 +430,8 @@ fn watch(s: Arc<Session>) {
         let paused = s.paused.load(Ordering::Relaxed);
         let (vdone, adone) = s.done();
         let out_failed = s.out.failed.load(Ordering::Relaxed);
+        // no picture for a long time, or none any more: the sound goes on without it
+        if s.out.held() && (vdone || !info.has_video || s.sent.lock().unwrap().elapsed() > ALONE) { s.out.release(g); }
         if s.clock.audio() {
             // the sound is over (or the device is gone) but the picture goes on: it keeps its own time
             if (adone && s.out.drained(g)) || out_failed {
@@ -423,7 +455,7 @@ fn watch(s: Arc<Session>) {
         if let Some(why) = why.filter(|_| s.error.lock().unwrap().is_none()) {
             let picture = info.has_video && !vdone && s.vq.dry() && s.frames.len() == 0;
             let sound = info.has_audio && !adone && s.aq.dry() && s.out.drained(g);
-            if picture || sound { s.fail(&why); }
+            if picture || sound { tell(format!("[player] stopped at {:.0} s: {why}", s.pos())); s.fail(&why); }
         }
         // the end
         if !s.ended.load(Ordering::Relaxed) && vdone && adone && s.frames.len() == 0 && (!info.has_audio || s.out.drained(g) || out_failed) {
@@ -525,13 +557,15 @@ impl Player {
             ended: AtomicBool::new(false),
             paused: AtomicBool::new(paused),
             need_first: AtomicBool::new(true),
+            by_hand: AtomicBool::new(false),
+            sent: Mutex::new(Instant::now()),
             first_frame: AtomicBool::new(false),
             stepped: AtomicBool::new(false),
             late: AtomicU64::new(0),
             hw_on: AtomicBool::new(false),
             threads: Mutex::new(Vec::new()),
         });
-        self.out.clear(g);
+        self.out.clear(g, false);
         self.paused.store(paused, Ordering::Relaxed);
         self.out.set_paused(paused);
         self.clock.set(req.start.max(0.0), false);
@@ -547,7 +581,7 @@ impl Player {
         if let Some(s) = old {
             s.stop();
             let g = self.shared.next_gen();
-            self.out.clear(g);
+            self.out.clear(g, false);
             self.clock.set(0.0, false);
             // the threads end by themselves (a network read can take a while): someone else waits for them
             std::thread::spawn(move || {
@@ -579,7 +613,10 @@ impl Player {
     }
 
     pub fn seek(&self, secs: f64) {
-        if let Some(s) = self.session() { s.seek(secs); }
+        if let Some(s) = self.session() {
+            s.by_hand.store(true, Ordering::Relaxed);
+            s.seek(secs);
+        }
     }
 
     pub fn set_speed(&self, v: f64) {
@@ -621,7 +658,7 @@ impl Player {
         let first = s.need_first.load(Ordering::Relaxed);
         let Some(f) = s.frames.take(self.clock.now(), first) else { return false };
         // a seek in this very moment wants its own first picture
-        if f.gen == s.gen() { s.need_first.store(false, Ordering::Relaxed); }
+        if f.gen == s.gen() && !f.early && s.need_first.swap(false, Ordering::Relaxed) { s.arrived(); }
         s.first_frame.store(true, Ordering::Relaxed);
         r.put(f);
         true
@@ -639,6 +676,7 @@ impl Player {
             let to = at - r.gap - s.info.lock().unwrap().t0;
             drop(r);
             if to < -0.001 { return false; }
+            s.by_hand.store(false, Ordering::Relaxed);
             s.seek(to);
             return true;
         }

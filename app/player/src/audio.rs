@@ -40,6 +40,8 @@ struct OutState {
     queued: f64,
     primed: bool,
     eof: bool,
+    /// the picture of this place isn't there yet: the sound waits for it, or it would run away from it
+    held: bool,
 }
 
 pub struct AudioOut {
@@ -72,7 +74,7 @@ pub struct AudioOut {
 impl AudioOut {
     pub fn start(clock: Arc<Clock>) -> Arc<AudioOut> {
         let me = Arc::new(AudioOut {
-            st: Mutex::new(OutState { chunks: VecDeque::new(), gen: 0, queued: 0.0, primed: false, eof: false }),
+            st: Mutex::new(OutState { chunks: VecDeque::new(), gen: 0, queued: 0.0, primed: false, eof: false, held: false }),
             cv: Condvar::new(),
             up: Condvar::new(),
             clock,
@@ -115,8 +117,9 @@ impl AudioOut {
     }
 
     /// a new generation: what is waiting goes, nothing plays until enough of the new one is here
-    pub fn clear(&self, gen: u64) {
+    pub fn clear(&self, gen: u64, held: bool) {
         let mut st = self.st.lock().unwrap();
+        st.held = held;
         st.chunks.clear();
         st.gen = gen;
         st.queued = 0.0;
@@ -124,6 +127,13 @@ impl AudioOut {
         st.eof = false;
         self.cv.notify_all();
     }
+
+    /// the picture is there (or won't come): the sound begins
+    pub fn release(&self, gen: u64) {
+        let mut st = self.st.lock().unwrap();
+        if st.gen == gen { st.held = false; }
+    }
+    pub fn held(&self) -> bool { self.st.lock().unwrap().held }
 
     pub fn set_eof(&self, gen: u64) {
         let mut st = self.st.lock().unwrap();
@@ -161,7 +171,7 @@ impl AudioOut {
         // (paused: one last piece, that fades out)
         if paused && was == 0.0 { return; }
         let mut st = self.st.lock().unwrap();
-        if !st.primed {
+        if !st.primed || st.held {
             // waiting for sound after running dry: the time waits too
             drop(st);
             self.gain.store(0, Ordering::Relaxed);

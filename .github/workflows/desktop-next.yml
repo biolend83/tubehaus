@@ -141,3 +141,39 @@ jobs:
         with:
           name: TubeHaus-${{ matrix.name }}
           path: dist
+      # the program goes through its pages by itself and takes a picture of each: to be looked at
+      - name: What it looks like
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.program.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: pwsh
+        env:
+          TUBEHAUS_QUIET: '1'
+          SLINT_BACKEND: winit-software
+          TUBEHAUS_TELL: '1'
+          TUBEHAUS_LANG: ko
+          TUBEHAUS_SAMPLE: http://127.0.0.1:8099/v.webm
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
+          $env:TUBEHAUS_DATA = "$env:RUNNER_TEMP\th"
+          # a video that plays anywhere, from here, in ranges as YouTube's
+          curl.exe -sSL --fail --max-time 90 -A "TubeHausTest/1.0 (https://github.com/biolend83/tubehaus)" -o "$env:RUNNER_TEMP\v.webm" "https://upload.wikimedia.org/wikipedia/commons/transcoded/c/c0/Big_Buck_Bunny_4K.webm/Big_Buck_Bunny_4K.webm.1080p.vp9.webm"
+          $serve = "const fs=require('fs'),f=process.argv[2],n=fs.statSync(f).size;require('http').createServer((q,r)=>{const m=/bytes=(\d+)-(\d*)/.exec(q.headers.range||'bytes=0-'),a=+m[1],b=Math.min(m[2]?+m[2]:n-1,n-1);if(a>=n){r.writeHead(416);return r.end()}r.writeHead(206,{'Content-Type':'video/webm','Accept-Ranges':'bytes','Content-Range':'bytes '+a+'-'+b+'/'+n,'Content-Length':b-a+1});fs.createReadStream(f,{start:a,end:b}).on('error',()=>r.destroy()).pipe(r)}).listen(8099,'127.0.0.1')"
+          Set-Content "$env:RUNNER_TEMP\serve.js" $serve
+          $s = Start-Process node -ArgumentList "$env:RUNNER_TEMP\serve.js","$env:RUNNER_TEMP\v.webm" -PassThru
+          $p = Start-Process (Get-ChildItem pack -Recurse -Filter tubehaus.exe | Select-Object -First 1).FullName -ArgumentList '--selftest','aqz-KE-bpKQ',"$env:GITHUB_WORKSPACE\pictures" -PassThru
+          if (-not $p.WaitForExit(390000)) { $p.Kill() }
+          $s.Kill()
+          Copy-Item "$env:TUBEHAUS_DATA\log.txt" pictures -ErrorAction SilentlyContinue
+          Get-ChildItem pictures
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore
+      # (a push is for the program: these come after it, and don't hold it up)
+      - name: The music engine's tests
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        run: 'cargo test --release --features static --manifest-path app/Cargo.toml music::'

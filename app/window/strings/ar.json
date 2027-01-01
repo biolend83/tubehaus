@@ -1,4 +1,9 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "لا يستجيب YouTube لهذا الاتصال حاليًا بسبب كثرة الطلبات. حاول مرة أخرى لاحقًا.",
+"Listen as a song": "استمع إليها كأغنية",
+"Gaming": "ألعاب",
+"Sports": "رياضة",
+"News": "أخبار",
 "(from the next start)": "(من التشغيل التالي)",
 "(original)": "(الأصلي)",
 "...more": "...المزيد",
@@ -1515,5 +1520,15 @@
 "Keep at the bottom": "تثبيت في الأسفل",
 "Float over the page": "تعويم فوق الصفحة",
 "Mini player at the bottom": "المشغل المصغر في الأسفل",
-"A bar under the page instead of a small video over it": "شريط أسفل الصفحة بدلاً من فيديو صغير فوقها"
+"A bar under the page instead of a small video over it": "شريط أسفل الصفحة بدلاً من فيديو صغير فوقها",
+"Start here": "ابدأ من هنا",
+"Maximize": "تكبير",
+"Restore": "استعادة",
+"Minimize window": "تصغير النافذة",
+"Credits": "المساهمون",
+"Main artist": "الفنان الرئيسي",
+"Composer": "ملحن",
+"Lyricist": "كاتب الكلمات",
+"Arranger": "موزع",
+"Producer": "منتج"
 }

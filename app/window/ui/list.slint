@@ -54,6 +54,7 @@ export global Lists {
     in-out property <bool> hide-thumbs;
     in-out property <bool> loading;
     in-out property <bool> more;
+    in-out property <bool> held;            // there are more of them here, not drawn yet
     in-out property <string> error;
     in-out property <string> empty;
     // a box to search the list in (a channel's videos, the channels you follow)
@@ -443,6 +444,9 @@ component AboutPanel inherits Rectangle {
                     border-radius: 12px * Theme.corners;
                     background: Theme.surface-variant;
                     dt := TextInput {
+                        selection-foreground-color: Theme.on-surface;
+                        selection-background-color: Theme.accent-soft;
+                        text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                         x: 14px; y: 14px; width: parent.width - 28px;
                         text: Lists.about-desc; read-only: true; wrap: word-wrap; font-size: Theme.body-medium; color: Theme.on-surface;
                     }
@@ -588,8 +592,11 @@ component ChannelHead inherits VerticalLayout {
                     Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; y: 10px; }
                     Rectangle {
                         horizontal-stretch: 1;
-                        if qin.text == "": Text { x: 0; text: T.tr("Search this channel"); color: Theme.on-surface-variant; vertical-alignment: center; height: 100%; }
+                        if qin.text == "" && qin.preedit-text == "": Text { x: 0; text: T.tr("Search this channel"); color: Theme.on-surface-variant; vertical-alignment: center; height: 100%; }
                         qin := TextInput {
+                            selection-foreground-color: Theme.on-surface;
+                            selection-background-color: Theme.accent-soft;
+                            text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                             text <=> Lists.query;
                             color: Theme.on-surface;
                             vertical-alignment: center;
@@ -672,85 +679,6 @@ component ResumeCard inherits Rectangle {
             }
         }
         Rectangle { width: 40px; IconButton { y: (parent.height - self.height) / 2; d: Sym.close; icon-size: 20px; color: Theme.on-surface-variant; tip: T.tr("Hide"); clicked => { Lists.hide-resume(); } } }
-    }
-}
-
-/** The top of Home: what fits best, large, its words on the picture; the next ones in rows beside it */
-component Lead inherits HorizontalLayout {
-    in property <length> w;
-    in property <int> n;
-    property <VideoItem> v: Lists.items[0];
-    property <length> bw: floor((w - 20px) * 0.56 / 1px) * 1px;
-    property <length> bh: bw * 9 / 16;
-    property <length> line: (bh - (n - 1) * 8px) / n;
-    property <string> id: v.id;
-    changed id => { Lists.lead(root.id); }
-    init => { Lists.lead(root.id); }
-    height: bh;
-    spacing: 20px;
-    alignment: start;
-    big := Rectangle {
-        width: root.bw;
-        height: root.bh;
-        border-radius: 20px * Theme.corners;
-        clip: true;
-        background: Theme.surface-variant;
-        Image { source: root.v.thumb; width: 100%; height: 100%; image-fit: cover; }
-        Image { source: Lists.lead-art; width: 100%; height: 100%; image-fit: cover; opacity: Lists.lead-id == root.id && self.source.width > 0 ? 1 : 0; animate opacity { duration: 260ms * Theme.motion; } }
-        Rectangle { background: @linear-gradient(180deg, #00000000 38%, #000000A6 76%, #000000D9 100%); }
-        Rectangle { background: #FFFFFF; opacity: bta.has-hover ? 0.06 : 0; animate opacity { duration: 140ms * Theme.motion; } }
-        bta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Lists.open(root.v); }
-            pointer-event(e) => {
-                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { Lists.menu(root.v, big.absolute-position.x + self.mouse-x, big.absolute-position.y + self.mouse-y); }
-            }
-        }
-        VerticalLayout {
-            padding: 22px;
-            alignment: end;
-            spacing: 12px;
-            Lines { text: root.v.title; size: (root.bw >= 700px ? 28px : 23px) * Theme.text-scale; weight: 800; ink: white; }
-            HorizontalLayout {
-                spacing: 10px;
-                height: 40px;
-                Avatar { y: 2px; source: root.v.avatar; name: root.v.author; size: 36px; }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 2px;
-                    Text { text: root.v.author; font-size: Theme.body-medium; font-weight: 600; color: white; overflow: elide; }
-                    Text { text: root.v.details; font-size: Theme.body-small; color: #FFFFFFC8; overflow: elide; }
-                }
-                Rectangle {
-                    width: pl.preferred-width; height: 40px; border-radius: 20px * min(1, Theme.corners);
-                    background: #2DD4BF;
-                    pl := HorizontalLayout {
-                        padding-left: 12px; padding-right: 18px; spacing: 6px;
-                        Icon { y: 8px; d: Sym.play-arrow-fill; color: #04211D; }
-                        Text { text: root.v.live ? "LIVE" : root.v.badge != "" ? root.v.badge : T.tr("Play"); font-size: 14px; font-weight: 700; color: #04211D; vertical-alignment: center; }
-                    }
-                    TouchArea { mouse-cursor: pointer; clicked => { Lists.open(root.v); } }
-                }
-            }
-        }
-        if root.v.progress >= 0: Rectangle {
-            y: parent.height - 4px; height: 4px; background: #FFFFFF44;
-            Rectangle { x: 0; width: parent.width * clamp(root.v.progress, 0, 1); background: Theme.track; }
-        }
-    }
-    VerticalLayout {
-        width: root.w - root.bw - 20px;
-        spacing: 8px;
-        alignment: start;
-        for i in root.n: VideoRow {
-            height: root.line;
-            thumb-width: (root.line - 12px) * 16 / 9;
-            v: Lists.items[i + 1];
-            open(v) => { Lists.open(v); }
-            open-channel(v) => { Lists.open-channel(v); }
-            menu(v, x, y) => { Lists.menu(v, x, y); }
-        }
     }
 }
 
@@ -1001,8 +929,11 @@ component ViewsBox inherits VerticalLayout {
         border-radius: 8px;
         border-width: 1px;
         border-color: vi.has-focus ? Theme.accent : Theme.outline;
-        if vi.text == "": Text { x: 12px; text: T.tr("No limit"); color: Theme.on-surface-variant; vertical-alignment: center; height: 100%; }
+        if vi.text == "" && vi.preedit-text == "": Text { x: 12px; text: T.tr("No limit"); color: Theme.on-surface-variant; vertical-alignment: center; height: 100%; }
         vi := TextInput {
+            selection-foreground-color: Theme.on-surface;
+            selection-background-color: Theme.accent-soft;
+            text-cursor-width: self.preedit-text == "" ? 2px : 0px;
             x: 12px;
             width: parent.width - 24px;
             text <=> root.text;
@@ -1155,24 +1086,20 @@ export component ListPage inherits Rectangle {
     property <bool> sided: (Lists.kind == "playlist" || Lists.kind == "local" || Lists.kind == "history") && !Lists.tiles && root.width >= 940px && (Lists.items.length > 0 || Lists.filter != "");
     property <length> past: sided ? 348px : 0px;
     property <length> room: root.width - past;
-    // the grid: cards at least 320 wide, 20 apart, as many as fit; rows not wider than they are read
+    // the grid: cards at least 340 wide, 16 apart, as many as fit; rows not wider than they are read
     property <length> side: room > 900px ? 24px : 16px;
     property <length> inner: min(room - 2 * side, Lists.grid || Lists.tiles || Lists.kind == "channel" || Lists.you ? 2200px : sided ? 1600px : 1240px);
-    property <length> apart: 20px;
-    property <int> cols: max(1, floor((inner + apart) / (310px + apart)));
+    property <length> apart: 16px;
+    property <int> cols: max(1, floor((inner + apart) / (340px + apart)));
     property <length> cell: (inner - (cols - 1) * apart) / cols;
     property <int> short-cols: max(2, floor((inner + 16px) / (190px + 16px)));
     // Home's Shorts row: as many as fit 200 wide, 2 to 8 (DeskUi.kt DeskShorts)
     property <int> row-shorts: max(2, min(8, floor(inner / 200px)));
-    // Home begins with its best one, large, and the next few beside it
-    property <int> beside: max(3, min(5, round(inner * 0.56 * 9 / 16 / 122px)));
-    property <bool> leads: Lists.kind == "home" && Lists.grid && !Lists.tall && !Lists.tiles && !Lists.center && !Lists.hide-thumbs && inner >= 900px && Lists.items.length > beside + cols;
-    property <int> n0: leads ? 1 + beside : 0;
     // where the grid breaks for the Shorts row (after two rows on Home) or Search's rows (after four results)
-    property <int> split: Lists.split-rows > 0 ? cols * (leads ? 1 : Lists.split-rows) : Lists.split-items > 0 ? Lists.split-items : 1000000;
-    property <int> n1: min(split, Lists.items.length - n0);
+    property <int> split: Lists.split-rows > 0 ? cols * Lists.split-rows : Lists.split-items > 0 ? Lists.split-items : 1000000;
+    property <int> n1: min(split, Lists.items.length);
     property <int> rows1: ceil(n1 / cols);
-    property <int> rows2: ceil(max(0, Lists.items.length - n0 - n1) / cols);
+    property <int> rows2: ceil(max(0, Lists.items.length - n1) / cols);
     // Playlists as tiles, at least 220 wide
     property <int> tile-cols: max(1, floor((inner + 16px) / (220px + 16px)));
     property <length> tile-w: (inner - (tile-cols - 1) * 16px) / tile-cols;
@@ -1219,7 +1146,7 @@ export component ListPage inherits Rectangle {
         content-width: self.visible-width;
         content-height: col.preferred-height;
         changed content-y => {
-            if Lists.more && !Lists.loading && Lists.refine-text == "" && -self.content-y + self.visible-height > self.content-height - 900px {
+            if (Lists.held || (Lists.more && !Lists.loading && Lists.refine-text == "")) && -self.content-y + self.visible-height > self.content-height - 900px {
                 Lists.load-more();
             }
         }
@@ -1257,7 +1184,6 @@ export component ListPage inherits Rectangle {
                 if Lists.refine-state == "end": Text { text: T.tr("No more results to load."); font-size: Theme.body-small; color: Theme.on-surface-variant; }
             }
             if Lists.has-resume: ResumeCard { }
-            if root.leads: Lead { w: root.inner; n: root.beside; }
             // a channel's Home tab: its featured video, then its rows
             if Lists.has-featured: FeaturedView { hide-thumbs: Lists.hide-thumbs; }
             for sh in Lists.shelves: ShelfView { s: sh; hide-thumbs: Lists.hide-thumbs; }
@@ -1312,7 +1238,6 @@ export component ListPage inherits Rectangle {
             }
             // the grid, up to the break
             if Lists.grid && !Lists.tall && !Lists.tiles: VerticalLayout {
-                padding-top: root.leads ? 8px : 0px;
                 for r in root.rows1: HorizontalLayout {
                     spacing: root.apart;
                     for c in root.cols: Rectangle {
@@ -1321,7 +1246,7 @@ export component ListPage inherits Rectangle {
                         card := VideoCard {
                             width: parent.width;
                             visible: r * root.cols + c < root.n1;
-                            v: Lists.items[root.n0 + r * root.cols + c];
+                            v: Lists.items[r * root.cols + c];
                             hide-thumbs: Lists.hide-thumbs;
                             open(v) => { Lists.open(v); }
                             open-channel(v) => { Lists.open-channel(v); }
@@ -1346,8 +1271,8 @@ export component ListPage inherits Rectangle {
                         height: card2.preferred-height;
                         card2 := VideoCard {
                             width: parent.width;
-                            visible: root.n0 + root.n1 + r * root.cols + c < Lists.items.length;
-                            v: Lists.items[root.n0 + root.n1 + r * root.cols + c];
+                            visible: root.n1 + r * root.cols + c < Lists.items.length;
+                            v: Lists.items[root.n1 + r * root.cols + c];
                             hide-thumbs: Lists.hide-thumbs;
                             open(v) => { Lists.open(v); }
                             open-channel(v) => { Lists.open-channel(v); }

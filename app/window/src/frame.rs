@@ -298,6 +298,19 @@ fn glide_on() {
     }));
 }
 
+/// Every mouse reports each of its moves twice: once as where the pointer is now, and once raw, up to a thousand times a
+/// second, for games. Nobody here listens to the second.
+pub(crate) struct Quiet;
+impl slint::winit_030::CustomApplicationHandler for Quiet {
+    fn resumed(&mut self, l: &winit::event_loop::ActiveEventLoop) -> EventResult {
+        l.listen_device_events(winit::event_loop::DeviceEvents::Never);
+        EventResult::Propagate
+    }
+}
+
+/// how often the window was drawn (the self-test counts)
+pub(crate) static DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub fn wire(w: &AppWindow) {
     let nav = w.global::<Nav>();
     nav.on_forward(|| with(|u| u.forward()));
@@ -307,6 +320,7 @@ pub fn wire(w: &AppWindow) {
     // the mouse's own buttons for back and forward
     w.window().on_winit_window_event(|_, e| {
         use winit::event::{ElementState, MouseButton, WindowEvent};
+        if matches!(e, WindowEvent::RedrawRequested) { DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
         if let WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } = e {
             match button {
                 MouseButton::Back => { with(|u| u.back()); return EventResult::PreventDefault; }

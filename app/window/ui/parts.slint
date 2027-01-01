@@ -290,9 +290,12 @@ export component GuideItem inherits Rectangle {
     in property <bool> selected;
     in property <image> avatar;
     in property <bool> has-avatar;
+    // a group: its arrow folds it out (0 no arrow, 1 closed, 2 open)
+    in property <int> fold;
+    callback folded();
     callback clicked();
-    height: 38px;
-    border-radius: 10px * Theme.corners;
+    height: 40px;
+    border-radius: 20px * min(1, Theme.corners);
     background: selected ? (Theme.own ? Theme.accent-soft : Theme.on-surface.with-alpha(0.10)) : ta.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
     animate background { duration: 120ms * Theme.motion; }
     HorizontalLayout {
@@ -300,10 +303,10 @@ export component GuideItem inherits Rectangle {
         padding-right: 10px;
         spacing: 16px;
         if has-avatar: Rectangle {
-            width: 24px; height: 24px; y: 7px; border-radius: 12px; clip: true; background: Theme.surface-variant;
+            width: 24px; height: 24px; y: 8px; border-radius: 12px; clip: true; background: Theme.surface-variant;
             Image { source: avatar; width: 100%; height: 100%; image-fit: cover; }
         }
-        if !has-avatar: Icon { d: d; size: 22px; y: 8px; color: !Theme.own ? Theme.on-surface : selected ? Theme.accent : Theme.on-surface-variant; }
+        if !has-avatar: Icon { d: d; size: 24px; y: 8px; color: !Theme.own ? Theme.on-surface : selected ? Theme.accent : Theme.on-surface-variant; }
         Text {
             text: label;
             font-size: 14px;
@@ -313,39 +316,44 @@ export component GuideItem inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
+        if fold > 0: Rectangle { width: 26px; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
-export component GuideHeading inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    height: 36px;
-    border-radius: 10px * Theme.corners;
-    background: selected ? Theme.on-surface.with-alpha(0.10) : ta.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
-    animate background { duration: 120ms * Theme.motion; }
-    HorizontalLayout {
-        padding-left: 12px;
-        spacing: 4px;
-        alignment: start;
-        Text { text: label; font-size: Theme.own ? 13px : 16px; font-weight: 700; color: Theme.own && !selected ? Theme.on-surface-variant : Theme.on-surface; vertical-alignment: center; }
-        Icon { d: Sym.chevron-right; size: Theme.own ? 16px : 20px; y: (parent.height - self.height) / 2; color: Theme.own ? Theme.on-surface-variant : Theme.on-surface; }
+    if fold > 0: Rectangle {
+        x: root.width - 40px; width: 36px; height: 36px; y: 2px; border-radius: 18px;
+        background: fta.has-hover ? Theme.on-surface.with-alpha(0.10) : transparent;
+        Icon { d: fold == 2 ? Sym.keyboard-arrow-up : Sym.keyboard-arrow-down; size: 22px; }
+        fta := TouchArea { mouse-cursor: pointer; clicked => { root.folded(); } }
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
-export component GuideLine inherits Rectangle {
-    height: Theme.own ? 17px : 25px;
-    Rectangle { x: Theme.own ? 12px : 0px; width: parent.width - 2 * self.x; height: 1px; background: Theme.outline; }
 }
 
 // ---------------------------------------------------------------- videos (Thumbs.kt, Cards.kt)
+
+/** over a page that has just come: it goes, and the page is seen coming. `off`: how far below its place the page begins */
+export component Veil inherits Rectangle {
+    in property <string> key;
+    property <bool> up;
+    out property <length> off: 0px;
+    background: Theme.bg;
+    opacity: 0;
+    visible: self.opacity > 0;
+    changed key => { if root.key != "" && Theme.motion > 0 { root.up = true; down.running = true; } }
+    down := Timer { interval: 16ms; running: false; triggered => { self.running = false; root.up = false; } }
+    states [
+        new when root.up: {
+            opacity: 1;
+            off: 10px;
+            out { animate opacity, off { duration: 200ms * Theme.motion; easing: ease-out; } }
+        }
+    ]
+}
 
 /** a video's picture: 16:9, rounded, its length or LIVE in the corner, how much was watched along the bottom */
 export component Thumb inherits Rectangle {
     in property <VideoItem> v;
     in property <length> radius: 16px;
+    // the pointer is on its card: a little nearer
+    in property <bool> near;
     height: self.width * 9 / 16;
     border-radius: radius * Theme.corners;
     clip: true;
@@ -355,9 +363,9 @@ export component Thumb inherits Rectangle {
     if v.square: Rectangle {
         Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: 0.35; }
         Rectangle { background: #00000033; }
-        Image { source: v.thumb; height: 100%; width: self.height; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
+        Image { source: v.thumb; height: 100%; width: self.height; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 180ms * Theme.motion; easing: ease-out; } }
     }
-    if !v.square: Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
+    if !v.square: Image { source: v.thumb; property <float> size: root.near ? 1.04 : 1; animate size { duration: 200ms * Theme.motion; easing: ease-out; } width: parent.width * self.size; height: parent.height * self.size; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 180ms * Theme.motion; easing: ease-out; } }
     if v.badge != "": Rectangle {
         x: parent.width - self.width - (radius >= 12px ? 8px : 4px);
         y: parent.height - self.height - (radius >= 12px ? 8px : 4px);
@@ -449,13 +457,13 @@ export component VideoCard inherits Rectangle {
     }
     col := VerticalLayout {
         padding-bottom: 24px;
-        if !hide-thumbs && !v.round: Thumb { v: v; }
+        if !hide-thumbs && !v.round: Thumb { v: v; near: root.over; }
         if v.round: Rectangle {
             height: self.width * 9 / 16;
             Rectangle {
                 width: parent.height * 0.8; height: self.width; border-radius: self.width / 2; clip: true;
                 background: Theme.surface-variant;
-                Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
+                Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 180ms * Theme.motion; easing: ease-out; } }
             }
         }
         HorizontalLayout {
@@ -533,7 +541,7 @@ export component VideoRow inherits Rectangle {
             Rectangle {
                 width: min(parent.height, 136px); height: self.width; border-radius: self.width / 2; clip: true;
                 background: Theme.surface-variant;
-                Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
+                Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 180ms * Theme.motion; easing: ease-out; } }
             }
         }
         VerticalLayout {
@@ -589,7 +597,7 @@ export component ShortCard inherits Rectangle {
             border-radius: 12px * Theme.corners;
             clip: true;
             background: Theme.surface-variant;
-            if !hide-thumbs: Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
+            if !hide-thumbs: Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 180ms * Theme.motion; easing: ease-out; } }
         }
         Lines { text: v.title; }
         Text { text: v.details; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
@@ -690,8 +698,11 @@ export component FindBox inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
             clip: true;
-            if fin.text == "": Text { x: 0; width: 100%; height: 100%; text: hint; font-size: Theme.body-medium; color: Theme.on-surface-variant; vertical-alignment: center; overflow: elide; }
+            if fin.text == "" && fin.preedit-text == "": Text { x: 0; width: 100%; height: 100%; text: hint; font-size: Theme.body-medium; color: Theme.on-surface-variant; vertical-alignment: center; overflow: elide; }
             fin := TextInput {
+                selection-foreground-color: Theme.on-surface;
+                selection-background-color: Theme.accent-soft;
+                text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                 width: 100%; height: 100%;
                 text <=> root.text;
                 font-size: Theme.body-medium;
@@ -802,7 +813,7 @@ export component GroupRow inherits Rectangle {
         padding-left: 16px; padding-right: 12px; padding-top: 10px; padding-bottom: 10px;
         spacing: 14px;
         if d != "": Rectangle {
-            width: 36px; height: 36px; y: (parent.height - 36px) / 2 - 10px;
+            width: 36px; height: 36px; y: (parent.height - 36px) / 2;
             border-radius: 18px;
             background: Theme.surface-high;
             Icon { d: d; size: 20px; }
@@ -815,7 +826,7 @@ export component GroupRow inherits Rectangle {
             if sub != "": Text { text: sub; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; }
         }
         HorizontalLayout { alignment: end; @children }
-        if chevron: Icon { d: Sym.chevron-right; size: 20px; color: Theme.on-surface-variant; y: (parent.height - 20px) / 2 - 10px; }
+        if chevron: Icon { d: Sym.chevron-right; size: 20px; color: Theme.on-surface-variant; y: (parent.height - 20px) / 2; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }

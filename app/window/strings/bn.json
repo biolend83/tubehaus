@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "অনেক বেশি অনুরোধের কারণে YouTube এখন এই সংযোগে সাড়া দিচ্ছে না। পরে আবার চেষ্টা করুন।",
+"Listen as a song": "গান হিসেবে শুনুন",
 "(from the next start)": "(পরের বার চালু করা থেকে)",
 "(original)": "(মূল)",
 "...more": "...আরও",
@@ -1408,5 +1410,15 @@
 "Keep at the bottom": "নিচে রাখুন",
 "Float over the page": "পৃষ্ঠার উপরে ভাসান",
 "Mini player at the bottom": "মিনি প্লেয়ার নিচে",
-"A bar under the page instead of a small video over it": "পৃষ্ঠার উপরে ছোট ভিডিওর বদলে নিচে একটি বার"
+"A bar under the page instead of a small video over it": "পৃষ্ঠার উপরে ছোট ভিডিওর বদলে নিচে একটি বার",
+"Start here": "এখান থেকে শুরু করুন",
+"Maximize": "বড় করুন",
+"Restore": "আগের আকারে ফেরান",
+"Minimize window": "উইন্ডো ছোট করুন",
+"Credits": "কৃতিত্ব",
+"Main artist": "মূল শিল্পী",
+"Composer": "সুরকার",
+"Lyricist": "গীতিকার",
+"Arranger": "সংগীতায়োজক",
+"Producer": "প্রযোজক"
 }

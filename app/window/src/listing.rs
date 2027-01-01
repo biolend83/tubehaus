@@ -271,6 +271,7 @@ impl Ui {
         [Kind::Repeat, Kind::Most, Kind::Lost].into_iter().filter_map(|k| {
             let l = self.music.heard.list(k, day);
             if l.len() < 5 { return None; }
+            self.station(k.id(), l.iter().map(|x| cover(&x.0)));
             Some(Card { id: k.id().into(), title: trs(k.name()), subtitle: trs("{n} songs").replace("{n}", &l.len().to_string()), art: cover(&l[0].0), kind: "own".into() })
         }).collect()
     }

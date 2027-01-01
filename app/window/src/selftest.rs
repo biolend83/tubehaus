@@ -10,7 +10,7 @@ use serde_json::json;
 use slint::{ComponentHandle, Model};
 
 use crate::models::Video;
-use crate::{Lists, Player, Screen, Ui, Watch};
+use crate::{Entry, Lists, Nav, Player, Screen, Ui, Watch};
 
 pub struct SelfTest {
     id: String,
@@ -19,8 +19,11 @@ pub struct SelfTest {
     step: u32,
     at: Instant,
     log: Vec<serde_json::Value>,
+    sample: bool,
+    dressed: bool,
     played_from: Option<(Instant, i64)>,
     was: i64,
+    counted: (u64, u64, i64),
 }
 
 impl SelfTest {
@@ -31,7 +34,7 @@ impl SelfTest {
         let _ = std::fs::create_dir_all(&out);
         let pf = out.join("panic.txt");
         std::panic::set_hook(Box::new(move |i| { let _ = std::fs::write(&pf, format!("{i}\n{}", std::backtrace::Backtrace::force_capture())); }));
-        Some(SelfTest { id, out, t0: Instant::now(), step: 0, at: Instant::now(), log: vec![], played_from: None, was: 0 })
+        Some(SelfTest { id, out, t0: Instant::now(), step: 0, at: Instant::now(), log: vec![], sample: false, dressed: false, played_from: None, was: 0, counted: (0, 0, 0) })
     }
 }
 
@@ -43,10 +46,50 @@ fn shot_of(w: &slint::Window, out: &PathBuf, name: &str) -> bool {
     img.map(|i| i.save(out.join(name)).is_ok()).unwrap_or(false)
 }
 
+/// the pictures that came to the window, how often it was drawn, where the video is
+fn counts(u: &Ui) -> (u64, u64, i64) {
+    let n = |x: &std::sync::atomic::AtomicU64| x.load(std::sync::atomic::Ordering::Relaxed);
+    (n(&crate::player::SHOWN), n(&crate::frame::DRAWN), u.player.state().pos_ms)
+}
+
+/// the pointer over the video, never at rest for three seconds
+fn stir(u: &Ui) {
+    #[cfg(windows)]
+    {
+        let (at, k) = (u.w.window().position(), u.w.window().scale_factor());
+        let (x, y) = (at.x + (400.0 * k) as i32, at.y + (300.0 * k) as i32);
+        std::thread::spawn(move || {
+            let began = Instant::now();
+            let mut i = 0;
+            while began.elapsed() < Duration::from_secs(3) {
+                i += 1;
+                let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x + i % 200, y + i % 90) };
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = u;
+}
+
+/// Pressed and let go ten points further.
+fn click(u: &Ui, x: f32, y: f32) {
+    let w = u.w.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(1), move || {
+        use slint::platform::{PointerEventButton::Left, WindowEvent};
+        let Some(w) = w.upgrade() else { return };
+        let at = |d: f32| slint::LogicalPosition::new(x, y + d);
+        for e in [WindowEvent::PointerMoved { position: at(0.0) }, WindowEvent::PointerPressed { position: at(0.0), button: Left }, WindowEvent::PointerMoved { position: at(10.0) }, WindowEvent::PointerReleased { position: at(10.0), button: Left }] {
+            let _ = w.window().try_dispatch_event(e);
+        }
+    });
+}
+
 /// How long the window takes to another size with its video: until the picture is drawn for it, and the longest time nothing
 /// else could happen meanwhile (milliseconds).
 #[derive(Default)]
 struct Turn { began: Option<Instant>, last: Option<Instant>, from: (u32, u32), took: Option<u128>, held: u128 }
+static FIRST_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 thread_local! { static TURN: std::cell::RefCell<Turn> = Default::default(); static WATCH: slint::Timer = slint::Timer::default(); }
 
 fn turn(u: &Ui, how: impl FnOnce(&slint::Window)) {
@@ -87,6 +130,12 @@ pub fn step(u: &mut Ui) {
     };
     match t.step {
         // Home, once it has something
+        0 if !t.dressed => {
+            t.dressed = true;
+            let lang = std::env::var("TUBEHAUS_LANG").unwrap_or_else(|_| "en".into());
+            u.patch(json!({ "welcomed": true, "dark": 2, "lang": lang }));
+            u.close_sheet();
+        }
         0 => {
             let l_win = u.w.clone_strong(); let l = l_win.global::<Lists>();
             let n = l.get_items().row_count();
@@ -103,6 +152,18 @@ pub fn step(u: &mut Ui) {
         // the video: playing, fifteen seconds on
         1 => {
             let st = u.player.state();
+            // (a builder's address gets no video from YouTube: one that anyone may have, then, on the same page)
+            if !t.sample && u.watch.stream.is_none() && !u.w.global::<Player>().get_error().is_empty() {
+                if let Ok(url) = std::env::var("TUBEHAUS_SAMPLE") {
+                    t.sample = true;
+                    let s = crate::models::Stream { id: t.id.clone(), title: u.watch.video.title.clone(), length_sec: 634,
+                        video: vec![crate::models::Format { itag: 248, url, mime: "video/webm".into(), codecs: "vp9".into(), width: 1920, height: 1080, fps: 30, quality_label: "1080p".into(), ..Default::default() }], ..Default::default() };
+                    let s = std::sync::Arc::new(s);
+                    u.w.global::<Watch>().set_note("".into());
+                    u.watch.stream = Some(s.clone());
+                    u.play_stream(s, false);
+                }
+            }
             if st.playing && st.pos_ms > 0 && t.played_from.is_none() { t.played_from = Some((Instant::now(), st.pos_ms)); }
             let long = t.played_from.map(|(i, _)| i.elapsed() > Duration::from_secs(15)).unwrap_or(false);
             if long || since > Duration::from_secs(60) || st.error.is_some() {
@@ -288,7 +349,7 @@ pub fn step(u: &mut Ui) {
         17 => {
             if since > Duration::from_millis(1500) {
                 shot(u, &t.out, "2i-under.png");
-                u.w.global::<Watch>().set_scroll_to(1150.0);
+                let w = u.w.global::<Watch>(); w.set_scroll_to(0.0); w.set_beside(2); w.set_beside_to(700.0);
                 t.step = 18;
                 t.at = Instant::now();
             }
@@ -296,7 +357,10 @@ pub fn step(u: &mut Ui) {
         18 => {
             if since > Duration::from_millis(1200) {
                 shot(u, &t.out, "2j-comments.png");
-                u.w.global::<Watch>().set_scroll_to(0.0);
+                // (the comments moved, the video didn't)
+                let w = u.w.global::<Watch>();
+                note(&mut t, "beside", json!({ "comments_y": w.get_beside_y(), "page_y": w.get_scroll_y() }));
+                w.set_beside(0);
                 if let Some(v) = u.watch.related.first().cloned() { u.video_menu(v, 1500.0, 200.0); }
                 t.step = 19;
                 t.at = Instant::now();
@@ -323,7 +387,7 @@ pub fn step(u: &mut Ui) {
             t.step = 52;
             t.at = Instant::now();
         },
-        52 => if since > Duration::from_millis(1400) { shot(u, &t.out, "2n-chapters.png"); note(&mut t, "turn", turned("back")); turn(u, |_| {}); u.set_full(true); t.step = 53; t.at = Instant::now(); },
+        52 => if since > Duration::from_millis(1400) { shot(u, &t.out, "2n-chapters.png"); note(&mut t, "turn", turned("back")); u.w.global::<Watch>().set_scroll_to(561.0); turn(u, |_| {}); u.set_full(true); t.step = 53; t.at = Instant::now(); },
         53 => if since > Duration::from_millis(1400) {
             note(&mut t, "turn", turned("full screen"));
             shot(u, &t.out, "2m-full.png");
@@ -333,8 +397,62 @@ pub fn step(u: &mut Ui) {
         },
         54 => {
             if since > Duration::from_secs(1) {
+                shot(u, &t.out, "2o-after-full.png");
                 let st = u.player.state();
                 note(&mut t, "after", json!({ "drawn_by": crate::gpu::how(), "draw_us": crate::gpu::took(), "dry": st.dry, "late": st.late, "passed": st.passed, "pos_ms": st.pos_ms, "playing": st.playing }));
+                u.player.play();
+                t.step = 80;
+                t.at = Instant::now();
+            }
+        }
+        // the video left alone for three seconds, and then with a pointer that doesn't rest: as many pictures
+        80 => if since > Duration::from_secs(2) { t.counted = counts(u); t.step = 81; t.at = Instant::now(); },
+        81 => if since > Duration::from_secs(3) {
+            let now = counts(u);
+            let was = t.counted;
+            note(&mut t, "left alone", json!({ "pictures": now.0 - was.0, "drawn": now.1 - was.1, "moved_ms": now.2 - was.2 }));
+            t.counted = now;
+            stir(u);
+            t.step = 82;
+            t.at = Instant::now();
+        },
+        82 => if since > Duration::from_secs(3) {
+            let now = counts(u);
+            let was = t.counted;
+            note(&mut t, "pointer moving", json!({ "pictures": now.0 - was.0, "drawn": now.1 - was.1, "moved_ms": now.2 - was.2 }));
+            shot(u, &t.out, "2s-pointer.png");
+            u.seek_to(u.len_ms() * 7 / 10);
+            u.player.play();
+            t.step = 55;
+            t.at = Instant::now();
+        },
+        // far away in the video; how long that took is in the log
+        55 => {
+            if since > Duration::from_secs(4) {
+                let st = u.player.state();
+                shot(u, &t.out, "2p-far.png");
+                note(&mut t, "far", json!({ "from_ms": u.len_ms() * 7 / 10, "after_4s_ms": st.pos_ms, "playing": st.playing }));
+                u.go(Screen::Shorts);
+                t.step = 56;
+                t.at = Instant::now();
+            }
+        }
+        // a Short, and away from it: the window must not stand still
+        56 => {
+            if since > Duration::from_secs(9) {
+                let st = u.player.state();
+                shot(u, &t.out, "2q-short.png");
+                let began = Instant::now();
+                u.go(Screen::Home);
+                let took = began.elapsed().as_millis() as u64;
+                note(&mut t, "short", json!({ "played_ms": st.pos_ms, "leaving_took_ms": took }));
+                t.step = 57;
+                t.at = Instant::now();
+            }
+        }
+        57 => {
+            if since > Duration::from_secs(2) {
+                shot(u, &t.out, "2r-after-short.png");
                 u.go(Screen::Settings(String::new()));
                 t.step = 2;
                 t.at = Instant::now();
@@ -363,10 +481,30 @@ pub fn step(u: &mut Ui) {
                 let ok = shot_of(u.music.w.window(), &t.out, "5-music.png");
                 let (page, rows) = { let m = u.music.w.global::<crate::Music>(); (m.get_page().to_string(), m.get_rows().row_count()) };
                 note(&mut t, "music", json!({ "shot": ok, "page": page, "rows": rows }));
+                u.music_search("아이유");
+                t.step = 61;
+                t.at = Instant::now();
+            }
+        }
+        61 => {
+            if since > Duration::from_secs(12) {
+                let ok = shot_of(u.music.w.window(), &t.out, "5a-search.png");
+                note(&mut t, "music search", json!({ "shot": ok, "songs": u.music.songs.iter().map(|s| json!([s.id, s.title, s.artist, s.album, s.length_sec])).collect::<Vec<_>>() }));
+                listened(u);
+                u.music_search("coldplay");
+                t.step = 62;
+                t.at = Instant::now();
+            }
+        }
+        62 => {
+            if since > Duration::from_secs(6) {
+                let ok = shot_of(u.music.w.window(), &t.out, "5a2-songs.png");
+                listened(u);
+                note(&mut t, "songs", json!({ "shot": ok, "songs": u.music.songs.iter().map(|s| json!([s.id, s.title, s.artist, s.length_sec])).collect::<Vec<_>>() }));
                 // a song, for a while (one that is free to be played)
                 u.player.pause();
                 if std::env::var_os("TUBEHAUS_QUIET").is_some() { u.song_mute(); }
-                u.play_songs(vec![crate::models::Song { id: "K4DyBUG242c".into(), title: "On & On".into(), artist: "Cartoon".into(), ..Default::default() }], 0, false, false);
+                u.play_songs(vec![crate::models::Song { id: "K4DyBUG242c".into(), title: "On & On".into(), artist: "Cartoon".into(), ..Default::default() }], 0, false, true);
                 t.step = 60;
                 t.at = Instant::now();
             }
@@ -376,6 +514,46 @@ pub fn step(u: &mut Ui) {
                 let ok = shot_of(u.music.w.window(), &t.out, "5b-song.png");
                 let st = u.deck().state();
                 note(&mut t, "song", json!({ "shot": ok, "pos_ms": st.pos_ms, "len_ms": st.len_ms, "buffered_ms": st.buffered_ms, "playing": st.playing, "error": st.error, "sound": st.sound_issue, "dry": st.dry }));
+                note(&mut t, "queue", json!({ "now": u.music.now.as_ref().map(|s| json!([s.id, s.title, s.artist, s.album])), "songs": u.music.queue.iter().map(|s| json!([s.id, s.title, s.artist, s.album])).collect::<Vec<_>>() }));
+                u.music_go(crate::music::Page::Now);
+                t.step = 63;
+                t.at = Instant::now();
+            }
+        }
+        63 => {
+            if since > Duration::from_secs(2) {
+                shot_of(u.music.w.window(), &t.out, "5c-now.png");
+                // Home as it is for someone who has listened to something
+                u.refresh_store(true);
+                u.music.front = None;
+                u.music_go(crate::music::Page::Home);
+                t.step = 64;
+                t.at = Instant::now();
+            }
+        }
+        64 => {
+            if since > Duration::from_secs(20) {
+                let ok = shot_of(u.music.w.window(), &t.out, "5d-home.png");
+                note(&mut t, "music home", json!({ "shot": ok, "recent": u.music_data["recent"].as_array().map_or(0, Vec::len), "cards": u.music.cards.iter().map(|c| json!([c.kind, c.title, c.subtitle])).collect::<Vec<_>>() }));
+                let album = u.music.songs.iter().find(|s| !s.album_id.is_empty()).map(|s| s.album_id.clone());
+                if let Some(a) = album { u.music_go(crate::music::Page::Album(a)); } else { u.music_go(crate::music::Page::Heard); }
+                t.step = 65;
+                t.at = Instant::now();
+            }
+        }
+        65 => {
+            if since > Duration::from_secs(7) {
+                shot_of(u.music.w.window(), &t.out, "5e-album.png");
+                u.music_go(crate::music::Page::Heard);
+                let m = u.music.w.global::<crate::Music>();
+                m.set_side("lyrics".into());
+                t.step = 66;
+                t.at = Instant::now();
+            }
+        }
+        66 => {
+            if since > Duration::from_secs(3) {
+                shot_of(u.music.w.window(), &t.out, "5f-list.png");
                 u.music_close();
                 // the light theme, on Home
                 u.patch(json!({ "dark": 1 }));
@@ -388,6 +566,67 @@ pub fn step(u: &mut Ui) {
             if since > Duration::from_secs(5) {
                 let ok = shot(u, &t.out, "6-home-light.png");
                 note(&mut t, "light", json!({ "shot": ok, "rows": u.w.global::<Lists>().get_items().row_count() }));
+                // as with some hundred channels: 400 videos on Subscriptions, and how long the window takes to draw them
+                u.go_key("subs");
+                t.step = 70;
+                t.at = Instant::now();
+            }
+        }
+        70 => {
+            if since > Duration::from_secs(2) {
+                let vs: Vec<Entry> = (0..400).map(|i| Entry::Video(crate::models::Video {
+                    id: format!("selftest{i:03}"), title: format!("Video {i}, with a title long enough for a second line under its picture"), author: format!("Channel {}", i % 40),
+                    channel_id: format!("UCselftest{}", i % 40), length_sec: 300 + i, views_text: "12K views".into(), published_text: "3 hours ago".into(), ..Default::default()
+                })).collect();
+                let began = Instant::now();
+                u.set_entries(vs);
+                FIRST_MS.store(0, std::sync::atomic::Ordering::Relaxed);
+                slint::Timer::single_shot(Duration::from_millis(40), move || FIRST_MS.store(began.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed));
+                t.step = 71;
+                t.at = Instant::now();
+            }
+        }
+        71 => {
+            if since > Duration::from_secs(3) {
+                let ok = shot(u, &t.out, "6b-subs.png");
+                let rows = u.w.global::<Lists>().get_items().row_count();
+                note(&mut t, "many", json!({ "drawn": rows, "ms": FIRST_MS.load(std::sync::atomic::Ordering::Relaxed), "page": u.w.global::<Nav>().get_page().to_string(), "shot": ok }));
+                // all of them at once, as it was
+                let began = Instant::now();
+                while u.w.global::<Lists>().get_held() { u.show_held(); }
+                slint::Timer::single_shot(Duration::from_millis(40), move || FIRST_MS.store(began.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed));
+                t.step = 72;
+                t.at = Instant::now();
+            }
+        }
+        72 => {
+            if since > Duration::from_secs(5) {
+                note(&mut t, "all of them", json!({ "drawn": u.w.global::<Lists>().get_items().row_count(), "ms": FIRST_MS.load(std::sync::atomic::Ordering::Relaxed) }));
+                // the slim menu, in the dark
+                u.patch(json!({ "dark": 2, "railCollapsed": true }));
+                u.go_key("home");
+                t.step = 73;
+                t.at = Instant::now();
+            }
+        }
+        73 => {
+            if since > Duration::from_secs(4) {
+                let ok = shot(u, &t.out, "6c-home-slim.png");
+                note(&mut t, "slim", json!({ "page": u.w.global::<Nav>().get_page().to_string(), "shot": ok }));
+                u.patch(json!({ "railCollapsed": false }));
+                t.step = 74;
+                t.at = Instant::now();
+            }
+        }
+        // from Home by the pointer, as a person does: a click on each row of the guide, a little slipped
+        74 => if since > Duration::from_secs(1) { click(u, 100.0, 210.0); t.step = 75; t.at = Instant::now(); },
+        75 => if since > Duration::from_secs(1) { note(&mut t, "click subs", json!(u.w.global::<Nav>().get_page().to_string())); click(u, 100.0, 84.0); t.step = 76; t.at = Instant::now(); },
+        76 => if since > Duration::from_secs(1) { note(&mut t, "click home", json!(u.w.global::<Nav>().get_page().to_string())); click(u, 100.0, 168.0); t.step = 77; t.at = Instant::now(); },
+        77 => {
+            if since > Duration::from_secs(1) {
+                note(&mut t, "click you", json!(u.w.global::<Nav>().get_page().to_string()));
+                let n = u.w.global::<Nav>();
+                n.set_you_open(true); n.set_more_open(true);
                 u.search("how to boil eggs".into());
                 t.step = 100;
                 t.at = Instant::now();
@@ -471,4 +710,9 @@ pub fn step(u: &mut Ui) {
         _ => {}
     }
     u.selftest = Some(t);
+}
+
+/// The first songs on the page are ones that were listened to.
+fn listened(u: &crate::Ui) {
+    for s in u.music.songs.iter().take(6) { let _ = crate::engine::call_raw("rememberSong", json!({ "song": s.meta() })); }
 }

@@ -6,7 +6,7 @@ use crate::ff::{sys, Frame, Packet};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub enum Item {
     /// a packet, its time and length in seconds (NaN when unknown)
@@ -32,6 +32,8 @@ struct Q {
     past_bytes: usize,
     /// where the reading began, while everything since is still here
     from: Option<f64>,
+    /// when the first packet since the last flush came
+    came: Option<Instant>,
 }
 
 /// how much is kept of what was played: seconds, and bytes at most
@@ -100,7 +102,7 @@ pub struct Limits {
 impl PacketQueue {
     pub fn new(gen: u64, abort: Arc<AtomicBool>) -> Self {
         PacketQueue {
-            q: Mutex::new(Q { items: VecDeque::new(), bytes: 0, gen, first: f64::NAN, last: f64::NAN, reached: f64::NAN, eof: false, past: VecDeque::new(), past_bytes: 0, from: None }),
+            q: Mutex::new(Q { items: VecDeque::new(), bytes: 0, gen, first: f64::NAN, last: f64::NAN, reached: f64::NAN, eof: false, past: VecDeque::new(), past_bytes: 0, from: None, came: None }),
             cv: Condvar::new(),
             abort,
         }
@@ -120,6 +122,7 @@ impl PacketQueue {
         }
         match &item {
             Item::Pkt(p, t, _) => {
+                if q.came.is_none() { q.came = Some(Instant::now()); }
                 q.bytes += p.size();
                 if !t.is_nan() {
                     if q.first.is_nan() { q.first = *t; }
@@ -166,6 +169,7 @@ impl PacketQueue {
         q.last = f64::NAN;
         q.reached = f64::NAN;
         q.eof = false;
+        q.came = None;
         q.gen = gen;
         q.forget_past();
         q.from = Some(target);
@@ -197,6 +201,8 @@ impl PacketQueue {
         true
     }
 
+    pub fn came(&self) -> Option<Instant> { self.q.lock().unwrap().came }
+
     /// nothing waits
     pub fn dry(&self) -> bool { !self.q.lock().unwrap().items.iter().any(|i| matches!(i, Item::Pkt(..))) }
 
@@ -214,6 +220,8 @@ pub struct VFrame {
     pub f: Frame,
     pub pts: f64,
     pub gen: u64,
+    /// on the way to the place asked for, which takes a while: shown until that is there
+    pub early: bool,
 }
 
 pub struct FrameQueue {

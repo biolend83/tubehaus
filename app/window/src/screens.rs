@@ -22,8 +22,6 @@ fn chip(key: &str, label: &str, selected: bool, ic: &str) -> ListChip {
 /// the topics the first Home offers (rec/Recommender.kt R_TOPICS)
 const R_TOPICS: &[&str] = &["Music", "Gaming", "News", "Science", "Technology", "Cooking", "Travel", "Sports", "Comedy",
     "Movies", "Podcasts", "Documentaries", "Fitness", "Art", "Nature", "Cars", "Anime", "Education", "DIY", "Finance"];
-/// the topics with a tab of their own in the top row; the rest are under More (TopicScreen.kt TOP_TOPICS)
-const TOP_TOPICS: &[&str] = &["Live"];
 const MONTHS: &[&str] = &["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /// the ways a list's videos can be put in order; your own order first (LibraryScreens.kt LIST_SORTS)
 const LIST_SORTS: &[&str] = &["Your order", "Title", "Channel", "Longest first", "Shortest first"];
@@ -444,9 +442,11 @@ impl Ui {
         if need { self.topic_picker(); return; }
 
         let m = self.pg.home_mode;
-        let mut chips = vec![chip("mode0", &trs("All"), m == 0, ""), chip("mode2", &trs("New to you"), m == 2, "bolt"), chip("mode1", &trs("Discover"), m == 1, "explore")];
-        for t in TOP_TOPICS { chips.push(chip(&format!("topic:{t}"), &trs(t), false, "")); }
-        chips.push(chip("more", &trs("More"), false, ""));
+        // (songs have a window of their own)
+        let mut chips = vec![chip("mode0", &trs("All"), m == 0, "")];
+        for (t, _) in TOPICS.iter().filter(|t| t.0 != "Music") { chips.push(chip(&format!("topic:{t}"), &trs(t), false, "")); }
+        chips.push(chip("mode2", &trs("New to you"), m == 2, ""));
+        chips.push(chip("mode1", &trs("Discover"), m == 1, ""));
         l.set_chips(model(chips));
         match m {
             1 => l.set_note(tr("Videos from topics you don't usually watch. Your likes aren't used here.")),
@@ -457,10 +457,10 @@ impl Ui {
             },
         }
         if m == 0 { self.show_resume_card(); }
-        // Shorts in one row after two rows of the grid, as YouTube's website (DeskShorts); not with Discover
+        // Shorts in one row after the first row of the grid, as YouTube's website (DeskShorts); not with Discover
         let shorts = m != 1 && !self.flag("hideShorts") && !self.flag("calm") && !self.flag("kids") && !self.in_setting("homeHidden", "shorts");
         if shorts {
-            l.set_split_rows(2);
+            l.set_split_rows(1);
             l.set_shorts_all(true);
             if !self.pg.home_shorts.is_empty() {
                 let vs = self.pg.home_shorts.clone();
@@ -600,11 +600,6 @@ impl Ui {
                 self.pg.home_items.clear();
                 self.pg.home_at = None;
                 self.show(Screen::Home);
-            }
-            "more" => {
-                let (x, y) = { let l = self.w.global::<Lists>(); (l.get_act_x(), l.get_act_y()) };
-                let items = TOPICS.iter().filter(|(t, _)| !TOP_TOPICS.contains(t)).map(|(t, _)| opt(t, &trs(t), "")).collect();
-                self.popup(Menu::HomeMore, items, x, y);
             }
             k if k.starts_with("topic:") => self.go(Screen::Topic(k[6..].to_string())),
             _ => {}

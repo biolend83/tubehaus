@@ -30,6 +30,42 @@ patterns! {
 /// A version of its own: a live stage, a cover, a remix.
 pub fn keeps(title: &str) -> bool { KEEPS.is_match(title) }
 
+/// What a title gives away of pictures: a music video, a stage, words on the screen.
+pub fn in_sight(title: &str) -> bool { EXTRAS.is_match(title) || KEEPS.is_match(title) }
+
+/// Whether `s` is written in the letters of this language (those that have their own).
+fn native(s: &str, hl: &str) -> bool {
+    match hl.split('-').next().unwrap_or("") {
+        "ko" => s.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)),
+        "ja" => s.chars().any(|c| ('\u{3040}'..='\u{30FF}').contains(&c) || ('\u{4E00}'..='\u{9FFF}').contains(&c)),
+        "zh" => s.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)),
+        _ => false,
+    }
+}
+
+/// "Good Day (좋은 날)": both names of a song. What is in brackets may also be who else is on it: then it has one name.
+pub fn halves(title: &str) -> Option<(&str, &str)> {
+    let (a, b) = title.trim().strip_suffix(')')?.split_once('(')?;
+    let (a, b) = (a.trim(), b.trim());
+    (!a.is_empty() && !b.is_empty() && !GUEST.is_match(b)).then_some((a, b))
+}
+
+/// YouTube writes a recording's title twice, "Every End of the Day (하루 끝)": one of them, where they are the same or the
+/// second one is in the person's own language.
+pub fn once(title: &str, hl: &str) -> String {
+    let t = title.trim();
+    let Some((a, b)) = halves(t) else { return t.to_owned() };
+    if flat(a) == flat(b) { return a.to_owned(); }
+    if native(b, hl) && !native(a, hl) { b.to_owned() } else { t.to_owned() }
+}
+
+/// Who a channel stands for: "IU - Topic", "이지금 [IU Official]".
+pub fn performer(channel: &str) -> String {
+    let c = channel.strip_suffix(" - Topic").unwrap_or(channel).trim();
+    // (a band may be called Official something)
+    if CHANNEL.is_match(c) && !c.to_lowercase().starts_with("official") { parts("", c).1.into_iter().next().unwrap_or_else(|| c.to_owned()) } else { c.to_owned() }
+}
+
 /// Letters and digits only, small.
 pub fn flat(s: &str) -> String { NOT_WORD.replace_all(&s.to_lowercase(), "").into_owned() }
 
@@ -83,6 +119,17 @@ mod tests {
         assert_eq!(p("[MV] IU(아이유) _ Blueming(블루밍)", "1theK (원더케이)"), ("Blueming|블루밍".into(), "IU|원더케이|1theK".into()));
         assert_eq!(p("IU 'Palette (feat. G-DRAGON)' MV", "이지금 [IU Official]"), ("Palette".into(), "IU|이지금".into()));
         assert_eq!(p("Palette", "IU - Topic"), ("Palette".into(), "IU".into()));
+    }
+
+    #[test]
+    fn a_recordings_title_and_artist() {
+        assert_eq!(once("Celebrity (Celebrity)", "en"), "Celebrity");
+        assert_eq!(once("Every End of the Day (하루 끝)", "ko"), "하루 끝");
+        assert_eq!(once("Every End of the Day (하루 끝)", "en"), "Every End of the Day (하루 끝)");
+        assert_eq!(once("Nitpicking (잔소리 (with 2AM 슬옹))", "ko"), "잔소리 (with 2AM 슬옹)");
+        assert_eq!(once("Palette (feat. 지드래곤)", "ko"), "Palette (feat. 지드래곤)");
+        assert_eq!((performer("이지금 [IU Official]"), performer("Maroon 5 - Topic"), performer("아이유(IU)")), ("IU".into(), "Maroon 5".into(), "아이유(IU)".into()));
+        assert!(in_sight("[MV] IU(아이유) _ Palette") && in_sight("IU 직캠") && !in_sight("Blueming"));
     }
 
     #[test]

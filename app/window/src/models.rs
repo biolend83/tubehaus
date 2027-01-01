@@ -147,6 +147,7 @@ pub struct Stream {
 #[serde(rename_all = "camelCase", default)]
 pub struct Details {
     pub title: String,
+    pub description: String,
     pub author: String,
     pub channel_id: String,
     pub likes_text: String,

@@ -1,7 +1,9 @@
 //! The Music tab: artists, albums and songs as YouTube Music has them, radios, lyrics, and which song a video is of.
 pub mod hold;
+mod credits;
 mod lyrics;
 mod mixes;
+mod pure;
 mod same;
 mod shelves;
 mod titles;
@@ -18,7 +20,7 @@ use serde_json::{Value, json};
 use crate::youtube::tree::{all, biggest, https, is_name, is_video, list, str, txt};
 use crate::youtube::words::clock;
 use crate::youtube::{Asked, YouTube, agent, asked};
-use titles::{flat, keeps, parts, plain};
+use titles::{keeps, parts, plain};
 
 /// What a search is narrowed to.
 const ARTISTS: &str = "EgWKAQIgAWoQEBAQBRAJEAoQBBAVEA4QEQ==";
@@ -26,7 +28,7 @@ const ALBUMS: &str = "EgWKAQIYAWoQEBAQBRAJEAoQBBAVEA4QEQ==";
 const GOOD: Duration = Duration::from_secs(6 * 3600);
 const PICTURES: [&str; 4] = ["lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com"];
 
-pub struct Music { youtube: Arc<YouTube>, http: reqwest::Client, kept: Mutex<HashMap<String, (Instant, Arc<Value>)>>, shut: AtomicU32 }
+pub struct Music { youtube: Arc<YouTube>, http: reqwest::Client, kept: Mutex<HashMap<String, (Instant, Arc<Value>)>>, kinds: Mutex<HashMap<String, pure::Kind>>, shut: AtomicU32 }
 
 /// Who asks: the language and region of the answers.
 #[derive(Clone, Copy)]
@@ -111,7 +113,8 @@ fn read_album(d: &Value, id: &str) -> Value {
         s["art"] = cover.clone().into();
         s
     }).collect();
-    json!({ "title": title, "sub": txt(&head["subtitle"]), "info": txt(&head["secondSubtitle"]), "artist": artist, "artistId": artist_id, "art": cover, "songs": songs })
+    json!({ "title": title, "sub": txt(&head["subtitle"]), "info": txt(&head["secondSubtitle"]), "artist": artist, "artistId": artist_id, "art": cover, "songs": songs,
+        "list": all(d, "playlistId").into_iter().map(str).find(|i| i.starts_with("OLAK") && is_name(i)).unwrap_or("") })
 }
 
 fn read_artist(d: &Value) -> Value {
@@ -165,8 +168,8 @@ fn in_brackets(s: &str) -> Vec<String> {
 }
 
 /// Of the videos found for an artist's name, in their order: the recordings on [albums] they are of; then what is the
-/// artist's own among the rest; then the first songs of each album, until there are enough.
-fn best_known(name: &str, id: &str, videos: &[Value], albums: &[Arc<Value>]) -> Vec<Value> {
+/// artist's own recordings (`pure`) among the rest; then the first songs of each album, until there are enough.
+fn best_known(name: &str, id: &str, videos: &[Value], albums: &[Arc<Value>], pure: &HashSet<String>) -> Vec<Value> {
     let (mut out, mut had): (Vec<Value>, HashSet<String>) = (vec![], HashSet::new());
     let mut take = |s: &Value, out: &mut Vec<Value>| {
         let n = plain(str(&s["title"]));
@@ -179,7 +182,7 @@ fn best_known(name: &str, id: &str, videos: &[Value], albums: &[Arc<Value>]) -> 
         let (title, by) = (str(&v["title"]), str(&v["artist"]));
         let want: HashSet<String> = parts(title, by).0.iter().map(|t| plain(t)).collect();
         if let Some(s) = albums.iter().flat_map(|a| list(&a["songs"])).find(|s| want.contains(&plain(str(&s["title"]))) && !keeps(str(&s["title"]))) { take(s, &mut out); }
-        else if str(&v["artistId"]) == id || names.contains(&plain(by.trim_end_matches(" - Topic"))) { take(v, &mut out); }
+        else if pure.contains(str(&v["id"])) && (str(&v["artistId"]) == id || names.contains(&plain(by.trim_end_matches(" - Topic")))) { take(v, &mut out); }
     }
     // (an album's first songs are usually its known ones; one of each in turn)
     for n in 0..4 { for a in albums {
@@ -192,8 +195,11 @@ fn best_known(name: &str, id: &str, videos: &[Value], albums: &[Arc<Value>]) -> 
 
 // ------------------------------------------------------------------ asking
 
+/// (the window has it in the person's language)
+pub(crate) const REFUSES: &str = "YouTube isn't answering this connection for now: it was asked too much. Try again later.";
+
 impl Music {
-    pub fn new(youtube: Arc<YouTube>, http: reqwest::Client) -> Arc<Self> { Arc::new(Self { youtube, http, kept: Mutex::default(), shut: AtomicU32::new(0) }) }
+    pub fn new(youtube: Arc<YouTube>, http: reqwest::Client) -> Arc<Self> { Arc::new(Self { youtube, http, kept: Mutex::default(), kinds: Mutex::default(), shut: AtomicU32::new(0) }) }
 
     fn had(&self, key: &str) -> Option<(bool, Arc<Value>)> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner).get(key).map(|(at, v)| (at.elapsed() < GOOD, v.clone()))
@@ -215,11 +221,25 @@ impl Music {
         self.youtube.music("search", json!({ "query": words, "params": only }), at.hl, at.gl).await.map(|d| cards(&d)).unwrap_or_default()
     }
 
-    async fn album(&self, id: &str, at: At<'_>) -> Option<Arc<Value>> {
-        let key = format!("album {id} {} {}", at.hl, at.gl);
-        if let Some((true, v)) = self.had(&key) { return Some(v); }
-        let d = self.youtube.music("browse", json!({ "browseId": id }), at.hl, at.gl).await?;
-        Some(self.keep(key, read_album(&d, id)))
+    async fn album(&self, id: &str, at: At<'_>) -> Option<Arc<Value>> { self.albums(&[id], at).await.pop() }
+
+    /// Those of them that could be read, in their order, with the recordings on them.
+    async fn albums(&self, ids: &[&str], at: At<'_>) -> Vec<Arc<Value>> {
+        let key = |id: &str| format!("album {id} {} {}", at.hl, at.gl);
+        let opened = join_all(ids.iter().map(|id| {
+            let had = self.had(&key(id)).filter(|(young, _)| *young).map(|(_, v)| v);
+            async move {
+                if let Some(v) = had { return Some(Ok(v)); }
+                let d = self.youtube.music("browse", json!({ "browseId": id }), at.hl, at.gl).await?;
+                Some(Err((*id, read_album(&d, id))))
+            }
+        })).await;
+        let kinds = self.kinds(opened.iter().flatten().filter_map(|o| o.as_ref().err()).flat_map(|(_, a)| pure::ids(list(&a["songs"]))).collect(), at).await;
+        let mut out = Vec::with_capacity(ids.len());
+        for o in opened.into_iter().flatten() {
+            out.push(match o { Ok(v) => v, Err((id, a)) => { let a = self.recorded(a, &kinds, at).await; self.keep(key(id), a) } });
+        }
+        out
     }
 
     async fn artist(&self, id: &str, at: At<'_>) -> Option<Value> {
@@ -227,6 +247,8 @@ impl Music {
         if list(&a["songs"]).is_empty() && !str(&a["name"]).is_empty() {
             // without Premium some regions (Korea) have no "Top songs"
             a["songs"] = self.popular(&a, id, at).await.into();
+        } else {
+            a["songs"] = self.only_songs(list(&a["songs"]).to_vec(), 5, at).await.into();
         }
         Some(a)
     }
@@ -237,9 +259,10 @@ impl Music {
     async fn popular(&self, a: &Value, id: &str, at: At<'_>) -> Vec<Value> {
         let name = str(&a["name"]);
         let albums: Vec<&str> = list(&a["shelves"]).iter().flat_map(|s| list(&s["items"])).filter(|x| x["kind"] == "album").map(|x| str(&x["id"])).take(8).collect();
-        let (videos, opened) = tokio::join!(self.videos(name, at), join_all(albums.into_iter().map(|x| self.album(x, at))));
-        let opened: Vec<Arc<Value>> = opened.into_iter().flatten().collect();
-        best_known(name, id, &videos, &opened)
+        let (mut videos, tracks, opened) = tokio::join!(self.videos(name, at), self.tracks(name, 1, at), self.albums(&albums, at));
+        videos.extend(tracks.unwrap_or_default().0);
+        let pure = self.kinds(pure::ids(&videos), at).await.into_iter().filter(|(_, k)| *k == pure::Kind::Song).map(|(id, _)| id).collect();
+        pure::once_each(best_known(name, id, &videos, &opened, &pure))
     }
 
     /// YouTube's videos that look like songs: not live, no Shorts, as long as one is.
@@ -251,16 +274,17 @@ impl Music {
     }
 
     async fn search(&self, words: &str, at: At<'_>) -> Option<Value> {
-        let (artists, albums, videos) = tokio::join!(self.find(words, ARTISTS, at), self.find(words, ALBUMS, at), self.videos(words, at));
-        if artists.is_empty() && albums.is_empty() && videos.is_empty() { return None; }
+        let (artists, albums, videos, tracks) = tokio::join!(self.find(words, ARTISTS, at), self.find(words, ALBUMS, at), self.videos(words, at), self.tracks(words, 1, at));
+        let tracks = tracks.unwrap_or_default().0;
+        if artists.is_empty() && albums.is_empty() && videos.is_empty() && tracks.is_empty() { return None; }
         let (artists, albums) = (of_kind(artists, "artist", 6), of_kind(albums, "album", 12));
-        let songs = self.songs(words, &artists, &albums, videos, at).await;
+        let songs = self.songs(words, &artists, &albums, videos, tracks, at).await;
         Some(json!({ "artists": artists, "albums": albums, "songs": songs }))
     }
 
-    /// Songs as they are on their albums (YouTube Music's own "Songs" is a Premium shelf in some countries), then the
-    /// videos that aren't one of them once more: a search among videos is mostly music videos, lyrics and stages.
-    async fn songs(&self, words: &str, artists: &[Value], albums: &[Value], videos: Vec<Value>, at: At<'_>) -> Vec<Value> {
+    /// Songs as they are on their albums (YouTube Music's own "Songs" is a Premium shelf in some countries), then the other
+    /// recordings that were found (`tracks`), and those that the first music videos are of. No video is among them.
+    async fn songs(&self, words: &str, artists: &[Value], albums: &[Value], videos: Vec<Value>, tracks: Vec<Value>, at: At<'_>) -> Vec<Value> {
         let asked = plain(words);
         // what is meant: the words themselves, and the songs and artists of the first videos ("[MV] IU(아이유) _ Blueming")
         let (mut want, mut by) = (HashSet::from([asked.clone()]), HashSet::new());
@@ -278,8 +302,8 @@ impl Music {
         by.retain(|w| w.chars().count() >= 2);
         // by the artist that is meant, not a cover or a karaoke single named after the song
         let ours = |a: &Value| by_whom(a).into_iter().map(plain).any(|x| !x.is_empty() && (asked.contains(&x) || by.iter().any(|y| alike(&x, y))));
-        let mine: Vec<&str> = albums.iter().filter(|a| ours(a)).take(3).map(|a| str(&a["id"])).collect();
-        let opened: Vec<Arc<Value>> = join_all(mine.into_iter().map(|id| self.album(id, at))).await.into_iter().flatten().collect();
+        let mine: Vec<&str> = albums.iter().filter(|a| ours(a)).take(2).map(|a| str(&a["id"])).collect();
+        let opened = self.albums(&mine, at).await;
         let on = || opened.iter().flat_map(|a| list(&a["songs"]));
 
         let mut found = Songs::default();
@@ -288,25 +312,26 @@ impl Music {
             let n = plain(str(&s["title"]));
             if n.chars().count() >= 3 && asked.contains(&n) { found.take(s); }
         }
-        if found.all.is_empty() {                           // the recordings the first videos are of
-            for v in tops.iter().take(2) {
-                if let Some(s) = self.song_of(str(&v["title"]), str(&v["artist"]), v["len"].as_i64().unwrap_or(0), at).await { found.take(&s); }
-            }
-        }
-        if found.all.is_empty() && artists.iter().any(|a| plain(str(&a["title"])) == asked) {      // only an artist's name
+        // only an artist's name, and too little by itself: what the albums begin with
+        if found.all.is_empty() && tracks.len() < 6 && artists.iter().any(|a| plain(str(&a["title"])) == asked) {
             for a in &opened { for s in list(&a["songs"]).iter().take(4) { found.take(s); } }
         }
-        if found.all.is_empty() { return videos; }
-        let again = |v: &Value| { let t = flat(str(&v["title"])); found.names.iter().any(|n| n.chars().count() >= 3 && t.contains(n.as_str())) };
-        let (versions, others): (Vec<Value>, Vec<Value>) = videos.into_iter().partition(|v| keeps(str(&v["title"])));
-        let others: Vec<Value> = others.into_iter().filter(|v| !again(v)).collect();
-        found.all.into_iter().chain(others).chain(versions).collect()
+        let (versions, others): (Vec<Value>, Vec<Value>) = tracks.into_iter().partition(|v| keeps(str(&v["title"])));
+        // (one in turn of what the search has on top, and of the recordings; those that are there already aren't looked for)
+        let first = tops.iter().map(|v| Value::clone(v)).collect();
+        let first = pure::unknown(first, &found.all.iter().chain(&others).collect::<Vec<_>>());
+        // (each one looked up is up to ten questions more: only when there is little else)
+        let turn = if found.all.len() + others.len() >= 5 { 0 } else { 1 };
+        let of_videos = self.only_songs(first, turn, at).await;
+        let n = of_videos.len().max(others.len());
+        let both = (0..n).flat_map(|i| [of_videos.get(i), others.get(i)]).flatten().cloned();
+        pure::once_each(found.all.into_iter().chain(both).chain(versions).collect())
     }
 
     /// The recording a music video is of: the same title on an album or single of the same artist. A video has more around
     /// the song, so lyrics timed for the song run early on it. A live stage, a cover or a remix is left as it is: that is
     /// what was chosen.
-    async fn song_of(&self, title: &str, channel: &str, len: i64, at: At<'_>) -> Option<Value> {
+    pub(super) async fn song_of(&self, title: &str, channel: &str, len: i64, at: At<'_>) -> Option<Value> {
         if keeps(title) { return None; }
         let (titles, artists) = parts(title, channel);
         let want: HashSet<String> = titles.iter().map(|t| plain(t)).filter(|t| !t.is_empty()).collect();
@@ -355,9 +380,15 @@ impl Music {
             "find" if words.is_empty() || !matches!(only, "songs" | "videos" | "albums" | "artists" | "playlists") || !(next.len() <= 4000 && next.bytes().all(|b| b.is_ascii_alphanumeric() || b"%=-_".contains(&b))) => return no("bad search"),
             "album" | "artist" if !(["MPRE", "OLAK", "UC", "VL"].iter().any(|p| id.starts_with(p)) && (10..=64).contains(&id.len()) && is_name(id)) => return no("bad id"),
             "mix" if !((10..=80).contains(&mix.len()) && is_name(mix) && (of.is_empty() || is_video(of))) => return no("bad list"),
-            "lyrics" | "song" if !is_video(of) || title.is_empty() => return no("bad song"),
-            "video" if !is_video(of) => return no("bad song"),
-            "search" | "album" | "artist" | "mix" | "lyrics" | "song" | "video" | "same" | "find" => {}
+            "kinds" if id.is_empty() && asked(q, "ids").is_empty() => return no("no songs"),
+            "lyrics" | "song" | "recording" if !is_video(of) || title.is_empty() => return no("bad song"),
+            "video" | "about" if !is_video(of) => return no("bad song"),
+            "search" | "album" | "artist" | "mix" | "lyrics" | "song" | "video" | "same" | "find" | "recording" | "about" | "credits" => {}
+            // (remembered by themselves)
+            "kinds" => {
+                let kinds = self.kinds(asked(q, "ids").split(',').take(100).map(str::to_owned).collect(), at).await;
+                return (200, json!({ "kinds": kinds.into_iter().map(|(id, k)| (id, k.name().into())).collect::<serde_json::Map<String, Value>>() }));
+            }
             _ => return (404, json!({ "error": "unknown" })),
         }
         let key = format!("{what} {hl} {gl} {words}\n{id}\n{mix}\n{of}\n{title}\n{artist}\n{len}\n{only}\n{next}");
@@ -368,7 +399,18 @@ impl Music {
             "album" => self.album(id, at).await.map(|a| Value::clone(&a)),
             "artist" => self.artist(id, at).await,
             // (no length: a live stream)
-            "mix" => self.youtube.beside(mix, of, at.hl, at.gl).await.map(|l| json!({ "songs": l.iter().filter(|v| v["lengthSeconds"].as_i64().unwrap_or(0) > 0).map(from_video).collect::<Vec<_>>() })),
+            "mix" => match self.youtube.beside(mix, of, at.hl, at.gl).await {
+                Some(l) => Some(json!({ "songs": self.only_songs(l.iter().filter(|v| v["lengthSeconds"].as_i64().unwrap_or(0) > 0).map(from_video).collect(), 5, at).await })),
+                None => None,
+            },
+            // (nothing said of one that is a recording itself)
+            "recording" => match self.kinds(vec![of.to_owned()], at).await.get(of) {
+                Some(pure::Kind::Song) => Some(json!({})),
+                Some(_) => Some(self.recording(&title, &artist, len, at).await.map_or_else(|| json!({}), |s| json!({ "song": s }))),
+                None => None,
+            },
+            "about" => self.about(of, at).await,
+            "credits" => self.credits(of, at).await,
             "lyrics" => lyrics::find(&self.youtube, &self.http, of, &title, &artist, len, at.hl, at.gl).await,
             "same" => self.same(&title, &artist, len, at).await,
             "find" => self.narrowed(&words, only, next, at).await,
@@ -379,6 +421,7 @@ impl Music {
             (Some(v), _) if what == "album" => (200, v),
             (Some(v), _) => (200, Value::clone(&self.keep(key, v))),
             (None, Some((_, old))) => (200, Value::clone(&old)),
+            (None, None) if self.youtube.turned_away() => (502, json!({ "error": REFUSES })),
             (None, None) => (502, json!({ "error": "YouTube didn't answer" })),
         }
     }
@@ -423,7 +466,7 @@ mod tests {
         let v = |id: &str, t: &str, by: &str, of: &str| json!({ "id": id, "title": t, "artist": by, "artistId": of });
         let albums = [Arc::new(json!({ "songs": [s("a1", "Palette"), s("a2", "Through the Night")] })), Arc::new(json!({ "songs": [s("b1", "Blueming")] }))];
         let videos = [v("v1", "[MV] IU(아이유) _ Blueming(블루밍)", "1theK", "x"), v("v2", "IU - Good Day lyrics", "somebody", "y"), v("v3", "Good Day", "IU - Topic", "z")];
-        let ids: Vec<String> = best_known("IU (아이유)", C, &videos, &albums).iter().map(|x| str(&x["id"]).to_owned()).collect();
+        let ids: Vec<String> = best_known("IU (아이유)", C, &videos, &albums, &HashSet::from(["v3".to_owned()])).iter().map(|x| str(&x["id"]).to_owned()).collect();
         assert_eq!(ids, ["b1", "v3", "a1", "a2"]);
     }
 

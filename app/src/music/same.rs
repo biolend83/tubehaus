@@ -16,7 +16,7 @@ const SONGS: &str = "EgWKAQIIAWoQEBAQBRAJEAoQBBAVEA4QEQ==";
 /// After so many empty answers it is not asked any more.
 const SHUT: u32 = 3;
 /// From here on it is the song; from [`MAYBE`] on it is the likeliest there is.
-const SURE: i32 = 75;
+pub(super) const SURE: i32 = 75;
 const MAYBE: i32 = 52;
 
 /// "Song - 2011 Remaster", "Song - Radio Edit", "Song - From "Film"": what the apps put behind a title, which YouTube doesn't.
@@ -32,10 +32,10 @@ fn names(artist: &str) -> Vec<String> {
     BETWEEN.split(artist).map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned).collect()
 }
 
-struct Want { title: String, by: Vec<String>, len: i64, version: bool }
+pub(super) struct Want { title: String, by: Vec<String>, len: i64, version: bool }
 
 impl Want {
-    fn of(title: &str, artist: &str, len: i64) -> Option<Self> {
+    pub(super) fn of(title: &str, artist: &str, len: i64) -> Option<Self> {
         let t = bare(title);
         if flat(&t).is_empty() { return None; }
         Some(Self { version: keeps(&t), title: t, by: names(artist), len })
@@ -67,7 +67,7 @@ impl Want {
     }
 
     /// The best of `found`; of two alike, the one YouTube has first.
-    fn best(&self, found: impl IntoIterator<Item = Value>, so_far: Option<(i32, Value)>) -> Option<(i32, Value)> {
+    pub(super) fn best(&self, found: impl IntoIterator<Item = Value>, so_far: Option<(i32, Value)>) -> Option<(i32, Value)> {
         found.into_iter().map(|s| (self.fits(&s), s)).fold(so_far, |b, (n, s)| if n > b.as_ref().map_or(0, |b| b.0) { Some((n, s)) } else { b })
     }
 }
@@ -95,7 +95,7 @@ impl Music {
         let Some(want) = Want::of(title, artist, len) else { return Some(json!({})) };
         let words = [want.title.as_str(), want.by.first().map_or("", String::as_str)].join(" ");
         let mut best = None;
-        let mut heard = false;
+        let (mut heard, mut videos) = (false, Vec::new());
         if self.shut.load(Ordering::Relaxed) < SHUT {
             if let Some(d) = self.youtube.music("search", json!({ "query": words, "params": SONGS }), at.hl, at.gl).await {
                 heard = true;
@@ -106,13 +106,17 @@ impl Music {
         }
         if best.as_ref().is_none_or(|b| b.0 < SURE) && let Some(v) = self.asked_videos(&words, 1, at).await {
             heard = true;
-            best = want.best(v.iter().filter(|v| v["liveNow"] != true && v["short"] != true).map(from_video), best);
+            let found: Vec<Value> = v.iter().filter(|v| v["liveNow"] != true && v["short"] != true).map(from_video).collect();
+            best = want.best(self.only_songs(found.clone(), 0, at).await, best);
+            videos = found;
         }
         if !heard { return None; }
         // on an album, where the title may be written as the artist writes it
         if best.as_ref().is_none_or(|b| b.0 < SURE) && !want.by.is_empty() {
             best = want.best(self.song_of(&want.title, &want.by[0], len, at).await, best);
         }
+        // (there is no recording of it here: a video of it, better than nothing)
+        if best.as_ref().is_none_or(|b| b.0 < MAYBE) { best = want.best(videos, best); }
         if best.as_ref().is_none_or(|b| b.0 < MAYBE) && self.youtube.turned_away() { return None; }
         Some(best.filter(|b| b.0 >= MAYBE).map_or_else(|| json!({}), |(n, s)| json!({ "song": s, "sure": n >= SURE })))
     }
@@ -131,9 +135,13 @@ impl Music {
         if params.is_empty() {
             // (the first page of the songs is the search's own)
             let n: u32 = next.parse().unwrap_or(1).clamp(1, 20);
+            if only == "songs" {
+                let (songs, more) = self.tracks(words, n, at).await?;
+                return Some(json!({ "songs": songs, "cards": [], "next": if more && n < 20 { (n + 1).to_string() } else { String::new() } }));
+            }
             let videos = self.asked_videos(words, n, at).await?;
             let songs: Vec<Value> = videos.iter().filter(|v| v["liveNow"] != true && v["isUpcoming"] != true && v["short"] != true)
-                .filter(|v| only == "videos" || matches!(v["lengthSeconds"].as_i64().unwrap_or(0), 0 | 60..=900)).map(from_video).collect();
+                .map(from_video).collect();
             let next = if videos.is_empty() || n == 20 { String::new() } else { (n + 1).to_string() };
             return Some(json!({ "songs": songs, "cards": [], "next": next }));
         }

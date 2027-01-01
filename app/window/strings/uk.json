@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "YouTube поки не відповідає цьому з'єднанню: було забагато запитів. Спробуйте пізніше.",
+"Listen as a song": "Слухати як пісню",
 "(from the next start)": "(з наступного запуску)",
 "(original)": "(оригінал)",
 "...more": "...більше",
@@ -1499,5 +1501,15 @@
 "Keep at the bottom": "Закріпити внизу",
 "Float over the page": "Поверх сторінки",
 "Mini player at the bottom": "Міні-плеєр унизу",
-"A bar under the page instead of a small video over it": "Смуга під сторінкою замість маленького відео поверх неї"
+"A bar under the page instead of a small video over it": "Смуга під сторінкою замість маленького відео поверх неї",
+"Start here": "Почніть тут",
+"Maximize": "Розгорнути",
+"Restore": "Відновити",
+"Minimize window": "Згорнути вікно",
+"Credits": "Автори",
+"Main artist": "Основний виконавець",
+"Composer": "Композитор",
+"Lyricist": "Автор слів",
+"Arranger": "Аранжувальник",
+"Producer": "Продюсер"
 }

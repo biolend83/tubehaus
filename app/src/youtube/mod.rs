@@ -152,9 +152,12 @@ impl YouTube {
         Self { videos: Videos::new(lists.clone(), deliver, pipe, tv), lists, kept: Cache::new(48 << 20, STALE) }
     }
 
-    /// A video: `?fast=1` for what is there first, `?local=true` with its streams at this program's addresses, `?fields=`.
+    /// A video: `?about=1` also when it won't play, with what is known of it; `?fast=1` for what is there first, `?local=true` with its streams at this program's addresses, `?fields=`.
     async fn video(&self, id: &str, q: &Asked, at: &Place) -> Got<(Bytes, bool)> {
-        let (b, fresh) = self.videos.answer(id, at, asked(q, "fast") == "1").await?;
+        let (b, fresh) = match self.videos.answer(id, at, asked(q, "fast") == "1").await {
+            Err(t) if asked(q, "about") == "1" => return self.videos.about(id, at).await.map(|b| (b, false)).ok_or(t),
+            r => r?,
+        };
         let home = matches!(asked(q, "local").to_lowercase().as_str(), "true" | "1");
         if !home && asked(q, "fields").is_empty() { return Ok((b, fresh)); }
         let mut v: Value = serde_json::from_slice(&b).unwrap_or_default();
@@ -263,6 +266,12 @@ impl YouTube {
     /// The same, as YouTube Music's app on a phone asks it (the times of the lyrics' lines).
     pub async fn music_app(&self, what: &str, body: Value, hl: &str, gl: &str) -> Option<Value> {
         self.lists.ask.call_as(what, body, &Place { hl: hl.into(), gl: gl.into() }, &ask::MUSIC_APP).await.map_err(|e| log!("[music] {what}: {}", e.says)).ok()
+    }
+
+    /// What is written under a video, as plain words; empty when nothing is.
+    pub async fn written(&self, video: &str, gl: &str) -> Option<String> {
+        let d = self.lists.ask.call("next", json!({ "videoId": video }), &Place { hl: "en".into(), gl: gl.into() }).await.map_err(|e| log!("[music] credits: {}", e.says)).ok()?;
+        Some(tree::str(&tree::first(&d, "attributedDescription")["content"]).to_owned())
     }
 
     /// The songs of a mix or a playlist, as next to `video`.

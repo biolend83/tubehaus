@@ -71,11 +71,13 @@ impl Ui {
         p.set_scrubbing(false);
         p.set_holding(false);
         p.set_zoom(1.0); p.set_pan_x(0.0); p.set_pan_y(0.0);
-        p.set_poster(Image::default());
-        self.w.global::<crate::Watch>().set_still(Image::default());
-        self.w.global::<crate::Watch>().set_beside(0);
+        // (the card it was opened from had it: no black in between)
+        let still = thumbs::have(&v.thumb()).map(Image::from_rgba8).unwrap_or_default();
+        p.set_poster(still.clone());
+        self.w.global::<crate::Watch>().set_still(still);
+        self.w.global::<crate::Watch>().set_beside(if self.text("sideTab") == "comments" { 2 } else { 0 });
         let wg = self.wgen;
-        thumbs::load(v.thumb(), false, move |px| { let _ = slint::invoke_from_event_loop(move || with(move |u| if u.wgen == wg { let still = Image::from_rgba8(px); u.w.global::<crate::Watch>().set_still(still.clone()); u.w.global::<Player>().set_poster(still); })); });
+        thumbs::load(v.thumb(), false, Box::new(move |px| { let _ = slint::invoke_from_event_loop(move || with(move |u| if u.wgen == wg { let still = Image::from_rgba8(px); u.w.global::<crate::Watch>().set_still(still.clone()); u.w.global::<Player>().set_poster(still); })); }));
     }
 
     // ------------------------------------------------------------------ signs over the picture
@@ -252,12 +254,12 @@ impl Ui {
         if s.sheet.as_ref().is_some_and(|x| x.0 == want.sheet) || s.coming == want.sheet { return; }
         s.coming = want.sheet.clone();
         let wg = self.wgen;
-        thumbs::load(want.sheet.clone(), true, move |px| { let _ = slint::invoke_from_event_loop(move || with(move |u| {
+        thumbs::load(want.sheet.clone(), true, Box::new(move |px| { let _ = slint::invoke_from_event_loop(move || with(move |u| {
             if u.watch.stage.coming == want.sheet { u.watch.stage.coming.clear(); }
             if u.wgen != wg || u.watch.stage.want.sheet != want.sheet { return; }
             u.watch.stage.sheet = Some((want.sheet, px));
             u.put_piece();
-        })); });
+        })); }));
     }
 
     /// the piece wanted, when its sheet is here

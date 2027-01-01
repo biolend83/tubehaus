@@ -134,13 +134,35 @@ mod system {
 
     use super::{pressed, Card, Press};
 
-    pub struct Controls { to: SystemMediaTransportControls, token: i64, shown: Option<(String, String, String, bool)> }
+    /// Told from a thread of its own: Windows answers when it likes, now and then after seconds, and the window stood still
+    /// for as long with every video.
+    pub struct Controls { to: std::sync::mpsc::Sender<Option<Card>> }
 
     impl Controls {
         pub fn new(w: &slint::Window) -> Result<Self, Option<String>> {
             let hwnd = super::handle(w).ok_or(None)?;
-            Self::at(HWND(hwnd as *mut core::ffi::c_void)).map_err(|e| Some(e.to_string()))
+            let _t = crate::still::Took::by("media controls");
+            let mut its = Its::at(HWND(hwnd as *mut core::ffi::c_void)).map_err(|e| Some(e.to_string()))?;
+            let (to, from) = std::sync::mpsc::channel::<Option<Card>>();
+            std::thread::Builder::new().name("media card".into()).spawn(move || {
+                let _ = unsafe { windows::Win32::System::WinRT::RoInitialize(windows::Win32::System::WinRT::RO_INIT_MULTITHREADED) };
+                while let Ok(mut c) = from.recv() {
+                    // (only what is so now)
+                    while let Ok(newer) = from.try_recv() { c = newer; }
+                    if let Err(e) = its.tell(c.as_ref()) { crate::bridge::note(&format!("media controls: {e}")); }
+                }
+            }).map_err(|e| Some(e.to_string()))?;
+            Ok(Self { to })
         }
+
+        pub fn show(&mut self, c: Option<&Card>, _: i64, _: f64) -> Result<(), String> { self.to.send(c.cloned()).map_err(|e| e.to_string()) }
+    }
+
+    struct Its { to: SystemMediaTransportControls, token: i64, shown: Option<(String, String, String, bool)> }
+    // (Windows lets any thread use it)
+    unsafe impl Send for Its {}
+
+    impl Its {
 
         fn at(hwnd: HWND) -> windows::core::Result<Self> {
             let made = factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?;
@@ -159,8 +181,6 @@ mod system {
             }))?;
             Ok(Self { to, token, shown: None })
         }
-
-        pub fn show(&mut self, c: Option<&Card>, _: i64, _: f64) -> Result<(), String> { self.tell(c).map_err(|e| e.to_string()) }
 
         fn tell(&mut self, c: Option<&Card>) -> windows::core::Result<()> {
             let up = self.to.DisplayUpdater()?;
@@ -195,7 +215,7 @@ mod system {
         }
     }
 
-    impl Drop for Controls {
+    impl Drop for Its {
         fn drop(&mut self) {
             let _ = self.to.RemoveButtonPressed(self.token);
             let _ = self.tell(None);

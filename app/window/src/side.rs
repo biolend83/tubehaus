@@ -15,7 +15,7 @@ use crate::models::*;
 use crate::music::{card_item, cover, text, Page};
 use crate::pages::opt;
 use crate::{art, bg, engine, keep, tr, trs, Img, Ui};
-use crate::{CardItem, MenuOption, Music, MusicWindow};
+use crate::{CardItem, Credit, MenuOption, Music, MusicWindow};
 
 const SHELF: &str = "musicshelf";
 /// The artists' pictures that were found, so Home has them at once.
@@ -25,12 +25,16 @@ pub(crate) const SORTS: [(&str, &str); 3] = [("", "Recents"), ("added", "Recentl
 
 /// A playlist's four covers on their way, which they are, and what they became.
 #[derive(Default)]
-struct Four { of: Vec<String>, came: [Option<Image>; 4], made: Option<Image> }
+pub(crate) struct Four { of: Vec<String>, came: [Option<Image>; 4], made: Option<Image> }
 
 pub(crate) struct Beside {
     cards: Vec<Card>,
     model: Rc<VecModel<CardItem>>,
     fours: HashMap<String, Four>,
+    /// the pictures in the circles of what makes itself: a mix, a radio
+    stations: HashMap<String, Vec<String>>,
+    /// the song whose makers are shown
+    made_by: String,
     /// whose words and picture the panel at the right has
     singer: (String, String, String),
     hauled: Vec<Song>,
@@ -42,7 +46,7 @@ impl Beside {
     pub(crate) fn new(w: &MusicWindow) -> Self {
         let model = Rc::new(VecModel::default());
         w.global::<Music>().set_side_list(ModelRc::from(model.clone()));
-        Beside { cards: vec![], model, fours: HashMap::new(), singer: Default::default(), hauled: vec![], picked: BTreeSet::new(), last: 0 }
+        Beside { cards: vec![], model, fours: HashMap::new(), stations: HashMap::new(), made_by: String::new(), singer: Default::default(), hauled: vec![], picked: BTreeSet::new(), last: 0 }
     }
 }
 
@@ -213,6 +217,23 @@ impl Ui {
     pub(crate) fn ask_four(&mut self, id: &str) -> bool {
         let of = covers(&self.local_songs(id));
         if of.is_empty() { self.music.beside.fours.remove(id); return false; }
+        self.ask_made(id, of)
+    }
+
+    /// What is in the circles of that card: the first in the middle, and two others or none.
+    pub(crate) fn station(&mut self, id: &str, of: impl IntoIterator<Item = String>) {
+        let mut had = HashSet::new();
+        let mut of: Vec<String> = of.into_iter().filter(|u| !u.is_empty() && had.insert(u.clone())).take(3).collect();
+        if of.len() == 2 { of.pop(); }
+        self.music.beside.stations.insert(id.to_owned(), of);
+    }
+
+    pub(crate) fn ask_station(&mut self, id: &str) -> bool {
+        let Some(of) = self.music.beside.stations.get(id).filter(|o| !o.is_empty()).cloned() else { return false };
+        self.ask_made(id, of)
+    }
+
+    fn ask_made(&mut self, id: &str, of: Vec<String>) -> bool {
         let f = self.music.beside.fours.entry(id.to_owned()).or_default();
         if f.of == of {
             if let Some(img) = f.made.clone() { self.put_four(id, img); }
@@ -230,7 +251,8 @@ impl Ui {
             }
         }
         let m = self.music.w.global::<Music>();
-        if m.get_head_id().as_str() == id { m.set_tint(art::tint(&img)); m.set_cover(img); }
+        // (a circle of faces is a card's, not a page's)
+        if m.get_head_id().as_str() == id && !self.music.beside.stations.contains_key(id) { m.set_tint(art::tint(&img)); m.set_cover(img); }
     }
 
     /// A picture came for what is in this file.
@@ -245,9 +267,12 @@ impl Ui {
             Img::Four(id, k, url) => {
                 let Some(f) = self.music.beside.fours.get_mut(id).filter(|f| f.of.get(*k) == Some(url)) else { return };
                 f.came[*k] = Some(img);
-                let [Some(a), Some(b), Some(c), Some(d)] = f.came.clone() else { return };
-                let Some(made) = art::four(&[a, b, c, d]) else { return };
-                f.came = Default::default();
+                let made = if f.of.len() == 4 {
+                    let [Some(a), Some(b), Some(c), Some(d)] = f.came.clone() else { return };
+                    art::four(&[a, b, c, d])
+                } else { art::station(&f.came) };
+                let Some(made) = made else { return };
+                if f.came.iter().flatten().count() == f.of.len() { f.came = Default::default(); }
                 f.made = Some(made.clone());
                 self.put_four(id, made);
             }
@@ -257,10 +282,30 @@ impl Ui {
     }
 
     // ------------------------------------------------------------------ who sings what plays
+    /// Who wrote, arranged and made it, and the label's own line.
+    fn fill_credits(&mut self) {
+        let Some(id) = self.music.now.as_ref().map(|s| s.id.clone()) else { return };
+        if id == self.music.beside.made_by { return; }
+        self.music.beside.made_by.clone_from(&id);
+        self.music.w.global::<Music>().set_credits(Default::default());
+        bg(move || (crate::bridge::credits(&id), id), |u, (r, id)| {
+            if u.music.beside.made_by != id { return; }
+            // (no answer: the next look asks again)
+            let Some(v) = r else { u.music.beside.made_by.clear(); return };
+            let m = u.music.w.global::<Music>();
+            m.set_credits(crate::music::model(v["people"].as_array().into_iter().flatten().map(|p| Credit {
+                name: text(&p["name"]).into(),
+                did: p["roles"].as_array().into_iter().flatten().map(|r| trs(text(r))).collect::<Vec<_>>().join(" · ").into(),
+            }).collect()));
+            m.set_credits_line([text(&v["label"]), text(&v["date"])].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n").into());
+        });
+    }
+
     /// Another song, or the panel was opened: its artist's picture and words, asked for only while they are looked at.
     pub(crate) fn fill_singer(&mut self) {
         let w = self.music.w.clone_strong(); let m = w.global::<Music>();
-        if m.get_side() != "now" || !self.music.playing_song { return; }
+        if (m.get_side() != "now" && m.get_page() != "now") || !self.music.playing_song { return; }
+        self.fill_credits();
         let Some(id) = self.music.now.as_ref().map(|s| s.artist_id.clone()) else { return };
         m.set_singer_followed(!id.is_empty() && self.lib["subs"][id.as_str()].is_object());
         if id == self.music.beside.singer.0 { return; }

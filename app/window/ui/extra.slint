@@ -136,6 +136,9 @@ export component SheetBox inherits Rectangle {
     background: Theme.scrim;
     TouchArea { clicked => { Sheet.closed(); } }
     Rectangle {
+        property <length> drop: root.on ? 0px : 14px;
+        animate drop { duration: 200ms * Theme.motion; easing: ease-out; }
+        y: (root.height - self.height) / 2 + self.drop;
         width: min(480px, root.width - 48px);
         height: min(col.preferred-height, root.height - 48px);
         border-radius: 20px * Theme.corners;
@@ -254,8 +257,11 @@ export component SideBox inherits Rectangle {
             height: 56px; padding-left: 12px; padding-right: 8px; padding-bottom: 8px; spacing: 4px;
             Rectangle {
                 horizontal-stretch: 1; height: 44px; border-radius: 22px * Theme.corners; background: Theme.own ? Theme.surface-high : Theme.surface-container;
-                if Side.text == "": Text { x: 16px; text: T.tr("Send a message"); font-size: 14px; color: Theme.on-surface-variant; }
-                TextInput {
+                if Side.text == "" && say.preedit-text == "": Text { x: 16px; text: T.tr("Send a message"); font-size: 14px; color: Theme.on-surface-variant; }
+                say := TextInput {
+                    selection-foreground-color: Theme.on-surface;
+                    selection-background-color: Theme.accent-soft;
+                    text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                     x: 16px; width: parent.width - 32px; height: 100%;
                     text <=> Side.text;
                     color: Theme.on-surface; font-size: 14px; vertical-alignment: center; single-line: true;

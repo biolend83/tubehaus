@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "YouTube пока не отвечает этому подключению: было слишком много запросов. Попробуйте позже.",
+"Listen as a song": "Слушать как песню",
 "(from the next start)": "(со следующего запуска)",
 "(original)": "(оригинал)",
 "...more": "...ещё",
@@ -1408,5 +1410,15 @@
 "Keep at the bottom": "Закрепить внизу",
 "Float over the page": "Поверх страницы",
 "Mini player at the bottom": "Мини-плеер внизу",
-"A bar under the page instead of a small video over it": "Полоса под страницей вместо маленького видео поверх неё"
+"A bar under the page instead of a small video over it": "Полоса под страницей вместо маленького видео поверх неё",
+"Start here": "Начните здесь",
+"Maximize": "Развернуть",
+"Restore": "Восстановить",
+"Minimize window": "Свернуть окно",
+"Credits": "Авторы",
+"Main artist": "Основной исполнитель",
+"Composer": "Композитор",
+"Lyricist": "Автор слов",
+"Arranger": "Аранжировщик",
+"Producer": "Продюсер"
 }

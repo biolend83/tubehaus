@@ -19,6 +19,7 @@ static NOTES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 
 /// A line for the error log.
 pub fn note(s: &str) {
+    if let Some(f) = engine::LOG.get() { f(s); }
     let mut n = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
     if n.len() >= 200 { n.pop_front(); }
     n.push_back(s.chars().take(500).collect());
@@ -61,15 +62,23 @@ fn tell(what: &str, b: Value) -> Got<Value> {
 /// The library as it was last read, and at which change that was.
 static LIBRARY: Mutex<Option<(u64, Value)>> = Mutex::new(None);
 
-fn stale() { *LIBRARY.lock().unwrap_or_else(PoisonError::into_inner) = None; engine::changed(); }
+static STALE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn stale() { STALE.fetch_add(1, std::sync::atomic::Ordering::SeqCst); *LIBRARY.lock().unwrap_or_else(PoisonError::into_inner) = None; engine::changed(); }
 
 /// Somebody else answers from now on.
 pub fn forget() { stale(); }
 
 fn library() -> Value {
     if let Some((_, l)) = &*LIBRARY.lock().unwrap_or_else(PoisonError::into_inner) { return l.clone(); }
+    let at = || STALE.load(std::sync::atomic::Ordering::SeqCst);
+    let was = at();
     match whole() {
-        Ok(l) => { *LIBRARY.lock().unwrap_or_else(PoisonError::into_inner) = Some((engine::changes(), l.clone())); l }
+        // (changed while it was read: the next one reads it again)
+        Ok(l) => {
+            let mut had = LIBRARY.lock().unwrap_or_else(PoisonError::into_inner);
+            if was == at() { *had = Some((engine::changes(), l.clone())); }
+            l
+        }
         Err(e) => { note(&format!("lib: {e}")); json!({}) }
     }
 }
@@ -600,7 +609,8 @@ fn dearrow(id: &str) -> Value {
 }
 
 fn details(id: &str) -> Got<Value> {
-    let v = ask(&format!("/api/v1/videos/{id}"), &[])?;
+    // (YouTube may refuse to play it here and still say all about it)
+    let v = ask(&format!("/api/v1/videos/{id}"), &[("about", "1")])?;
     let (len, by) = (int(&v["lengthSeconds"]), str(&v["authorId"]));
     let mut related = videos(&v["recommendedVideos"]);
     related.extend(items(&v["recommendedLists"]));
@@ -611,7 +621,7 @@ fn details(id: &str) -> Got<Value> {
     let subs = str(&v["subCountText"]);
     let when = str(&v["publishedText"]);
     Ok(json!({
-        "title": str(&v["title"]), "author": str(&v["author"]), "channelId": by, "likesText": if int(&v["likeCount"]) > 0 { compact(int(&v["likeCount"])) } else { String::new() },
+        "title": str(&v["title"]), "description": str(&v["description"]), "author": str(&v["author"]), "channelId": by, "likesText": if int(&v["likeCount"]) > 0 { compact(int(&v["likeCount"])) } else { String::new() },
         "subsText": if subs.is_empty() { String::new() } else { tr("{n} subscribers").replace("{n}", subs) }, "avatar": face(&v),
         "publishedText": if when.is_empty() { ago(int(&v["published"])) } else { when.to_owned() }, "viewsText": many(int(&v["viewCount"]), "{n} views"),
         "related": related, "relatedNext": onward("related", &format!("/api/v1/videos/{id}/related"), &[], &v), "commentsToken": top, "commentsCount": "",
@@ -642,7 +652,7 @@ fn music() -> Value {
 fn radio(id: &str) -> Got<Value> {
     let of = if is_video(id) { id } else { "" };
     let mix = if of.is_empty() { id.to_owned() } else { format!("RDAMVM{id}") };
-    let v = ask("/api/p/yt/music/mix", &[("list", &mix), ("v", of)])?;
+    let v = ask_music("mix", &[("list", &mix), ("v", of)])?;
     Ok(songs(&v["songs"]).into_iter().filter(|s| str(&s["id"]) != of).collect::<Vec<_>>().into())
 }
 
@@ -699,9 +709,80 @@ fn music_parts(v: &mut Value) {
     for k in ["shelves", "mixes"] { for part in v[k].as_array_mut().into_iter().flatten() { music_parts(part); } }
 }
 
+/// Whether the server that is used tells recordings from music videos: asked once of each.
+static KNOWS: Mutex<Option<(String, bool)>> = Mutex::new(None);
+
+fn knows_songs() -> bool {
+    let there = engine::place();
+    if there.origin == engine::here().origin { return true; }
+    if let Some((of, yes)) = &*KNOWS.lock().unwrap_or_else(PoisonError::into_inner) { if *of == there.origin { return *yes; } }
+    let yes = match engine::get_from(&there, "/api/p/yt/music/kinds?ids=dQw4w9WgXcQ", SHORT) {
+        Ok(_) => true,
+        Err(e) if e.kind == "UNAVAILABLE" => false,
+        // (not reached: looked at again the next time)
+        Err(_) => return true,
+    };
+    *KNOWS.lock().unwrap_or_else(PoisonError::into_inner) = Some((there.origin, yes));
+    yes
+}
+
+/// A question about music: of a server from before recordings were told from videos, this computer's own engine is asked.
+fn ask_music(what: &str, q: &[(&str, &str)]) -> Got<Value> {
+    let path = format!("/api/p/yt/music/{what}");
+    if knows_songs() { return ask(&path, q); }
+    let (hl, gl) = (keep::language(), keep::region());
+    let mut all = q.to_vec();
+    all.extend([("hl", hl.as_str()), ("region", gl.as_str())]);
+    engine::get_from(&engine::here(), &format!("{path}?{}", query(&all)), LONG)
+}
+
+/// What such a server made of the library (only it has that): without the music videos.
+fn sift(v: &mut Value) {
+    let mut ids: Vec<String> = vec![];
+    for k in ["shelves", "mixes"] { for part in list(&v[k]) { ids.extend(list(&part["songs"]).iter().map(|s| str(&s["id"]).to_owned()).filter(|i| is_video(i))); } }
+    ids.sort_unstable();
+    ids.dedup();
+    let mut kinds = HashMap::<String, bool>::new();
+    for some in ids.chunks(100) {
+        let Ok(r) = engine::get_from(&engine::here(), &format!("/api/p/yt/music/kinds?{}", query(&[("ids", &some.join(","))])), LONG) else { break };
+        kinds.extend(r["kinds"].as_object().into_iter().flatten().map(|(id, k)| (id.clone(), k == "song")));
+    }
+    for k in ["shelves", "mixes"] {
+        if let Some(parts) = v[k].as_array_mut() {
+            for part in parts.iter_mut() { if let Some(a) = part["songs"].as_array_mut() { a.retain(|s| kinds.get(str(&s["id"])) != Some(&false)); } }
+            parts.retain(|p| !list(&p["songs"]).is_empty() || !list(&p["cards"]).is_empty());
+        }
+    }
+}
+
+/// The recording a music video is of, when the song isn't one itself. None: it is, or there is none, or nobody answered.
+pub fn recording_of(s: &crate::models::Song) -> Option<crate::models::Song> {
+    let (hl, gl, len) = (keep::language(), keep::region(), s.length_sec.to_string());
+    let q = query(&[("v", &s.id), ("title", &s.title), ("artist", &s.artist), ("len", &len), ("hl", &hl), ("region", &gl)]);
+    let v = engine::get_from(&engine::here(), &format!("/api/p/yt/music/recording?{q}"), Duration::from_secs(12)).ok()?;
+    if !is_video(str(&v["song"]["id"])) { return None; }
+    serde_json::from_value(song(&v["song"])).ok()
+}
+
+/// A recording's own name, its album and that album's cover. None: it has none, or nobody answered.
+pub fn about_recording(id: &str) -> Option<crate::models::Song> {
+    let (hl, gl) = (keep::language(), keep::region());
+    let v = engine::get_from(&engine::here(), &format!("/api/p/yt/music/about?{}", query(&[("v", id), ("hl", &hl), ("region", &gl)])), Duration::from_secs(12)).ok()?;
+    if str(&v["song"]["id"]) != id { return None; }
+    serde_json::from_value(song(&v["song"])).ok()
+}
+
+/// Who made a recording: {people: [{name, roles}], label, date}. None: YouTube didn't say.
+pub fn credits(id: &str) -> Option<Value> {
+    engine::get_from(&engine::here(), &format!("/api/p/yt/music/credits?{}", query(&[("v", id)])), Duration::from_secs(12)).ok()
+}
+
 /// What the music mode is made of: /api/p/yt/music/<what>. A server from before the mode says UNAVAILABLE.
 fn music_page(what: &str, q: &[(&str, &str)]) -> Got<Value> {
-    let mut v = ask(&format!("/api/p/yt/music/{what}"), q)?;
+    // (these are made of what the person heard: only who keeps that can)
+    let own = matches!(what, "front" | "mixes" | "onward");
+    let mut v = if own { ask(&format!("/api/p/yt/music/{what}"), q)? } else { ask_music(what, q)? };
+    if own && v.is_object() && !knows_songs() { sift(&mut v); }
     if v.is_object() { music_parts(&mut v); }
     Ok(v)
 }
@@ -720,7 +801,7 @@ fn video_of(id: &str) -> Got<Value> {
 /// The song a video under Music is of, as it is on its album; the video itself when no album has it.
 fn song_of(v: &Value) -> Value {
     let len = int(either(&v["lengthSec"], &v["len"])).to_string();
-    let found = ask("/api/p/yt/music/song", &[("v", str(&v["id"])), ("title", str(&v["title"])), ("artist", str(either(&v["artist"], &v["author"]))), ("len", &len)]).unwrap_or(Value::Null);
+    let found = ask_music("song", &[("v", str(&v["id"])), ("title", str(&v["title"])), ("artist", str(either(&v["artist"], &v["author"]))), ("len", &len)]).unwrap_or(Value::Null);
     if is_video(str(&found["song"]["id"])) { song(&found["song"]) } else { song(v) }
 }
 
@@ -1048,7 +1129,7 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
 
         // -------------------------------------------------- music
         "musicSearch" => {
-            let v = ask("/api/p/yt/music/search", &[("q", s("q"))])?;
+            let v = ask_music("search", &[("q", s("q"))])?;
             Ok(json!({ "artists": cards(&v["artists"]), "albums": cards(&v["albums"]), "songs": songs(&v["songs"]) }))
         }
         "musicRadio" => radio(s("id")),
@@ -1087,11 +1168,11 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
         "bringPlaylist" => bring_playlist(s("id")),
         "keepQueue" => { let q = a["queue"].clone(); keep::change("songs", |v| v["queue"] = q); ok() }
         "album" => {
-            let v = ask("/api/p/yt/music/album", &[("id", s("id"))])?;
+            let v = ask_music("album", &[("id", s("id"))])?;
             Ok(json!({ "title": str(&v["title"]), "subtitle": str(&v["sub"]), "info": str(&v["info"]), "art": str(&v["art"]), "artist": str(&v["artist"]), "artistId": str(&v["artistId"]), "songs": songs(&v["songs"]) }))
         }
         "artist" => {
-            let v = ask("/api/p/yt/music/artist", &[("id", s("id"))])?;
+            let v = ask_music("artist", &[("id", s("id"))])?;
             let rows: Vec<Value> = list(&v["shelves"]).iter().map(|r| json!({ "title": str(&r["title"]), "cards": cards(&r["items"]) })).collect();
             Ok(json!({ "name": str(&v["name"]), "audience": str(&v["audience"]), "about": str(&v["about"]), "art": str(&v["art"]), "radioId": v["radioId"].as_str(), "shuffleId": v["shuffleId"].as_str(),
                 "songs": songs(&v["songs"]), "shelves": rows }))

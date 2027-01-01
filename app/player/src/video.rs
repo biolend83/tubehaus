@@ -8,6 +8,7 @@ use std::ffi::{c_int, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 const HW: sys::AVHWDeviceType = sys::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA;
@@ -123,9 +124,18 @@ struct Dec {
     gen: u64,
     skip: f64,
     last: f64,
+    /// pictures no other one needs are left out: the place asked for is still ahead
+    hurry: bool,
+    /// since when it is on its way there, or the last picture of the way was shown
+    since: Instant,
 }
 
 enum Out { Ok, Fail }
+
+/// on a long way to the place asked for, a picture of it this often
+const A_LOOK: Duration = Duration::from_millis(120);
+/// so near the place nothing is left out any more, seconds
+const CLOSE: f64 = 0.7;
 
 /// so many packets in a row without a picture: the card has given up
 const GIVEN_UP: u32 = 8;
@@ -159,6 +169,14 @@ impl Dec {
         }
     }
 
+    /// Before each packet: [t] is its time.
+    unsafe fn pace(&mut self, t: f64) {
+        let hurry = t < self.skip - CLOSE;
+        if hurry == self.hurry { return; }
+        self.hurry = hurry;
+        (*self.codec.ctx).skip_frame = if hurry { sys::AVDiscard::AVDISCARD_NONREF } else { sys::AVDiscard::AVDISCARD_DEFAULT };
+    }
+
     unsafe fn send(&mut self, s: &Session, pkt: *const sys::AVPacket) {
         if self.unproven && !pkt.is_null() {
             if let Some(c) = (Packet(pkt as *mut _)).clone_ref_leak() { if self.replay.len() < 600 { self.replay.push(c); } }
@@ -179,15 +197,15 @@ impl Dec {
             let r = sys::avcodec_receive_frame(self.codec.ctx, f.0);
             if r == eagain() || r == AVERROR_EOF { return Out::Ok; }
             if r < 0 { return Out::Fail; }
-            if self.codec.hw_fmt >= 0 && (*f.0).format == self.codec.hw_fmt {
-                if !(crate::planes::stays() && self.codec.room && planes_of(f.0).is_some()) {
-                    let Some(sw) = in_memory(f.0) else { return Out::Fail };
-                    f = sw;
-                }
-            } else if self.codec.hw_fmt >= 0 && self.unproven && (*self.codec.ctx).codec_id == sys::AVCodecID::AV_CODEC_ID_AV1 {
+            let on_card = self.codec.hw_fmt >= 0 && (*f.0).format == self.codec.hw_fmt && !(crate::planes::stays() && self.codec.room && planes_of(f.0).is_some());
+            if on_card && self.unproven {
+                let Some(sw) = in_memory(f.0) else { return Out::Fail };
+                f = sw;
+            } else if !on_card && self.codec.hw_fmt >= 0 && (*f.0).format != self.codec.hw_fmt && self.unproven && (*self.codec.ctx).codec_id == sys::AVCodecID::AV_CODEC_ID_AV1 {
                 // FFmpeg's AV1 decoder without the card gives nothing usable
                 return Out::Fail;
             }
+            let on_card = on_card && !self.unproven;
             if self.unproven { s.hw_on.store(self.codec.hw_fmt >= 0, Ordering::Relaxed); }
             self.unproven = false;
             self.bad = 0;
@@ -199,14 +217,24 @@ impl Dec {
             let pts = frame_secs(f.0, self.tb).unwrap_or(if self.last.is_finite() { self.last + dur } else { 0.0 });
             self.last = pts;
             // a precise seek: the frames between the key frame and the place asked for are decoded, not shown
-            if pts + dur * 0.5 < self.skip { continue; }
+            let early = pts + dur * 0.5 < self.skip;
+            if early {
+                if !s.by_hand.load(Ordering::Relaxed) || s.frames.len() > 0 || self.since.elapsed() < A_LOOK { continue; }
+                self.since = Instant::now();
+            }
             // far behind (a slow processor at a high speed): dropped here, before it is ever scaled
             if s.clock_running() && s.frames.len() > 0 && pts < s.clock_now() - 0.25 {
                 s.late.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
+            // (copied from the card only now: most of a way to a place is never looked at)
+            if on_card {
+                let Some(sw) = in_memory(f.0) else { return Out::Fail };
+                f = sw;
+            }
             let gen = self.gen;
-            if !s.frames.push(VFrame { f, pts, gen }, &|| s.aborted() || s.gen() != gen) { return Out::Ok; }
+            if !s.frames.push(VFrame { f, pts, gen, early }, &|| s.aborted() || s.gen() != gen) { return Out::Ok; }
+            if !early { s.out.release(gen); }
         }
     }
 }
@@ -229,14 +257,15 @@ pub fn video_loop(s: Arc<Session>, params: Params, tb: sys::AVRational, hw: bool
         Err(e) => { s.fail(&e); return; }
     };
     let unproven = codec.hw_fmt >= 0;
-    let mut d = Dec { params, tb, codec, unproven, replay: Vec::new(), bad: 0, gen, skip, last: f64::NAN };
+    let mut d = Dec { params, tb, codec, unproven, replay: Vec::new(), bad: 0, gen, skip, last: f64::NAN, hurry: false, since: Instant::now() };
     while let Some(it) = s.vq.pop() {
         match it {
-            Item::Pkt(p, ..) => unsafe { d.send(&s, p.0) },
+            Item::Pkt(p, t, _) => unsafe { d.pace(t); d.send(&s, p.0) },
             Item::Flush(g, t) => unsafe {
                 sys::avcodec_flush_buffers(d.codec.ctx);
                 d.gen = g;
                 d.skip = t;
+                d.since = Instant::now();
                 d.last = f64::NAN;
                 d.bad = 0;
                 d.replay.clear();

@@ -34,7 +34,9 @@ export component PopupBox inherits Rectangle {
     TouchArea { clicked => { Popup.open = false; } pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { Popup.open = false; } } }
     menu := Rectangle {
         x: min(Popup.at-x, root.width - self.width - 8px);
-        y: Popup.at-y + self.height > root.height - 8px ? max(8px, Popup.at-y - self.height) : Popup.at-y;
+        property <length> drop: root.on ? 0px : -8px;
+        animate drop { duration: 140ms * Theme.motion; easing: ease-out; }
+        y: (Popup.at-y + self.height > root.height - 8px ? max(8px, Popup.at-y - self.height) : Popup.at-y) + self.drop;
         // as Material's drop-down menu: words only, 48 tall, 112 to 280 wide, a soft shadow and no border
         width: clamp(mcol.preferred-width, 168px, 320px);
         // (longer than the window, as with many playlists: it scrolls)
@@ -67,6 +69,9 @@ export component AskBox inherits Rectangle {
     background: Theme.scrim;
     TouchArea { }
     Rectangle {
+        property <length> drop: root.on ? 0px : 14px;
+        animate drop { duration: 200ms * Theme.motion; easing: ease-out; }
+        y: (root.height - self.height) / 2 + self.drop;
         width: min(440px, root.width - 48px);
         height: acol.preferred-height;
         border-radius: 20px * Theme.corners;
@@ -82,6 +87,9 @@ export component AskBox inherits Rectangle {
                 border-width: 2px;
                 border-color: Theme.accent;
                 ain := TextInput {
+                    selection-foreground-color: Theme.on-surface;
+                    selection-background-color: Theme.accent-soft;
+                    text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                     x: 12px; width: parent.width - 24px;
                     text <=> Ask.input;
                     color: Theme.on-surface;

@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "YouTube untuk sementara tidak menjawab koneksi ini: terlalu banyak permintaan. Coba lagi nanti.",
+"Listen as a song": "Dengarkan sebagai lagu",
 "(from the next start)": "(mulai pembukaan berikutnya)",
 "(original)": "(asli)",
 "...more": "...lainnya",
@@ -1408,5 +1410,15 @@
 "Keep at the bottom": "Sematkan di bawah",
 "Float over the page": "Mengambang di atas halaman",
 "Mini player at the bottom": "Pemutar mini di bawah",
-"A bar under the page instead of a small video over it": "Bilah di bawah halaman, bukan video kecil di atasnya"
+"A bar under the page instead of a small video over it": "Bilah di bawah halaman, bukan video kecil di atasnya",
+"Start here": "Mulai di sini",
+"Maximize": "Maksimalkan",
+"Restore": "Pulihkan",
+"Minimize window": "Minimalkan jendela",
+"Credits": "Kredit",
+"Main artist": "Artis utama",
+"Composer": "Komposer",
+"Lyricist": "Penulis lirik",
+"Arranger": "Penata musik",
+"Producer": "Produser"
 }

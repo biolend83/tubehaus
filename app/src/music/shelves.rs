@@ -123,7 +123,8 @@ impl Music {
     pub(super) async fn radio(&self, id: &str, at: At<'_>) -> Vec<Value> {
         if !is_video(id) { return Vec::new(); }
         let found = self.youtube.beside(&format!("RDAMVM{id}"), id, at.hl, at.gl).await.unwrap_or_default();
-        found.iter().filter(|v| str(&v["videoId"]) != id && v["lengthSeconds"].as_i64().unwrap_or(0) > 0).map(from_video).collect()
+        let songs = found.iter().filter(|v| str(&v["videoId"]) != id && v["lengthSeconds"].as_i64().unwrap_or(0) > 0).map(from_video).collect();
+        self.only_songs(songs, 4, at).await
     }
 
     async fn playlists(&self, word: &str, at: At<'_>) -> Option<Value> {
@@ -194,7 +195,7 @@ impl Music {
                 found.extend(shelves(&more));
                 next = str(&first(&more, "nextContinuationData")["continuation"]).to_owned();
             }
-            json!({ "open": true, "moods": chips, "shelves": found })
+            json!({ "open": true, "moods": chips, "shelves": self.only_song_shelves(found, at).await })
         } else {
             let moods: Vec<Value> = MOODS.iter().map(|m| json!({ "title": m, "params": format!("find:{m}") })).collect();
             json!({ "open": false, "moods": moods, "shelves": self.made(explore, heard, at).await })
@@ -212,6 +213,7 @@ impl Music {
         let (mut songs, mut cards) = (Vec::new(), Vec::new());
         let items = all(&d, "musicResponsiveListItemRenderer").into_iter().map(|r| json!({ "musicResponsiveListItemRenderer": r }));
         for (is_song, v) in items.filter_map(|c| entry(&c)) { if is_song { songs.push(v) } else { cards.push(v) } }
+        let songs = self.only_songs(songs, 2, at).await;
         Some(Value::clone(&self.keep(key, json!({ "words": said, "songs": songs, "cards": cards }))))
     }
 
@@ -224,6 +226,7 @@ impl Music {
             Some(page) => shelves(&self.youtube.music("browse", json!({ "browseId": page }), at.hl, at.gl).await?),
             None => Vec::new(),
         };
+        let found = self.only_song_shelves(found, at).await;
         Some(Value::clone(&self.keep(key, json!({ "shelves": found }))))
     }
 
@@ -245,17 +248,18 @@ impl Music {
             "mixes" => Some(self.mixes(&Heard::of(library), at).await),
             _ => {
                 let (explore, heard) = (what == "explore", Heard::of(library));
-                self.page(explore, asked(q, "mood"), &heard, at).await.map(|mut page| {
+                match self.page(explore, asked(q, "mood"), &heard, at).await {
                     // always as of now, never the kept one
-                    if !explore && page["open"] == false && asked(q, "mood").is_empty() {
-                        let again = shelf("Listen again", "", heard.recent.iter().take(20).cloned().collect(), Vec::new());
-                        if let (Some(again), Some(have)) = (again, page["shelves"].as_array_mut()) { have.insert(0, again); }
+                    Some(mut page) if !explore && page["open"] == false && asked(q, "mood").is_empty() => {
+                        let again = self.only_songs(heard.recent.iter().take(30).cloned().collect(), 4, at).await;
+                        if let (Some(again), Some(have)) = (shelf("Listen again", "", again, Vec::new()), page["shelves"].as_array_mut()) { have.insert(0, again); }
+                        Some(page)
                     }
-                    page
-                })
+                    page => page,
+                }
             }
         };
-        got.map_or_else(|| (502, json!({ "error": "YouTube didn't answer" })), |v| (200, v))
+        got.map_or_else(|| (502, json!({ "error": if self.youtube.turned_away() { super::REFUSES } else { "YouTube didn't answer" } })), |v| (200, v))
     }
 }
 

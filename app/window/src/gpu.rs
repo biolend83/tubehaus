@@ -433,6 +433,7 @@ impl Art {
                 }
                 Err(e) => return Err(e),
             };
+            if new { crate::player::SHOWN.fetch_add(1, Ordering::Relaxed); }
             HOW.store(if p.card.is_some() { 2 } else { 1 }, Ordering::Relaxed);
             if TOOK[1].fetch_add(1, Ordering::Relaxed) >= 1000 { for t in &TOOK { t.store(0, Ordering::Relaxed); } }
             let us = began.elapsed().as_micros() as u64;
@@ -473,6 +474,7 @@ pub fn attach(w: &AppWindow, src: Source) {
     if std::env::var_os("TUBEHAUS_NO_GPU").is_some() { return; }
     let weak = w.as_weak();
     let mut art: Option<Art> = None;
+    let mut drawing: Option<crate::still::Took> = None;
     let r = w.window().set_rendering_notifier(move |state, api| match state {
         RenderingState::RenderingSetup => {
             // a window shown again has a new context: the texture of the one before is gone
@@ -484,7 +486,11 @@ pub fn attach(w: &AppWindow, src: Source) {
                 Err(e) => { crate::bridge::note(&format!("graphics card: {e}")); src.card(false); }
             }
         }
-        RenderingState::BeforeRendering => if let (Some(a), Some(w)) = (art.as_mut(), weak.upgrade()) { a.before(&src, &w); },
+        RenderingState::BeforeRendering => {
+            if let (Some(a), Some(w)) = (art.as_mut(), weak.upgrade()) { let _t = crate::still::Took::by("the video's picture"); a.before(&src, &w); }
+            drawing = Some(crate::still::Took::by("drawing the window"));
+        }
+        RenderingState::AfterRendering => { drawing = None; src.end(); }
         RenderingState::RenderingTeardown => if let Some(a) = art.take() {
             a.end();
             src.away();

@@ -65,6 +65,8 @@ pub struct Win {
     big: bool,
     before: Option<Before>,
     bar: crate::frame::Bar,
+    /// the system was told how a window without its bar is to look
+    framed: bool,
     toast_until: Option<Instant>,
     undo: Option<Box<dyn FnOnce(&mut Ui)>>,
     menu: Option<Menu>,
@@ -180,6 +182,18 @@ impl Ui {
         if !self.w.window().is_visible() { let _ = slint::quit_event_loop(); }
     }
 
+    /// The window's own keys, in its top row.
+    fn music_frame(&mut self, k: &str) {
+        let w = self.music.w.clone_strong();
+        let win = w.window();
+        match k {
+            "least" => win.set_minimized(true),
+            "most" => { let on = !win.is_maximized(); win.set_maximized(on); w.global::<Music>().set_big(on); }
+            "whole" => { let on = !win.is_fullscreen(); win.set_fullscreen(on); w.global::<Music>().set_whole(on); }
+            _ => self.music_close(),
+        }
+    }
+
     /// How it was left, for the next time.
     pub(crate) fn music_keep(&mut self) {
         if !self.music.win.begun { return; }
@@ -205,8 +219,18 @@ impl Ui {
         // its own name on the taskbar, once it is there to be named
         if !self.music.win.named { self.music.win.named = shortcut::name(win); }
         crate::frame::paint(win, &self.music.w.global::<Theme>(), &mut self.music.win.bar);
+        #[cfg(windows)]
+        if !self.music.win.framed {
+            use winit::platform::windows::{CornerPreference, WindowExtWindows};
+            self.music.win.framed = win.with_winit_window(|w| { w.set_undecorated_shadow(true); w.set_corner_preference(CornerPreference::Round); }).is_some();
+        }
         if win.is_minimized() || self.music.win.before.is_some() { return; }
+        let m = self.music.w.global::<Music>();
+        // (the system can end it by itself)
+        m.set_whole(win.is_fullscreen());
+        if m.get_whole() { return; }
         self.music.win.big = win.is_maximized();
+        m.set_big(self.music.win.big);
         if !self.music.win.big {
             let (p, s) = (win.position(), win.size());
             if s.width > 200 && s.height > 200 { self.music.win.place = Some([p.x.into(), p.y.into(), s.width.into(), s.height.into()]); }
@@ -420,7 +444,7 @@ impl Ui {
             1 => opt("unsave", &trs("Stop saving"), "close"),
             _ => opt("save", &trs("Save on this computer"), "download"),
         });
-        i.push(opt("video", &trs("Watch video"), "music-video"));
+        i.push(opt("watch", &trs("Watch video"), "music-video"));
         i.push(opt("share", &trs("Copy link"), "share"));
         match at {
             // (a proposed one isn't in it)
@@ -453,8 +477,8 @@ impl Ui {
             "add" => { let (x, y) = self.menu_at(); self.add_menu(vec![s], x, y); }
             "album" => self.music_go(Page::Album(s.album_id)),
             "artist" => self.music_go(Page::Artist(s.artist_id)),
-            "video" => self.watch_video_of(s),
             "share" => self.share("song", &s.id),
+            "watch" => self.watch_song(s),
             "save" => self.save_songs(vec![s], true),
             "unsave" => self.save_songs(vec![s], false),
             "top" => if let At::Page(n) = at { self.move_song(n, 0); },
@@ -468,17 +492,30 @@ impl Ui {
         }
     }
 
-    fn share(&mut self, kind: &str, id: &str) { crate::copy_text(&web(kind, id)); self.say(&trs("Link copied")); }
+    /// A video's song here, and songs like it after it. (A music video gives way to the recording by itself.)
+    pub(crate) fn listen_to(&mut self, v: &Video) {
+        if v.id.is_empty() { return; }
+        self.player.pause();
+        self.music_open(None);
+        let artist = v.author.trim_end_matches(" - Topic").trim_end_matches("VEVO").to_owned();
+        self.play_radio(&v.id, Some(Song { id: v.id.clone(), title: v.title.clone(), artist, artist_id: v.channel_id.clone(), length_sec: v.length_sec, ..Default::default() }));
+        if !matches!(self.music.stack.last(), Some((Page::Now, _))) { self.music_now(); }
+    }
 
-    /// The song's music video, in TubeHaus's own window.
-    fn watch_video_of(&mut self, s: Song) {
-        let id = s.id.clone();
-        bg(move || engine::call::<Option<String>>("musicVideoOf", json!({ "id": id })).ok().flatten(), move |u, r| {
-            u.pause_song();
-            u.come();
-            u.open_video(Video { id: r.unwrap_or_else(|| s.id.clone()), title: s.title, author: s.artist, ..Default::default() }, None);
+    /// Its video, in the other window: the first that YouTube finds under its name.
+    fn watch_song(&mut self, s: Song) {
+        let q = format!("{} {}", s.artist, s.title);
+        self.pause_song();
+        self.come();
+        let (gen, q2) = (self.gen, q.clone());
+        crate::bg(move || crate::engine::call::<crate::models::Page<crate::models::Item>>("search", json!({ "q": q2, "params": "" })).ok(), move |u, r| {
+            if u.gen != gen { return; }
+            let found = r.into_iter().flat_map(|p| p.items).find_map(|i| match i { crate::models::Item::Video(v) if v.id != s.id && !v.short && !v.live && !v.author.ends_with(" - Topic") => Some(v), _ => None });
+            match found { Some(v) => u.open_video(v, None), None => u.search(q) }
         });
     }
+
+    fn share(&mut self, kind: &str, id: &str) { crate::copy_text(&web(kind, id)); self.say(&trs("Link copied")); }
 
     fn card_menu(&mut self, c: Card, x: f32, y: f32) {
         let mut i = vec![opt("play", &trs("Play"), "play-arrow"), opt("shuffle", &trs("Shuffle"), "shuffle"), opt("next", &trs("Play next"), "queue-music"), opt("queue", &trs("Add to queue"), "playlist-play")];
@@ -682,6 +719,14 @@ impl Ui {
     }
 }
 
+/// Whether a video is a song's, by its channel and its title.
+pub(crate) fn sings(v: &Video) -> bool {
+    if v.id.is_empty() || v.live || v.short || v.length_sec > 1200 { return false; }
+    let t = v.title.to_lowercase();
+    v.author.ends_with(" - Topic") || v.author.ends_with("VEVO")
+        || ["official video", "official music", "music video", "official audio", "official lyric", "lyric video", "lyrics", "official mv", "m/v", " mv", "[mv]", "(mv)", "가사", "뮤직비디오", "歌詞"].iter().any(|w| t.contains(w))
+}
+
 pub(crate) fn wire(w: &MusicWindow) {
     w.global::<T>().on_tr(|s| tr(&s));
     let m = w.global::<Music>();
@@ -702,10 +747,12 @@ pub(crate) fn wire(w: &MusicWindow) {
     m.on_forward(|| with(|u| u.music_forward()));
     m.on_open_list(|id| { let id = id.to_string(); with(move |u| u.music_go(Page::Mine(id))) });
     m.on_retry(|| with(|u| u.music_again()));
+    m.set_own_frame(cfg!(windows));
+    m.on_frame(|k| { let k = k.to_string(); with(move |u| u.music_frame(&k)) });
     m.on_recut(|| with(|u| u.recut()));
     m.on_seen(|kind, from, n| { let kind = kind.to_string(); with(move |u| u.music_seen(&kind, from.max(0) as usize, n.max(0) as usize)) });
     m.on_toast_act(|| with(|u| { let f = u.music.win.undo.take(); u.hush(); if let Some(f) = f { f(u); } }));
-    m.on_pick_mood(|i| with(move |u| u.pick_mood(i.max(0) as usize)));
+    m.on_pick_mood(|i| with(move |u| u.pick_mood(i)));
     m.on_pick_filter(|f| { let f = f.to_string(); with(move |u| u.pick_filter(&f)) });
     m.on_search(|q| { let q = q.to_string(); with(move |u| u.music_search(&q)) });
     m.on_typed(|q| { let q = q.to_string(); with(move |u| u.music_typed(q)) });
@@ -757,7 +804,6 @@ pub(crate) fn wire(w: &MusicWindow) {
     m.on_seek_lyric(|ms| with(move |u| { let by = u.num("lyricsShift", 0.0) as i64; u.seek_song((i64::from(ms) - by).max(0)); }));
     m.on_toggle_shuffle(|| with(|u| u.toggle_shuffle()));
     m.on_cycle_repeat(|| with(|u| u.cycle_repeat()));
-    m.on_watch_video(|| with(|u| if let Some(s) = u.music.now.clone() { u.watch_video_of(s) }));
     m.on_open_artist(|| with(|u| if let Some(s) = u.music.now.clone().filter(|s| !s.artist_id.is_empty()) { u.music_go(Page::Artist(s.artist_id)) }));
     m.on_open_album(|| with(|u| if let Some(s) = u.music.now.clone().filter(|s| !s.album_id.is_empty()) { u.music_go(Page::Album(s.album_id)) }));
     m.on_small_window(|on| with(move |u| u.music_small(on)));

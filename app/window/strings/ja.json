@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "リクエストが多すぎたため、YouTubeは現在この接続に応答していません。しばらくしてからもう一度お試しください。",
+"Listen as a song": "曲として聴く",
 "(from the next start)": "(次回の起動から)",
 "(original)": "(オリジナル)",
 "...more": "...もっと見る",
@@ -1408,5 +1410,15 @@
 "Keep at the bottom": "下に固定",
 "Float over the page": "ページの上に浮かべる",
 "Mini player at the bottom": "ミニプレーヤーを下に固定",
-"A bar under the page instead of a small video over it": "ページの上の小さな動画の代わりに、ページの下のバーで表示します"
+"A bar under the page instead of a small video over it": "ページの上の小さな動画の代わりに、ページの下のバーで表示します",
+"Start here": "ここから始める",
+"Maximize": "最大化",
+"Restore": "元のサイズに戻す",
+"Minimize window": "最小化",
+"Credits": "クレジット",
+"Main artist": "メインアーティスト",
+"Composer": "作曲",
+"Lyricist": "作詞",
+"Arranger": "編曲",
+"Producer": "プロデュース"
 }

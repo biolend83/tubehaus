@@ -107,6 +107,8 @@ pub(crate) enum Look {
     Quick,
     /// cards going sideways, or under each other; small ones at Home's top; kinds of music
     Cards, Grid, Tiles, Genres,
+    /// the first card large, the others beside it
+    Lead,
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +141,8 @@ impl Build {
     pub(crate) fn cards(&mut self, look: Look, title: &str, cards: Vec<Card>, more: &'static str) {
         if !cards.is_empty() { self.parts.push(Part::Shelf(Shelf { title: title.into(), note: String::new(), look, songs: vec![], cards, more, notes: vec![] })); }
     }
+    /// the first card large, the others a shelf beside it
+    fn lead(&mut self, beside: &str, cards: Vec<Card>) { self.parts.push(Part::Shelf(Shelf { title: String::new(), note: beside.into(), look: Look::Lead, songs: vec![], cards, more: "", notes: vec![] })); }
     fn top(&mut self, card: Option<Card>, songs: Vec<Song>) { if card.is_some() || !songs.is_empty() { self.parts.push(Part::Top(card, songs)); } }
     pub(crate) fn has_shelves(&self) -> bool { self.parts.iter().any(|p| matches!(p, Part::Shelf(_) | Part::Top(..))) }
     /// the engine's shelves; many songs go four rows high
@@ -161,7 +165,7 @@ impl Build {
 struct Tab { q: String, only: String, songs: Vec<Song>, cards: Vec<Card>, next: Option<String>, busy: bool }
 
 /// Home as it came, kept for a while: coming back to it, it is there at once.
-struct Front { mood: String, at: std::time::Instant, front: Value, mixes: Value, related: Value }
+pub(crate) struct Front { mood: String, at: std::time::Instant, front: Value, mixes: Value, related: Value }
 
 /// Where a song of the page is drawn.
 enum Spot { Row(usize), In(Rc<VecModel<SongItem>>, usize) }
@@ -195,7 +199,7 @@ pub struct MusicState {
     moods: Vec<(String, String)>,
     /// the mixes on Home: id, its songs
     mixes: Vec<(String, Vec<Song>)>,
-    front: Option<Front>,
+    pub(crate) front: Option<Front>,
     /// what the next queue comes out of (a card's id, its name), and what this one came out of
     pub(crate) coming: (String, String),
     pub(crate) from: (String, String),
@@ -234,7 +238,7 @@ pub struct MusicState {
     pub playing_song: bool,
     pub queue: Vec<Song>,
     /// the queue as it was before it was shuffled
-    before: Vec<Song>,
+    pub(crate) before: Vec<Song>,
     pub at: usize,
     pub shuffle: bool,
     /// 0 off, 1 the whole queue, 2 this song
@@ -248,6 +252,8 @@ pub struct MusicState {
     /// they were asked for and not answered yet
     pub lyrics_due: bool,
     queue_model: Rc<VecModel<SongItem>>,
+    /// the recordings that took the place of music videos, by the video's id
+    pub(crate) instead: HashMap<String, Song>,
     /// what makes it a window (musicwin.rs)
     pub(crate) win: crate::musicwin::Win,
 }
@@ -268,7 +274,7 @@ impl MusicState {
             list_of: None, whole: vec![], sort: String::new(), none: "Nothing found", heard: Heard::default(), span: 0,
             liked_ids: HashSet::new(), saved_ids: HashSet::new(), saving: HashSet::new(), bring_busy: false, bring_says: String::new(), bring_at: None,
             now: None, playing_song: false, queue: vec![], before: vec![], at: 0, shuffle: false, repeat: 0, radio: false, turn: 0,
-            lyrics: vec![], lyric_at: -1, lyrics_due: false, queue_model, win: Default::default(),
+            lyrics: vec![], lyric_at: -1, lyrics_due: false, queue_model, instead: HashMap::new(), win: Default::default(),
         }
     }
 }
@@ -316,7 +322,7 @@ fn unshuffled(before: &[Song], now: &[Song]) -> Vec<Song> {
 }
 
 pub(crate) fn card_item(c: &Card) -> CardItem {
-    CardItem { pinned: false, tint: if c.kind == "genre" { genre_tint(&c.id) } else { slint::Color::from_rgb_u8(0x22, 0x24, 0x28) }, id: c.id.clone().into(), title: c.title.clone().into(), subtitle: c.subtitle.clone().into(), art: Image::default(), kind: c.kind.clone().into(), round: matches!(c.kind.as_str(), "artist" | "words") }
+    CardItem { pinned: false, tint: if c.kind == "genre" { genre_tint(&c.id) } else if matches!(c.kind.as_str(), "mix" | "own" | "radio") { art::pastel(&c.id) } else { slint::Color::from_rgb_u8(0x22, 0x24, 0x28) }, id: c.id.clone().into(), title: c.title.clone().into(), subtitle: c.subtitle.clone().into(), art: Image::default(), kind: c.kind.clone().into(), round: matches!(c.kind.as_str(), "artist" | "words") }
 }
 
 /// A name as it was searched for: "Maroon 5" is "Maroon 5(마룬 파이브)", and so is "마룬 파이브".
@@ -340,12 +346,15 @@ impl Ui {
         self.music.saved_ids = ids(&self.music_data["saved"]);
     }
 
+    /// Whether the song `id` of a list is the one that plays: itself, or its recording in its place.
+    fn stands_for(&self, id: &str, now: &str) -> bool { !now.is_empty() && (id == now || self.music.instead.get(id).is_some_and(|r| r.id == now)) }
+
     fn song_item(&self, s: &Song, number: i32) -> SongItem {
         let line: Vec<&str> = [s.artist.as_str(), s.album.as_str()].into_iter().filter(|x| !x.is_empty()).collect();
         SongItem {
             id: s.id.clone().into(), title: s.title.clone().into(), line: line.join(" · ").into(), cover: Image::default(),
             length: if s.length_sec > 0 { dur(s.length_sec).into() } else { "".into() },
-            liked: self.liked_song(&s.id), playing: self.music.playing_song && self.music.now.as_ref().is_some_and(|n| n.id == s.id), number, kept: self.kept_here(&s.id),
+            liked: self.liked_song(&s.id), playing: self.music.playing_song && self.music.now.as_ref().is_some_and(|n| self.stands_for(&s.id, &n.id)), number, kept: self.kept_here(&s.id),
             artist: s.artist.as_str().into(), album: s.album.as_str().into(), has_artist: !s.artist_id.is_empty(), has_album: !s.album_id.is_empty(), picked: false,
         }
     }
@@ -425,7 +434,7 @@ impl Ui {
         self.music_side();
         let w = self.music.w.clone_strong(); let m = w.global::<Music>();
         m.set_page(p.name().into());
-        if p == Page::Now { return; }
+        if p == Page::Now { self.fill_singer(); return; }
         m.set_lit(p.lit().into());
         // (it was only under Now playing)
         if self.music.shown.as_ref() == Some(&p) { return; }
@@ -533,7 +542,7 @@ impl Ui {
             have.extend(r.cards.iter().filter(|c| has(&c.art)).map(|c| (c.id.clone(), c.art.clone())));
         }
         let song_of = |x: &Song, n: i32| { let mut s = self.song_item(x, n); if let Some(c) = have.get(&s.id) { s.cover = c.clone(); } s };
-        let card_of = |x: &Card| { let mut c = card_item(x); if let Some(a) = have.get(&c.id) { if matches!(x.kind.as_str(), "mix" | "own" | "radio") { c.tint = art::tint(a); } c.art = a.clone(); } c };
+        let card_of = |x: &Card| { let mut c = card_item(x); if let Some(a) = have.get(&c.id) { c.art = a.clone(); } c };
         for (n, p) in self.music.build.parts.iter().enumerate() {
             ranges.push((songs.len(), 0));
             let s = match p {
@@ -568,7 +577,9 @@ impl Ui {
             match s.look {
                 Look::Rows | Look::Numbered | Look::Table => for (i, x) in s.songs.iter().enumerate() {
                     song_at.push(Spot::Row(rows.len()));
-                    let song = song_of(x, if s.look == Look::Rows { 0 } else { i as i32 + 1 });
+                    let mut song = song_of(x, if s.look == Look::Rows { 0 } else { i as i32 + 1 });
+                    // (an album's own: whose it is, not its name on every line)
+                    if s.look == Look::Numbered { song.line = x.artist.as_str().into(); }
                     let note = s.notes.get(i).map_or_else(SharedString::default, |t| t.as_str().into());
                     rows.push(MusicRow { kind: "song".into(), shelf: n as i32, at: (from + i) as i32, song, note, look: match s.look { Look::Numbered => 1, Look::Table => 2, _ => 0 }, new: s.more == "ideas", ..Default::default() });
                 },
@@ -577,12 +588,12 @@ impl Ui {
                     song_at.extend((0..s.songs.len()).map(|i| Spot::In(m.clone(), i)));
                     rows.push(MusicRow { kind: "quick".into(), shelf: n as i32, at: from as i32, songs: ModelRc::from(m), ..Default::default() });
                 }
-                Look::Cards | Look::Grid | Look::Tiles | Look::Genres => {
+                Look::Cards | Look::Grid | Look::Tiles | Look::Genres | Look::Lead => {
                     let wide = if s.look == Look::Grid { columns } else { s.cards.len() };
                     for part in s.cards.chunks(wide.max(1)) {
                         let m = Rc::new(VecModel::from(part.iter().map(card_of).collect::<Vec<_>>()));
                         card_at.extend((0..part.len()).map(|i| (m.clone(), i)));
-                        rows.push(MusicRow { kind: match s.look { Look::Cards => "cards", Look::Tiles => "tiles", Look::Genres => "genres", _ => "grid" }.into(), shelf: n as i32, at: cards.len() as i32, cards: ModelRc::from(m), ..Default::default() });
+                        rows.push(MusicRow { kind: match s.look { Look::Cards => "cards", Look::Tiles => "tiles", Look::Genres => "genres", Look::Lead => "lead", _ => "grid" }.into(), note: s.note.as_str().into(), shelf: n as i32, at: cards.len() as i32, cards: ModelRc::from(m), ..Default::default() });
                         cards.extend(part.iter().cloned());
                     }
                 }
@@ -627,7 +638,7 @@ impl Ui {
     pub(crate) fn mark_songs(&mut self) {
         let now = self.music.now.as_ref().filter(|_| self.music.playing_song).map_or("", |s| s.id.as_str());
         for (i, s) in self.music.songs.iter().enumerate() {
-            let (liked, playing) = (self.liked_song(&s.id), s.id == now);
+            let (liked, playing) = (self.liked_song(&s.id), self.stands_for(&s.id, now));
             let kept = self.kept_here(&s.id);
             let picked = self.music.beside.picked.contains(&i);
             self.change_song(i, |x| { let other = x.liked != liked || x.playing != playing || x.kept != kept || x.picked != picked; (x.liked, x.playing, x.kept, x.picked) = (liked, playing, kept, picked); other });
@@ -663,6 +674,8 @@ impl Ui {
                     // (one of yours: its four covers)
                     let mine = self.music.cards.get(i).filter(|c| c.kind == "local").map(|c| c.id.clone());
                     if mine.is_some_and(|id| self.ask_four(&id)) { continue; }
+                    let made = self.music.cards.get(i).filter(|c| matches!(c.kind.as_str(), "mix" | "own" | "radio")).map(|c| c.id.clone());
+                    if made.is_some_and(|id| self.ask_station(&id)) { continue; }
                     let (Some(c), Some((m, k))) = (self.music.cards.get(i), self.music.card_at.get(i)) else { return };
                     if !m.row_data(*k).is_some_and(|x| has(&x.art)) { self.image(&c.art, Img::Card(i, c.id.clone())); }
                 }
@@ -682,7 +695,7 @@ impl Ui {
         match to {
             Img::Song(i, id) => self.change_song(*i, |x| { let same = x.id.as_str() == id; if same { x.cover = img; } same }),
             Img::Card(i, id) => if let Some((m, k)) = m.card_at.get(*i) {
-                if let Some(mut x) = m.row_data(*k) { if x.id.as_str() == id { if matches!(x.kind.as_str(), "mix" | "own" | "radio") { x.tint = art::tint(&img); } x.art = img; m.set_row_data(*k, x); } }
+                if let Some(mut x) = m.row_data(*k) { if x.id.as_str() == id { x.art = img; m.set_row_data(*k, x); } }
             },
             Img::QueueSong(i, id) => {
                 // (the queue may have been moved about meanwhile)
@@ -701,7 +714,7 @@ impl Ui {
             Img::NowCover(id) => {
                 let w = m.w.global::<Music>();
                 let mut n = w.get_now();
-                if n.id.as_str() == id { w.set_now_tint(art::tint(&img)); w.set_glow(art::glow(&img, m.w.global::<crate::Theme>().get_dark())); n.cover = img; w.set_now(n); }
+                if n.id.as_str() == id { w.set_now_tint(art::tint(&img)); n.cover = img; w.set_now(n); }
             }
             _ => {}
         }
@@ -711,9 +724,7 @@ impl Ui {
     fn recent(&self, n: usize) -> Vec<Song> { metas_songs(&self.music_data["recent"]).into_iter().filter(|s| self.may_play(s)).take(n).collect() }
 
     fn home_top(&self) -> Build {
-        let b = Build::default();
-        let b = if self.music.moods.is_empty() { b.plain("gap", "") } else { b.plain("moods", "") };
-        if self.music.mood.is_empty() { b.plain("hello", "") } else { b }
+        Build::default().plain("moods", "")
     }
 
     /// Home's small ones: what was used last, what you like, and, for someone new here, what makes itself.
@@ -749,7 +760,16 @@ impl Ui {
 
     /// A radio from each of them.
     fn radio_cards(&mut self) -> Vec<Card> {
-        self.top_artists().into_iter().take(10).map(|s| Card { id: s.id.clone(), art: cover(&s), title: s.artist, subtitle: trs("Radio"), kind: "radio".into() }).collect()
+        let mut known = self.recent(200);
+        known.extend(metas_songs(&self.music_data["liked"]));
+        let first = |s: &Song| s.artist.split(',').next().unwrap_or("").trim().trim_end_matches(" - Topic").to_lowercase();
+        self.top_artists().into_iter().take(12).map(|s| {
+            // their face, and two covers of theirs beside it
+            let face = self.face(&s.artist_id);
+            let name = first(&s);
+            self.station(&s.id, [face, cover(&s)].into_iter().chain(known.iter().filter(|x| first(x) == name).map(cover)));
+            Card { id: s.id.clone(), art: cover(&s), title: s.artist, subtitle: trs("Radio"), kind: "radio".into() }
+        }).collect()
     }
 
     fn artist_cards(&mut self) -> Vec<Card> {
@@ -767,6 +787,7 @@ impl Ui {
             if id.is_empty() || songs.is_empty() { continue; }
             let own = songs.iter().map(cover).find(|c| !had.contains(c)).unwrap_or_else(|| cover(&songs[0]));
             had.insert(own.clone());
+            self.station(&id, std::iter::once(own.clone()).chain(songs.iter().map(cover)));
             cards.push(Card { id: id.clone(), title: trs(text(&x["title"])), subtitle: text(&x["sub"]).into(), art: own, kind: "mix".into() });
             self.music.mixes.push((id, songs));
         }
@@ -785,12 +806,23 @@ impl Ui {
         if let Some(a) = rest["shelves"].as_array_mut() { a.retain(|s| s["title"] != "Listen again"); }
         if self.music.mood.is_empty() {
             b.cards(Look::Tiles, "", self.tiles(), "");
-            b.cards(Look::Cards, &trs("Made for you"), self.mix_cards(mixes), "");
+            // the day's mix, large, and beside it the first shelf there is of things to open
+            let mut made = self.mix_cards(mixes);
+            if !made.is_empty() {
+                let shelf = rest["shelves"].as_array_mut().and_then(|a| {
+                    let i = a.iter().position(|s| s["kind"] == "cards" && s["cards"].as_array().is_some_and(|c| c.len() > 3))?;
+                    Some(a.remove(i))
+                }).unwrap_or_default();
+                let mut all = vec![made.remove(0)];
+                all.extend(cards_of(&shelf["cards"]).into_iter().take(30));
+                b.lead(&trs(text(&shelf["title"])), all);
+            }
+            b.cards(Look::Cards, &trs("Made for you"), made, "");
+            b.cards(Look::Cards, &trs("Radio from your artists"), self.radio_cards(), "");
             b.songs(Look::Quick, &trs("Listen again"), "", self.recent(24), "heard");
             b.shelves(related, |s| self.may_play(s));
             b.cards(Look::Cards, &trs("Artists you listen to"), self.artist_cards(), "");
             b.shelves(&rest, |s| self.may_play(s));
-            b.cards(Look::Cards, &trs("Radio from your artists"), self.radio_cards(), "");
             let often = self.own_songs_of(Kind::Repeat);
             if often.len() > 4 { b.songs(Look::Quick, &trs("On repeat"), "", often.into_iter().take(24).collect(), "repeat"); }
             b.cards(Look::Cards, &trs("Albums and artists you opened"), cards_of(&self.music_data["opened"]), "");
@@ -890,8 +922,9 @@ impl Ui {
         });
     }
 
-    pub(crate) fn pick_mood(&mut self, i: usize) {
-        let Some(p) = self.music.moods.get(i).map(|x| x.1.clone()) else { return };
+    /// Below nothing: all of them.
+    pub(crate) fn pick_mood(&mut self, i: i32) {
+        let Some(p) = (if i < 0 { Some(String::new()) } else { self.music.moods.get(i as usize).map(|x| x.1.clone()) }) else { return };
         self.music.mood = if self.music.mood == p { String::new() } else { p };
         self.music_go(Page::Home);
     }
@@ -955,7 +988,7 @@ impl Ui {
         let (songs, albums, artists) = (songs_of(&v["songs"]), cards_of(&v["albums"]), cards_of(&v["artists"]));
         let mut b = Build::default().plain("filters", "");
         match only.as_str() {
-            f @ ("songs" | "videos" | "albums" | "artists" | "playlists") => {
+            f @ ("songs" | "albums" | "artists" | "playlists") => {
                 let q = self.music.w.global::<Music>().get_query().trim().to_string();
                 if self.music.tab.q != q || self.music.tab.only != f {
                     // (the songs' first page is here already, and the better one)
@@ -1191,7 +1224,10 @@ impl Ui {
                     let songs = album_songs(&a, &id);
                     u.name_page(text(&a["title"]));
                     m.set_keepable(!songs.is_empty());
-                    m.set_subtitle([text(&a["subtitle"]), text(&a["info"])].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ").into());
+                    // "Single • 2008": what it is stands over its name already
+                    let (kind, rest) = text(&a["subtitle"]).split_once(" • ").unwrap_or(("", text(&a["subtitle"])));
+                    if !kind.is_empty() { m.set_kind_line(kind.into()); }
+                    m.set_subtitle([text(&a["artist"]), rest, text(&a["info"])].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" • ").into());
                     u.image(text(&a["art"]), Img::MusicCover);
                     u.music.head = (id, text(&a["title"]).into(), text(&a["art"]).into());
                     u.music.radio_id = songs.first().map(|s| s.id.clone()).unwrap_or_default();
@@ -1551,6 +1587,19 @@ impl Ui {
     }
 
     // ------------------------------------------------------------------ what plays, on screen
+    /// Songs in the queue have other names now: their rows, and the one that comes next.
+    pub(crate) fn fill_queue_anew(&mut self) {
+        let q = self.music.queue_model.clone();
+        for (i, s) in self.music.queue.iter().enumerate() {
+            let Some(had) = q.row_data(i).filter(|x| x.id.as_str() == s.id) else { continue };
+            let mut x = self.song_item(s, 0);
+            if had.title == x.title && had.line == x.line { continue; }
+            (x.cover, x.playing, x.picked) = (had.cover, had.playing, had.picked);
+            q.set_row_data(i, x);
+        }
+        self.fill_queue_songs();
+    }
+
     pub(crate) fn fill_now(&mut self) {
         let w = self.music.w.clone_strong(); let m = w.global::<Music>();
         m.set_has_now(self.music.playing_song && self.music.now.is_some());

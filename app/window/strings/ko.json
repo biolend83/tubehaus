@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "지금은 YouTube가 이 인터넷 연결의 요청을 받지 않아요. 요청이 너무 많았어요. 나중에 다시 해 보세요.",
+"Listen as a song": "노래로 듣기",
 "(from the next start)": "(다음 실행부터)",
 "(original)": "(원본)",
 "...more": "...더보기",
@@ -1587,5 +1589,15 @@
 "Keep at the bottom": "아래에 고정",
 "Float over the page": "페이지 위에 띄우기",
 "Mini player at the bottom": "미니 플레이어를 아래에 고정",
-"A bar under the page instead of a small video over it": "페이지 위의 작은 영상 대신 페이지 아래의 막대로 보여요"
+"A bar under the page instead of a small video over it": "페이지 위의 작은 영상 대신 페이지 아래의 막대로 보여요",
+"Start here": "여기서 시작하기",
+"Maximize": "최대화",
+"Restore": "이전 크기로",
+"Minimize window": "최소화",
+"Credits": "크레딧",
+"Main artist": "메인 아티스트",
+"Composer": "작곡",
+"Lyricist": "작사",
+"Arranger": "편곡",
+"Producer": "프로듀서"
 }

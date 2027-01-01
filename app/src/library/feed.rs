@@ -28,10 +28,14 @@ const DOWN_FOR: i64 = 3600;
 /// A channel whose Live tab had something this lately is asked at every look, the others once a day.
 const STREAMED: i64 = 30 * DAY;
 /// Live tabs asked in one look, and streams of one channel on top (a radio station has a dozen on at once).
-const LIVE_ASKED: usize = 40;
+const LIVE_ASKED: usize = 12;
 const LIVE_EACH: usize = 3;
 /// Videos asked one by one for their length, in one look.
-const LENGTHS: usize = 300;
+const LENGTHS: usize = 20;
+/// Many channels are asked two at a time, with a pause after each: hundreds within seconds, and YouTube answers nobody here
+/// any more, the searches neither.
+const PAUSE: Duration = Duration::from_millis(500);
+const MANY: usize = 40;
 
 /// What is known of a channel's Live tab.
 #[derive(Clone, Default)]
@@ -56,6 +60,13 @@ struct State {
     down_until: i64,
     fails: u32,
     lengths: usize,
+    /// when each channel was last asked
+    looked: HashMap<String, i64>,
+}
+
+/// How long a channel is left alone: one that put out nothing for weeks isn't asked every half an hour.
+fn rests(newest: i64, at: i64) -> i64 {
+    match at - newest { a if a > 60 * DAY => DAY, a if a > 14 * DAY => 6 * 3600, a if a > 3 * DAY => 2 * 3600, _ => 0 }
 }
 
 pub struct Feed {
@@ -140,6 +151,7 @@ impl Feed {
         let updated = whole(&kept["updated"]);
         if updated > at - OLD && updated <= at {
             state.updated = updated;
+            state.looked = kept["looked"].as_object().into_iter().flatten().map(|(c, t)| (c.clone(), whole(t))).collect();
             state.items = kept["items"].as_object().into_iter().flatten().filter(|(c, _)| is_channel(c)).map(|(c, es)| {
                 (c.clone(), list(es).iter().filter(|e| e["id"].is_string() && e["published"].is_i64()).cloned().collect::<Vec<_>>())
             }).filter(|(_, es)| !es.is_empty()).collect();
@@ -210,13 +222,23 @@ impl Feed {
             s.lengths = LENGTHS;
             s.items.iter().map(|(c, es)| (c.clone(), es.iter().map(|e| str(&e["id"]).to_owned()).collect())).collect()
         };
-        each(6, subs.clone(), |c| { let me = self.clone(); async move { me.one(c).await; } }).await;
+        let at = now();
+        let due: Vec<String> = {
+            let s = self.state();
+            subs.iter().filter(|c| {
+                let newest = s.items.get(*c).into_iter().flatten().map(|e| whole(&e["published"])).max();
+                newest.is_none_or(|n| at - s.looked.get(*c).copied().unwrap_or(0) >= rests(n, at))
+            }).cloned().collect()
+        };
+        let asked = due.len();
+        let (most, wait) = if asked > MANY { (2, PAUSE) } else { (4, Duration::ZERO) };
+        each(most, due, |c| { let me = self.clone(); async move { me.one(c).await; tokio::time::sleep(wait).await; } }).await;
         self.lives(subs.clone()).await;
         self.state().updated = now();
         self.desk.news(fresh(&self.state().items, &had, now()));
         self.keep();                                // before the pictures: those are slow, and may fail
         self.running.store(false, Ordering::Release);
-        if !subs.is_empty() { log!("[feed] {} channels in {:.1} s", subs.len(), t.elapsed().as_secs_f64()); }
+        if !subs.is_empty() { log!("[feed] {asked} of {} channels in {:.1} s", subs.len(), t.elapsed().as_secs_f64()); }
         self.names().await;
     }
 
@@ -225,7 +247,8 @@ impl Feed {
         let s = self.state();
         let items: HashMap<&String, &Vec<Value>> = s.items.iter().filter(|(c, es)| subs.contains(*c) && !es.is_empty()).collect();
         if items.is_empty() { return; }
-        let b = json!({ "updated": s.updated, "items": items }).to_string();
+        let looked: HashMap<&String, &i64> = s.looked.iter().filter(|(c, _)| subs.contains(*c)).collect();
+        let b = json!({ "updated": s.updated, "items": items, "looked": looked }).to_string();
         drop(s);
         if let Err(e) = write(&self.file, b.as_bytes()) { log!("[feed] not kept: {e}"); }
     }
@@ -234,7 +257,7 @@ impl Feed {
         if self.youtube.turned_away() { return; }
         let Some(found) = self.newest(&channel).await else { return };
         // (it may have been left meanwhile)
-        if self.library.follows(&channel) { self.state().items.insert(channel, found); }
+        if self.library.follows(&channel) { let mut s = self.state(); s.looked.insert(channel.clone(), now()); s.items.insert(channel, found); }
     }
 
     /// A channel's newest uploads, followed or not. None: it can't be read now, or is no more.
@@ -336,7 +359,7 @@ impl Feed {
         due.sort();
         due.truncate(LIVE_ASKED);
         for (_, c) in &due { self.state().asked.insert(c.clone(), at); }
-        each(6, due, |(_, c)| { let me = self.clone(); async move { me.live(c).await; } }).await;
+        each(2, due, |(_, c)| { let me = self.clone(); async move { me.live(c).await; } }).await;
     }
 
     async fn live(&self, channel: String) {
@@ -369,10 +392,12 @@ impl Feed {
             let d = self.library.state();
             let gone = self.state().gone.clone();
             d["subs"].as_object().into_iter().flatten().filter(|(c, s)| (str(&s["thumb"]).is_empty() || matches!(str(&s["name"]), "") || str(&s["name"]) == c.as_str()) && gone.get(*c).is_none_or(|t| *t <= at))
-                .map(|(c, _)| c.clone()).take(200).collect()
+                .map(|(c, _)| c.clone()).take(20).collect()
         };
         let mut got = Vec::new();
         for c in bare {
+            if self.youtube.turned_away() { break; }
+            tokio::time::sleep(PAUSE).await;
             let (status, d) = self.youtube.read(&format!("/api/v1/channels/{c}"), "fields=author,authorThumbnails").await;
             if status == 200 { got.push((c, str(&d["author"]).chars().take(200).collect::<String>(), face(&d["authorThumbnails"]))); }
         }
@@ -401,6 +426,12 @@ mod tests {
         ]);
         let had = HashMap::from([("a".to_owned(), HashSet::from(["old".to_owned()]))]);
         assert_eq!(fresh(&items, &had, at).iter().map(|e| str(&e["id"])).collect::<Vec<_>>(), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_quiet_channel_rests() {
+        let at = 100 * DAY;
+        assert_eq!([0, 5, 20, 90].map(|d| rests(at - d * DAY, at)), [0, 7200, 21_600, DAY]);
     }
 
     #[test]

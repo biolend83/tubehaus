@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "請求過多，YouTube 暫時不回應此網路連線。請稍後再試。",
+"Listen as a song": "當作歌曲聆聽",
 "(from the next start)": "（下次啟動時生效）",
 "(original)": "（原始）",
 "...more": "...更多",
@@ -1408,5 +1410,15 @@
 "Keep at the bottom": "固定在底部",
 "Float over the page": "懸浮在頁面上",
 "Mini player at the bottom": "迷你播放器固定在底部",
-"A bar under the page instead of a small video over it": "用頁面下方的一列取代頁面上的小影片"
+"A bar under the page instead of a small video over it": "用頁面下方的一列取代頁面上的小影片",
+"Start here": "從這裡開始",
+"Maximize": "最大化",
+"Restore": "還原",
+"Minimize window": "最小化",
+"Credits": "製作人員",
+"Main artist": "主要藝人",
+"Composer": "作曲",
+"Lyricist": "作詞",
+"Arranger": "編曲",
+"Producer": "製作人"
 }

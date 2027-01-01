@@ -33,8 +33,8 @@ pub enum Menu {
     AddTo(Video),
     Channel(String, String),
     LocalList(String),
-    /// Home's More: the other topics
-    HomeMore,
+    /// the slim menu's: the pages that have no key there
+    More,
     /// a list of yours: its order, Fit my time, More
     ListSort(String),
     ListFit(String),
@@ -77,6 +77,9 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("Gaming", "UCOpNcN46UbXVtpKMrmU4Abg"),
     ("Fashion & beauty", "UCrpQ4p1Ql_hG8rKXIKM1MOQ"),
 ];
+
+/// how many cards or rows come at once
+pub(crate) const AT_ONCE: usize = 36;
 
 /// a channel's first tab, asked for with no params
 pub const HOME_TAB: &str = "home";
@@ -213,7 +216,10 @@ impl Ui {
     }
 
     /// adds rows to the list page
+    /// [es] after those that are here. Only the first of them are drawn, the others as the page is scrolled: hundreds of
+    /// cards at once (the feed of some hundred channels) held the window for seconds.
     pub fn add_entries(&mut self, es: Vec<Entry>) {
+        if self.items.row_count() == self.entries.len() { self.showing = self.entries.len() + AT_ONCE; }
         let page = self.w.global::<Nav>().get_page().to_string();
         let have: std::collections::HashSet<String> = self.entries.iter().filter_map(|e| if let Entry::Video(v) = e { Some(v.id.clone()) } else { None }).collect();
         for e in es {
@@ -221,11 +227,25 @@ impl Ui {
                 if !self.keep(v, &page) || have.contains(&v.id) && page != "history" { continue; }
             }
             let i = self.entries.len();
-            self.items.push(self.entry_item(&e));
-            self.entry_pictures(i, &e, Slot::List);
+            if i < self.showing && i == self.items.row_count() {
+                self.items.push(self.entry_item(&e));
+                self.entry_pictures(i, &e, Slot::List);
+            }
             self.entries.push(e);
         }
         self.apply_filter();
+        self.w.global::<Lists>().set_held(self.items.row_count() < self.entries.len());
+    }
+
+    /// The next of those that are here and not drawn yet.
+    pub(crate) fn show_held(&mut self) {
+        let from = self.items.row_count();
+        self.showing = from + AT_ONCE;
+        for i in from..self.showing.min(self.entries.len()) {
+            self.items.push(self.entry_item(&self.entries[i]));
+            self.entry_pictures(i, &self.entries[i], Slot::List);
+        }
+        self.w.global::<Lists>().set_held(self.items.row_count() < self.entries.len());
     }
 
     pub(crate) fn set_entries(&mut self, es: Vec<Entry>) {
@@ -251,13 +271,9 @@ impl Ui {
         if !l.get_has_filter() { return; }
         let f = l.get_filter().to_lowercase();
         if f.is_empty() { return; }
-        let keep: Vec<(VideoItem, usize)> = self.entries.iter().enumerate()
-            .filter(|(_, e)| match e { Entry::Video(v) => format!("{} {}", v.title, v.author).to_lowercase().contains(&f), _ => true })
-            .map(|(i, e)| { let _ = i; (self.entry_item(e), i) }).collect();
-        let entries: Vec<Entry> = keep.iter().map(|(_, i)| self.entries[*i].clone()).collect();
-        self.entries = entries;
-        self.items.set_vec(keep.into_iter().map(|(it, _)| it).collect::<Vec<_>>());
-        for (i, e) in self.entries.clone().iter().enumerate() { self.entry_pictures(i, e, Slot::List); }
+        self.entries.retain(|e| match e { Entry::Video(v) => format!("{} {}", v.title, v.author).to_lowercase().contains(&f), _ => true });
+        self.items.set_vec(vec![]);
+        self.show_held();
     }
 
     /// a list of yours: "wl", "likes", "hist" or a playlist's id
@@ -295,6 +311,7 @@ impl Ui {
         l.set_big_rows(false);
         l.set_loading(false);
         l.set_more(false);
+        l.set_held(false);
         l.set_error("".into());
         l.set_empty("".into());
         l.set_has_filter(false);
@@ -347,11 +364,13 @@ impl Ui {
                     l.set_empty(tr("Subscribe to channels to see their new videos here"));
                     return;
                 }
-                if let Ok(vs) = engine::call::<Vec<Video>>("subsCached", json!({})) {
-                    let es = self.subs_entries(vs);
-                    self.set_entries(es);
-                }
-                self.load_subs(false, gen);
+                l.set_loading(true);
+                bg(|| engine::call::<Vec<Video>>("subsCached", json!({})).unwrap_or_default(), move |u, vs| {
+                    if u.gen != gen { return; }
+                    let es = u.subs_entries(vs);
+                    u.set_entries(es);
+                    u.load_subs(false, gen);
+                });
             }
             Screen::Search(q) => self.show_search(q),
             Screen::Channel { id, name, tab } => {
@@ -498,7 +517,10 @@ impl Ui {
             match r {
                 Ok(vs) => {
                     let es = u.subs_entries(vs);
-                    u.set_entries(es);
+                    // (somebody reads on below, or it is what is here already: it stays)
+                    let id = |e: &Entry| if let Entry::Video(v) = e { v.id.clone() } else { String::new() };
+                    let same = es.iter().filter(|e| matches!(e, Entry::Video(v) if u.keep(v, "subs"))).map(id).eq(u.entries.iter().map(id));
+                    if !same && (force || u.items.row_count() <= AT_ONCE) { u.set_entries(es); }
                     if u.entries.is_empty() { l.set_empty(tr("No new videos")); }
                 }
                 Err(e) => if u.entries.is_empty() { l.set_error(e.text.into()) },
@@ -957,6 +979,7 @@ impl Ui {
 
     pub fn load_more(&mut self) {
         let l_win = self.w.clone_strong(); let l = l_win.global::<Lists>();
+        if l.get_held() { self.show_held(); return; }
         if l.get_loading() || !l.get_more() { return; }
         // refined results load more only when asked (SearchScreen.kt)
         if matches!(self.stack.last(), Some(Screen::Search(_))) { if l.get_refine_text().is_empty() { self.search_more(); } return; }
@@ -1239,6 +1262,7 @@ impl Ui {
             items.push(opt("next", &trs("Play next"), "skip-next"));
             items.push(opt("queue", &trs("Add to queue"), "queue-music"));
         }
+        if crate::musicwin::sings(&v) { items.push(opt("listen", &trs("Listen as a song"), "music")); }
         let w = self.watched(&v.id) > 0.9;
         items.push(opt("watched", &trs(if w { "Mark as not watched" } else { "Mark as watched" }), if w { "replay" } else { "check" }));
         items.push(opt("wl", &trs(if in_wl { "Remove from Watch later" } else { "Save to Watch later" }), "watch-later"));
@@ -1253,6 +1277,12 @@ impl Ui {
             if !v.channel_id.is_empty() { items.push(opt("not-channel", &trs("Don't recommend this channel"), "close")); }
         }
         self.popup(Menu::Video(v), items, x, y);
+    }
+
+    /// the slim menu's last key
+    pub(crate) fn more_menu(&mut self, x: f32, y: f32) {
+        let items = vec![opt("downloads", &trs("Downloads"), "download"), opt("stats", &trs("Watch time"), "bar-chart"), opt("settings", &trs("Settings"), "settings")];
+        self.popup(Menu::More, items, x, y);
     }
 
     pub fn popup(&mut self, m: Menu, items: Vec<MenuOption>, x: f32, y: f32) {
@@ -1301,6 +1331,7 @@ impl Ui {
                 "add" => { let p_win = self.w.clone_strong(); let p = p_win.global::<Popup>(); let (x, y) = (p.get_at_x(), p.get_at_y()); self.add_to_menu(v, x, y); }
                 "share" => { crate::copy_text(&format!("https://youtu.be/{}", v.id)); self.toast(&trs("Link copied")); }
                 "save-file" => self.save_video(&v.id),
+                "listen" => self.listen_to(&v),
                 "next" | "queue" => {
                     // the queue starts with what plays now
                     if self.watch.queue.is_empty() {
@@ -1353,7 +1384,7 @@ impl Ui {
                 _ => {}
             },
             Menu::LocalList(_) => {}
-            Menu::HomeMore => self.go(Screen::Topic(k.to_string())),
+            Menu::More => self.go_key(k),
             m @ (Menu::ListSort(_) | Menu::ListFit(_) | Menu::ListMore(_)) => self.local_menu(m, k),
         }
     }
@@ -1373,8 +1404,9 @@ impl Ui {
     pub(crate) fn drop_rows(&mut self, gone: impl Fn(&Entry) -> bool) {
         let mut i = 0;
         while i < self.entries.len() {
-            if gone(&self.entries[i]) { self.entries.remove(i); self.items.remove(i); } else { i += 1; }
+            if gone(&self.entries[i]) { self.entries.remove(i); if i < self.items.row_count() { self.items.remove(i); } } else { i += 1; }
         }
+        if self.items.row_count() < AT_ONCE.min(self.entries.len()) { self.show_held(); }
     }
 
     // ------------------------------------------------------------------ the asking dialog
@@ -1747,6 +1779,7 @@ impl Ui {
         if mw > 0 { m.set_card_width(mw as f32); }
         m.set_title(self.watch.video.title.clone().into());
         m.set_author(self.watch.video.author.clone().into());
+        self.w.global::<crate::Watch>().set_is_song(crate::musicwin::sings(&self.watch.video));
     }
 
     pub fn open_mini(&mut self) {

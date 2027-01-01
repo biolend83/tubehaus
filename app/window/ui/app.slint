@@ -5,19 +5,19 @@
 import "../fonts/PretendardVariable.ttf";
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, Quick, VideoItem, Corners, Under, Icon, IconButton, Logo, GuideItem, GuideHeading, GuideLine, Toast, MenuItem, DropItem, Avatar, PillButton, Spinner } from "parts.slint";
+import { T, Quick, VideoItem, Corners, Under, Icon, IconButton, Logo, GuideItem, Toast, MenuItem, DropItem, Avatar, PillButton, Spinner, Veil } from "parts.slint";
 import { ListPage, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow } from "list.slint";
 import { WatchPage, KeysDialog, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW } from "watch.slint";
 import { Popup, Ask, PopupBox, AskBox } from "over.slint";
 import { GlassKey, ThinBar, OsdPill } from "osd.slint";
-import { Music, Deck, Tone, SongItem, CardItem, LyricLine, MusicRow } from "music.slint";
+import { Music, Deck, Tone, SongItem, CardItem, Credit, LyricLine, MusicRow } from "music.slint";
 import { MusicWindow } from "musicwin.slint";
 import { ToneBox } from "tone.slint";
 import { SettingsPage, Prefs, PrefRow, PrefCat, PrefOption } from "settings.slint";
 import { ShortsPage, Shorts } from "shorts.slint";
 import { Sheet, SheetRow, SheetBox, Side, SideLine, Saves, SaveItem, SavesPage, SavePill, AppTray } from "extra.slint";
 
-export { Theme, Sym, T, Quick, VideoItem, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW, Popup, Ask, MusicWindow, Music, Deck, Tone, SongItem, CardItem,
+export { Theme, Sym, T, Quick, VideoItem, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW, Popup, Ask, MusicWindow, Music, Deck, Tone, SongItem, CardItem, Credit,
          LyricLine, MusicRow, Prefs, PrefRow, PrefCat, PrefOption, Shorts, Sheet, SheetRow, Side, SideLine, Saves, SaveItem, AppTray }
 
 export struct GuideSub { id: string, name: string, avatar: image, selected: bool }
@@ -41,6 +41,18 @@ export global Mini {
     callback keep-width(length);
 }
 
+/** the song of TubeHaus Music, as the video window shows it */
+export global Hearing {
+    in-out property <bool> has;
+    in-out property <string> title;
+    in-out property <string> artist;
+    in-out property <image> cover;
+    in-out property <bool> playing;
+    callback open();
+    callback toggle();
+    callback next();
+}
+
 export global Nav {
     // the page shown: home, subs, shorts, search, list (history, playlists...), watch, channel, settings
     in-out property <string> page: "home";
@@ -54,10 +66,15 @@ export global Nav {
     in-out property <bool> no-shorts;
     // the pages added below the slim menu's tabs (Settings → Display: RAIL_EXTRAS): wl, history, likes, downloads, channels, stats
     in-out property <[string]> rail-extras;
-    in-out property <bool> has-resume;
+    // the guide's groups, folded out
+    in-out property <bool> you-open;
+    in-out property <bool> subs-open;
+    in-out property <bool> more-open;
+    callback keep-folds();
+    // the slim menu's last key: what else there is
+    callback more(length, length);
     callback fold-guide(bool);
     in-out property <[GuideSub]> subs;
-    in-out property <bool> subs-all;
     in-out property <int> subs-total;
     in-out property <string> subs-more;
     // TubeHaus Music, a window of its own (musicwin.slint)
@@ -91,7 +108,6 @@ export global Nav {
     callback search(string);
     callback typed(string);
     callback forget-search(string);
-    callback toggle-subs();
     callback leave-incognito();
     callback key(string, bool, bool) -> bool;
 }
@@ -143,7 +159,7 @@ component SearchBox inherits Rectangle {
         Icon { d: Sym.search; size: 20px; color: input.has-focus ? Theme.accent : Theme.on-surface-variant; y: 10px; }
         Rectangle {
             horizontal-stretch: 1;
-            if input.text == "": Text {
+            if input.text == "" && input.preedit-text == "": Text {
                 x: 0;
                 text: T.tr("Search");
                 color: Theme.on-surface-variant;
@@ -152,12 +168,14 @@ component SearchBox inherits Rectangle {
                 height: 100%;
             }
             input := TextInput {
+                selection-foreground-color: Theme.on-surface;
+                selection-background-color: Theme.accent-soft;
+                text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                 text <=> Nav.query;
                 font-size: 15px;
                 color: Theme.on-surface;
                 vertical-alignment: center;
                 single-line: true;
-                selection-background-color: Theme.accent-soft;
                 edited => { SearchUi.open = true; SearchUi.picked = -1; Nav.typed(self.text); }
                 accepted => {
                     root.submit(SearchUi.picked >= 0 && SearchUi.picked < Nav.suggestions.length ? Nav.suggestions[SearchUi.picked] : self.text);
@@ -186,7 +204,7 @@ component SearchBox inherits Rectangle {
             clicked => { Nav.query = ""; Nav.typed(""); input.focus(); }
         }
         // the key that comes here
-        if input.text == "" && !input.has-focus: Rectangle {
+        if input.text == "" && input.preedit-text == "" && !input.has-focus: Rectangle {
             width: 30px;
             Rectangle {
                 x: 0; y: 9px; width: 22px; height: 22px; border-radius: 6px * Theme.corners;
@@ -308,13 +326,6 @@ component FloatingPlayer inherits Rectangle {
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000059;
     clip: true;
-    // comes in growing a little and fading in
-    opacity: 0;
-    property <float> grow: 0.9;
-    transform-scale: grow;
-    come := Timer { interval: 1ms; running: true; triggered => { self.running = false; root.opacity = 1; root.grow = 1; } }
-    animate opacity { duration: 250ms * Theme.motion; }
-    animate grow { duration: 250ms * Theme.motion; easing: cubic-bezier(0.05, 0.7, 0.1, 1.0); }
     col := VerticalLayout {
         Rectangle {
             height: root.width / root.ratio;
@@ -434,55 +445,47 @@ component DockedPlayer inherits Rectangle {
     ThinBar { ground: Theme.outline; x: Theme.r-panel; width: parent.width - 2 * Theme.r-panel; y: parent.height - self.height; at: Player.at; loaded: Player.buffered; live: Player.live; seek(f) => { Player.seek(f); } }
 }
 
-/** one of the slim menu's tabs (App.kt NavigationRailItem): the open page's filled icon in a soft pill */
+/** one of the slim menu's tabs: its icon alone, the open page's filled in a soft pill */
 component RailItem inherits Rectangle {
     in property <string> d;
-    in property <string> d-on;
-    in property <string> label;
+    in property <string> d-on: d;
     in property <bool> selected;
     callback clicked();
-    height: 64px;
-    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    VerticalLayout {
-        alignment: center;
-        spacing: 4px;
-        HorizontalLayout {
-            alignment: center;
-            Rectangle {
-                width: 56px; height: 32px; border-radius: 16px;
-                background: root.selected ? Theme.accent-soft : ita.has-hover ? Theme.hover : transparent;
-                animate background { duration: 150ms * Theme.motion; }
-                ita := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-                Icon { d: root.selected ? root.d-on : root.d; size: 23px; color: root.selected ? (Theme.own ? Theme.accent : Theme.on-surface) : Theme.on-surface-variant; }
-            }
-        }
-        Text {
-            text: root.label;
-            font-size: 11px;
-            font-weight: root.selected ? 700 : 500;
-            color: root.selected ? (Theme.own ? Theme.accent : Theme.on-surface) : Theme.on-surface-variant;
-            horizontal-alignment: center;
-            overflow: elide;
-        }
+    height: 52px;
+    Rectangle {
+        width: 60px; height: 44px; border-radius: 22px * min(1, Theme.corners);
+        background: root.selected ? Theme.on-surface.with-alpha(0.12) : ita.has-hover ? Theme.hover : transparent;
+        Icon { d: root.selected ? root.d-on : root.d; size: 26px; }
     }
+    ita := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-/** a page added below the tabs, smaller (App.kt SmallRailItem) */
-component SmallRailItem inherits Rectangle {
-    in property <string> d;
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    width: 72px;
-    height: 46px;
-    border-radius: 12px;
-    background: sta.has-hover ? Theme.hover : transparent;
-    sta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    VerticalLayout {
-        alignment: center;
-        spacing: 2px;
-        HorizontalLayout { alignment: center; Icon { d: root.d; size: 20px; color: root.selected ? Theme.on-surface : Theme.on-surface-variant; } }
-        Text { text: root.label; font-size: 10px; color: Theme.on-surface-variant; horizontal-alignment: center; overflow: elide; }
+/** the song that plays in TubeHaus Music, at the foot of the menu: to its window, pause, the next one */
+component SongCard inherits Rectangle {
+    height: 64px;
+    border-radius: 12px * Theme.corners;
+    background: cta.has-hover ? Theme.surface-highest : Theme.surface-variant;
+    cta := TouchArea { mouse-cursor: pointer; clicked => { Hearing.open(); } }
+    HorizontalLayout {
+        padding: 8px;
+        padding-right: 4px;
+        spacing: 10px;
+        Rectangle {
+            width: 48px; border-radius: 6px * Theme.corners; clip: true; background: Theme.surface-high;
+            Image { source: Hearing.cover; width: 100%; height: 100%; image-fit: cover; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: Hearing.title; font-size: 13px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+            Text { text: Hearing.artist; font-size: 12px; color: Theme.on-surface-variant; overflow: elide; }
+        }
+        Rectangle {
+            width: 68px;
+            IconButton { x: 0; size: 34px; d: Hearing.playing ? Sym.pause-fill : Sym.play-arrow-fill; clicked => { Hearing.toggle(); } }
+            IconButton { x: 34px; size: 34px; icon-size: 22px; d: Sym.skip-next-fill; clicked => { Hearing.next(); } }
+        }
     }
 }
 
@@ -500,11 +503,9 @@ component Mark inherits Rectangle {
 
 component Opening inherits Rectangle {
     in property <bool> leaving;
-    property <bool> up;
-    init => { self.up = true; }
     background: Theme.bg;
     opacity: leaving ? 0 : 1;
-    animate opacity { duration: 380ms * Theme.motion; easing: ease-in; }
+    animate opacity { duration: 160ms * Theme.motion; easing: ease-out; }
     TouchArea { }
     VerticalLayout {
         alignment: center;
@@ -512,10 +513,7 @@ component Opening inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             Mark {
-                s: root.up ? 104px : 64px;
-                opacity: root.up ? 1 : 0;
-                animate s { duration: 650ms * Theme.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
-                animate opacity { duration: 300ms * Theme.motion; }
+                s: 96px;
             }
         }
         Text {
@@ -523,8 +521,6 @@ component Opening inherits Rectangle {
             font-size: 34px; font-weight: 800; letter-spacing: -1px;
             color: Theme.on-surface;
             horizontal-alignment: center;
-            opacity: root.up ? 1 : 0;
-            animate opacity { delay: 250ms * Theme.motion; duration: 450ms * Theme.motion; }
         }
     }
 }
@@ -537,43 +533,49 @@ component Rail inherits Rectangle {
     min-height: 0px;
     max-height: 100000px;
     vertical-stretch: 1;
-    Flickable {
-        content-height: rcol.preferred-height;
-        rcol := VerticalLayout {
-            padding-top: Theme.own ? 8px : 4px;
-            padding-bottom: 12px;
-            if !Nav.home-off: RailItem { d: Sym.home; d-on: Sym.home-fill; label: T.tr("Home"); selected: Nav.lit == "home"; clicked => { Nav.go("home"); } }
-            if !Nav.no-shorts: RailItem { d: Sym.bolt; d-on: Sym.bolt-fill; label: T.tr("Shorts"); selected: Nav.lit == "shorts"; clicked => { Nav.go("shorts"); } }
-            RailItem { d: Sym.subscriptions; d-on: Sym.subscriptions-fill; label: T.tr("Subscriptions"); selected: Nav.lit == "subs"; clicked => { Nav.go("subs"); } }
-            RailItem { d: Sym.music; d-on: Sym.music-fill; label: T.tr("Music"); clicked => { Nav.open-music(); } }
-            RailItem { d: Sym.video-library; d-on: Sym.video-library-fill; label: T.tr("Your page"); selected: Nav.lit == "library"; clicked => { Nav.go("library"); } }
-            HorizontalLayout {
-                alignment: center;
-                padding-top: 10px; padding-bottom: 10px;
-                Rectangle { width: 40px; height: 1px; background: Theme.outline; }
-            }
-            for k in Nav.rail-extras: HorizontalLayout {
-                alignment: center;
-                SmallRailItem {
+    VerticalLayout {
+        Flickable {
+            vertical-stretch: 1;
+            min-height: 0px;
+            // (else no taller than its rows, and the song under it not at the foot)
+            max-height: 100000px;
+            content-height: rcol.preferred-height;
+            // (a click that slips a little is a click)
+            mouse-drag-pan-enabled: false;
+            rcol := VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 12px;
+                if !Nav.home-off: RailItem { d: Sym.home; d-on: Sym.home-fill; selected: Nav.lit == "home"; clicked => { Nav.go("home"); } }
+                if !Nav.no-shorts: RailItem { d: Sym.bolt; d-on: Sym.bolt-fill; selected: Nav.lit == "shorts"; clicked => { Nav.go("shorts"); } }
+                RailItem { d: Sym.account; selected: Nav.lit == "library"; clicked => { Nav.go("library"); } }
+                RailItem { d: Sym.subscriptions; d-on: Sym.subscriptions-fill; selected: Nav.lit == "subs"; clicked => { Nav.go("subs"); } }
+                RailItem { d: Sym.music; clicked => { Nav.open-music(); } }
+                for k in Nav.rail-extras: RailItem {
                     d: k == "wl" ? Sym.watch-later : k == "history" ? Sym.history : k == "likes" ? Sym.thumb-up : k == "downloads" ? Sym.download : k == "channels" ? Sym.person : Sym.bar-chart;
-                    label: k == "wl" ? T.tr("Watch later") : k == "history" ? T.tr("History") : k == "likes" ? T.tr("Likes") : k == "downloads" ? T.tr("Downloads") : k == "channels" ? T.tr("Channels") : T.tr("Watch time");
                     selected: Nav.lit == k || (k == "channels" && Nav.lit == "manage-subs");
                     clicked => { Nav.go(k == "channels" ? "manage-subs" : k); }
                 }
+                RailItem {
+                    d: Sym.more-horiz; selected: Nav.lit == "settings";
+                    clicked => { Nav.more(self.absolute-position.x + self.width, self.absolute-position.y); }
+                }
             }
-            if Nav.has-resume: HorizontalLayout {
-                alignment: center;
-                SmallRailItem { d: Sym.history; label: T.tr("Resume"); selected: Nav.page == "watch"; clicked => { Nav.go("resume"); } }
-            }
-            HorizontalLayout {
-                alignment: center;
-                SmallRailItem { d: Sym.settings; label: T.tr("Settings"); selected: Nav.lit == "settings"; clicked => { Nav.go("settings"); } }
+        }
+        // the song that plays: its cover, lit while it is heard
+        if Hearing.has: Rectangle {
+            height: 64px;
+            Rectangle {
+                width: 46px; height: 46px; border-radius: 8px * Theme.corners; clip: true;
+                background: Theme.surface-variant;
+                Image { source: Hearing.cover; width: 100%; height: 100%; image-fit: cover; }
+                Rectangle { background: #00000066; visible: hta.has-hover || !Hearing.playing; Icon { d: Hearing.playing ? Sym.pause-fill : Sym.play-arrow-fill; color: white; } }
+                hta := TouchArea { mouse-cursor: pointer; clicked => { Hearing.toggle(); } }
             }
         }
     }
 }
 
-/** the guide: the main pages, Music's, yours, your channels, Settings (DeskUi.kt DeskGuide) */
+/** the guide, as YouTube's: the main pages; yours, your channels and the rest fold out under their names */
 component Guide inherits Rectangle {
     width: 232px;
     border-radius: Theme.r-panel;
@@ -582,44 +584,65 @@ component Guide inherits Rectangle {
     min-height: 0px;
     max-height: 100000px;
     vertical-stretch: 1;
-    Flickable {
-        content-height: col.preferred-height;
-        col := VerticalLayout {
-            padding-left: Theme.own ? 8px : 12px;
-            padding-right: self.padding-left;
-            padding-top: Theme.own ? 8px : 4px;
-            padding-bottom: 16px;
-            spacing: Theme.own ? 2px : 0px;
-            GuideItem { d: Nav.lit == "home" ? Sym.home-fill : Sym.home; label: T.tr("Home"); selected: Nav.lit == "home"; clicked => { Nav.go("home"); } }
-            GuideItem { d: Nav.lit == "shorts" ? Sym.bolt-fill : Sym.bolt; label: T.tr("Shorts"); selected: Nav.lit == "shorts"; clicked => { Nav.go("shorts"); } }
-            GuideItem { d: Nav.lit == "subs" ? Sym.subscriptions-fill : Sym.subscriptions; label: T.tr("Subscriptions"); selected: Nav.lit == "subs"; clicked => { Nav.go("subs"); } }
-            GuideItem { d: Sym.music; label: T.tr("Music"); clicked => { Nav.open-music(); } }
-            GuideLine { }
-            GuideHeading { label: T.tr("Your page"); selected: Nav.lit == "library"; clicked => { Nav.go("library"); } }
-            GuideItem { d: Sym.history; label: T.tr("History"); selected: Nav.lit == "history"; clicked => { Nav.go("history"); } }
-            GuideItem { d: Sym.playlist-play; label: T.tr("Playlists"); selected: Nav.lit == "playlists"; clicked => { Nav.go("playlists"); } }
-            GuideItem { d: Sym.watch-later; label: T.tr("Watch later"); selected: Nav.lit == "wl"; clicked => { Nav.go("wl"); } }
-            GuideItem { d: Sym.thumb-up; label: T.tr("Liked videos"); selected: Nav.lit == "likes"; clicked => { Nav.go("likes"); } }
-            GuideItem { d: Sym.download; label: T.tr("Downloads"); selected: Nav.lit == "downloads"; clicked => { Nav.go("downloads"); } }
-            GuideItem { d: Sym.bar-chart; label: T.tr("Watch time"); selected: Nav.lit == "stats"; clicked => { Nav.go("stats"); } }
-            if Nav.subs.length > 0: GuideLine { }
-            if Nav.subs.length > 0: GuideHeading { label: T.tr("Subscriptions"); selected: Nav.lit == "manage-subs"; clicked => { Nav.go("manage-subs"); } }
-            for s in Nav.subs: GuideItem {
-                has-avatar: true;
-                avatar: s.avatar;
-                label: s.name;
-                selected: s.selected;
-                clicked => { Nav.open-channel(s.id, s.name); }
+    VerticalLayout {
+        Flickable {
+            vertical-stretch: 1;
+            min-height: 0px;
+            // (else no taller than its rows, and the song under it not at the foot)
+            max-height: 100000px;
+            content-height: col.preferred-height;
+            mouse-drag-pan-enabled: false;
+            col := VerticalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 4px;
+                padding-bottom: 16px;
+                spacing: 2px;
+                if !Nav.home-off: GuideItem { d: Nav.lit == "home" ? Sym.home-fill : Sym.home; label: T.tr("Home"); selected: Nav.lit == "home"; clicked => { Nav.go("home"); } }
+                if !Nav.no-shorts: GuideItem { d: Nav.lit == "shorts" ? Sym.bolt-fill : Sym.bolt; label: T.tr("Shorts"); selected: Nav.lit == "shorts"; clicked => { Nav.go("shorts"); } }
+                GuideItem {
+                    d: Sym.account; label: T.tr("Your page"); fold: Nav.you-open ? 2 : 1;
+                    selected: Nav.lit == "library" || (!Nav.you-open && (Nav.lit == "history" || Nav.lit == "playlists" || Nav.lit == "wl" || Nav.lit == "likes"));
+                    clicked => { Nav.go("library"); }
+                    folded => { Nav.you-open = !Nav.you-open; Nav.keep-folds(); }
+                }
+                if Nav.you-open: GuideItem { d: Sym.history; label: T.tr("History"); selected: Nav.lit == "history"; clicked => { Nav.go("history"); } }
+                if Nav.you-open: GuideItem { d: Sym.playlist-play; label: T.tr("Playlists"); selected: Nav.lit == "playlists"; clicked => { Nav.go("playlists"); } }
+                if Nav.you-open: GuideItem { d: Sym.watch-later; label: T.tr("Watch later"); selected: Nav.lit == "wl"; clicked => { Nav.go("wl"); } }
+                if Nav.you-open: GuideItem { d: Sym.thumb-up; label: T.tr("Liked videos"); selected: Nav.lit == "likes"; clicked => { Nav.go("likes"); } }
+                GuideItem {
+                    d: Nav.lit == "subs" ? Sym.subscriptions-fill : Sym.subscriptions; label: T.tr("Subscriptions"); fold: Nav.subs-total == 0 ? 0 : Nav.subs-open ? 2 : 1;
+                    selected: Nav.lit == "subs" || (!Nav.subs-open && Nav.lit == "manage-subs");
+                    clicked => { Nav.go("subs"); }
+                    folded => { Nav.subs-open = !Nav.subs-open; Nav.keep-folds(); }
+                }
+                if Nav.subs-open: VerticalLayout {
+                    spacing: 2px;
+                    for s in Nav.subs: GuideItem {
+                        has-avatar: true;
+                        avatar: s.avatar;
+                        label: s.name;
+                        selected: s.selected;
+                        clicked => { Nav.open-channel(s.id, s.name); }
+                    }
+                    if Nav.subs-total > 8: GuideItem {
+                        d: Sym.more-horiz; label: Nav.subs-more; selected: Nav.lit == "manage-subs";
+                        clicked => { Nav.go("manage-subs"); }
+                    }
+                }
+                GuideItem { d: Sym.music; label: T.tr("Music"); clicked => { Nav.open-music(); } }
+                GuideItem {
+                    d: Sym.more-horiz; label: T.tr("More"); fold: Nav.more-open ? 2 : 1;
+                    selected: !Nav.more-open && (Nav.lit == "downloads" || Nav.lit == "stats" || Nav.lit == "settings");
+                    clicked => { Nav.more-open = !Nav.more-open; Nav.keep-folds(); }
+                    folded => { Nav.more-open = !Nav.more-open; Nav.keep-folds(); }
+                }
+                if Nav.more-open: GuideItem { d: Sym.download; label: T.tr("Downloads"); selected: Nav.lit == "downloads"; clicked => { Nav.go("downloads"); } }
+                if Nav.more-open: GuideItem { d: Sym.bar-chart; label: T.tr("Watch time"); selected: Nav.lit == "stats"; clicked => { Nav.go("stats"); } }
+                if Nav.more-open: GuideItem { d: Sym.settings; label: T.tr("Settings"); selected: Nav.lit == "settings"; clicked => { Nav.go("settings"); } }
             }
-            if Nav.subs-total > 8: GuideItem {
-                d: Nav.subs-all ? Sym.keyboard-arrow-up : Sym.keyboard-arrow-down;
-                label: Nav.subs-all ? T.tr("Show less") : Nav.subs-more;
-                clicked => { Nav.toggle-subs(); }
-            }
-            GuideLine { }
-            GuideItem { d: Sym.settings; label: T.tr("Settings"); selected: Nav.lit == "settings"; clicked => { Nav.go("settings"); } }
-            HorizontalLayout { padding-left: 12px; Text { text: "TubeHaus " + Nav.version; font-size: 12px; color: Theme.on-surface-variant; height: 32px; vertical-alignment: bottom; } }
         }
+        if Hearing.has: HorizontalLayout { padding: 10px; SongCard { } }
     }
 }
 
@@ -645,15 +668,9 @@ export component AppWindow inherits Window {
     // the long guide is there (the slim one otherwise)
     property <bool> long-guide: Nav.guide-open && !Nav.full-screen && Nav.page != "watch" && root.roomy;
 
-    // a new page fades in, a little up from below (AnimatedContent in the Kotlin app)
-    property <string> page-now: Nav.page;
-    property <bool> page-in: true;
-    changed page-now => { root.page-in = false; page-timer.running = true; }
-    page-timer := Timer { interval: 16ms; running: false; triggered => { self.running = false; root.page-in = true; } }
     default-font-family: Theme.font;
     default-font-size: 14px;
     no-frame: false;
-    full-screen: Nav.full-screen;
     always-on-top: Nav.on-top || Nav.small;
 
     callback ready();
@@ -674,7 +691,7 @@ export component AppWindow inherits Window {
             if e.text == Key.Escape && Player.keys-open { Player.keys-open = false; return accept; }
             if e.text == Key.Escape && Player.ctx-open { Player.ctx-open = false; return accept; }
             if e.text == Key.Escape && Player.menu != "" { Player.menu = ""; return accept; }
-            if e.text == Key.Escape && Nav.full-screen { Nav.full-screen = false; return accept; }
+            if e.text == Key.Escape && Nav.full-screen { Nav.back(); return accept; }
             // Space on the video's page: let go it plays or pauses, held it plays twice as fast
             if e.text == " " && Nav.page == "watch" && !e.modifiers.control && !e.modifiers.shift {
                 if !e.repeat { Player.space-down = true; } else if Player.space-down && !Player.holding { Player.hold(true); }
@@ -729,7 +746,6 @@ export component AppWindow inherits Window {
                         d: Sym.incognito-fill; color: Theme.primary; y: 10px; tip: T.tr("Turn off incognito");
                         clicked => { Nav.leave-incognito(); }
                     }
-                    if root.width >= 760px: IconButton { y: 10px; d: Sym.music; color: Theme.on-surface-variant; tip: "TubeHaus Music"; clicked => { Nav.open-music(); } }
                     if Nav.bell: Rectangle {
                         width: 40px;
                         IconButton { y: 10px; d: Sym.notifications; color: Theme.on-surface-variant; tip: T.tr("Notifications"); clicked => { Nav.open-bell(); } }
@@ -762,16 +778,17 @@ export component AppWindow inherits Window {
                     clip: true;
                     Rectangle { border-radius: Nav.full-screen ? 0px : Theme.r-panel; background: Nav.full-screen ? black : Theme.bg; }
                     Rectangle {
+                    y: page-veil.off;
                     width: 100%;
                     height: 100%;
-                    opacity: root.page-in ? 1 : 0;
-                    animate opacity { duration: root.page-in ? 220ms * Theme.motion : 0ms; easing: ease-out; }
                     if Nav.page == "watch" && !Nav.small: WatchPage { }
                     if Nav.page == "shorts": ShortsPage { }
                     if Nav.page == "settings": SettingsPage { }
                     if Nav.page == "downloads": SavesPage { }
                     if Nav.page != "watch" && Nav.page != "downloads" && Nav.page != "shorts" && Nav.page != "settings": ListPage { }
                     }
+                    // (not over a video: that has its own still)
+                    page-veil := Veil { width: 100%; height: 100%; key: Nav.page == "watch" || Nav.page == "shorts" ? "" : Nav.page + " " + Nav.lit; }
                     if Theme.own && Theme.corners > 0 && !Nav.full-screen: Corners { ink: Theme.room; }
                     if Mini.shown && !Mini.docked && Nav.page != "watch" && !Nav.full-screen && !Lists.ask-open && !Lists.filters-open: FloatingPlayer { area-w: parent.width; area-h: parent.height; }
                   }
@@ -787,13 +804,13 @@ export component AppWindow inherits Window {
         init => { self.on = true; }
         Rectangle {
             opacity: parent.on ? 1 : 0;
-            animate opacity { duration: 200ms * Theme.motion; }
+            animate opacity { duration: 160ms * Theme.motion; easing: ease-out; }
             background: #00000080;
             TouchArea { clicked => { Nav.guide-over = false; } }
         }
         Rectangle {
             x: parent.on ? 0 : -232px;
-            animate x { duration: 220ms * Theme.motion; easing: cubic-bezier(0.2, 0, 0, 1); }
+            animate x { duration: 160ms * Theme.motion; easing: ease-out; }
             width: 232px;
             background: Theme.bg;
             TouchArea { }

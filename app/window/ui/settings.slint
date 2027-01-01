@@ -151,7 +151,7 @@ component PrefLine inherits Rectangle {
                     border-radius: 8px;
                     border-width: tin.has-focus ? 2px : 1px;
                     border-color: tin.has-focus ? Theme.accent : Theme.on-surface-variant.with-alpha(0.6);
-                    if tin.text == "" && r.hint != "": Text {
+                    if tin.text == "" && tin.preedit-text == "" && r.hint != "": Text {
                         x: 14px; height: 100%; width: parent.width - 28px;
                         vertical-alignment: center;
                         text: r.hint;
@@ -160,6 +160,9 @@ component PrefLine inherits Rectangle {
                         overflow: elide;
                     }
                     tin := TextInput {
+                        selection-foreground-color: Theme.on-surface;
+                        selection-background-color: Theme.accent-soft;
+                        text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                         x: 14px; width: parent.width - 28px; height: 100%;
                         vertical-alignment: center;
                         single-line: true;
@@ -310,8 +313,11 @@ component SearchBox inherits Rectangle {
         VerticalLayout { alignment: center; Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; } }
         Rectangle {
             horizontal-stretch: 1;
-            if qin.text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Search settings..."); color: Theme.on-surface-variant; font-size: Theme.body-medium; overflow: elide; width: parent.width; }
+            if qin.text == "" && qin.preedit-text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Search settings..."); color: Theme.on-surface-variant; font-size: Theme.body-medium; overflow: elide; width: parent.width; }
             qin := TextInput {
+                selection-foreground-color: Theme.on-surface;
+                selection-background-color: Theme.accent-soft;
+                text-cursor-width: self.preedit-text == "" ? 2px : 0px;
                 text <=> Prefs.query;
                 color: Theme.on-surface;
                 font-size: Theme.body-medium;

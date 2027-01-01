@@ -135,6 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // (started with the computer: beside the clock, where there is an icon to open it with)
     let hidden = desk.on("tray") && std::env::args().any(|a| a == "--tray");
+    let _ = tubehaus_window::engine::LOG.set(log::write);
     let start = tubehaus_window::engine::Start { origin: format!("http://127.0.0.1:{port}"), key, data: place.data, proxy: way.proxy.map(|p| p.said()), video: asked };
     let ended = tubehaus_window::run(start, hidden);
     rt.shutdown_timeout(Duration::from_secs(1));

@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "YouTube tạm thời không trả lời kết nối này vì có quá nhiều yêu cầu. Hãy thử lại sau.",
+"Listen as a song": "Nghe như bài hát",
 "(from the next start)": "(từ lần khởi động sau)",
 "(original)": "(gốc)",
 "...more": "...xem thêm",
@@ -1530,5 +1532,15 @@
 "Keep at the bottom": "Ghim ở dưới",
 "Float over the page": "Nổi trên trang",
 "Mini player at the bottom": "Trình phát nhỏ ở dưới",
-"A bar under the page instead of a small video over it": "Một thanh dưới trang thay cho video nhỏ phía trên"
+"A bar under the page instead of a small video over it": "Một thanh dưới trang thay cho video nhỏ phía trên",
+"Start here": "Bắt đầu từ đây",
+"Maximize": "Phóng to",
+"Restore": "Khôi phục",
+"Minimize window": "Thu nhỏ cửa sổ",
+"Credits": "Những người thực hiện",
+"Main artist": "Nghệ sĩ chính",
+"Composer": "Soạn nhạc",
+"Lyricist": "Viết lời",
+"Arranger": "Phối khí",
+"Producer": "Nhà sản xuất"
 }

@@ -150,6 +150,7 @@ impl Ui {
                 self.watch.menu.transcript = true;
                 if self.watch.caption.is_none() { self.load_captions_for_transcript(); }
                 self.w.global::<Watch>().set_transcript_open(true);
+                self.w.global::<Watch>().set_beside(3);
                 p.set_menu("".into());
             }
             "sound" => { p.set_menu("".into()); self.w.global::<crate::Tone>().set_open(true); }
@@ -263,14 +264,28 @@ impl Ui {
     pub fn fill_transcript(&mut self, pos: i64) {
         if !self.watch.menu.transcript { return; }
         let now = self.watch.cues.iter().rposition(|c| c.0 <= pos);
-        let lines: Vec<crate::CueLine> = self.watch.cues.iter().enumerate().map(|(i, c)| crate::CueLine {
-            at_ms: c.0 as i32, time: dur(c.0 / 1000).into(), text: c.2.replace('\n', " ").into(), now: Some(i) == now,
-        }).collect();
         let w_win = self.w.clone_strong(); let w = w_win.global::<Watch>();
-        if w.get_cue_now() != now.map(|x| x as i32).unwrap_or(-1) || w.get_cues().iter().count() != lines.len() {
-            w.set_cue_now(now.map(|x| x as i32).unwrap_or(-1));
-            w.set_cues(model(lines));
+        let text = |i: usize| self.watch.cues[i].2.replace('\n', " ");
+        let (shown, n) = (w.get_cues(), self.watch.cues.len());
+        let now_i = now.map(|x| x as i32).unwrap_or(-1);
+        // the same lines as before: only the two that change are touched, so the list stays where it is
+        let same = n > 0 && shown.row_count() == n && [0, n / 2, n - 1].iter().all(|&i| shown.row_data(i).is_some_and(|r| r.text == text(i).as_str()));
+        if same {
+            let was = w.get_cue_now();
+            if was == now_i { return; }
+            w.set_cue_now(now_i);
+            for (i, on) in [(was, false), (now_i, true)] {
+                let Ok(i) = usize::try_from(i) else { continue };
+                if let Some(mut r) = shown.row_data(i) { r.now = on; shown.set_row_data(i, r); }
+            }
+            return;
         }
+        if n == 0 && shown.row_count() == 0 { return; }
+        let lines: Vec<crate::CueLine> = self.watch.cues.iter().enumerate().map(|(i, c)| crate::CueLine {
+            at_ms: c.0 as i32, time: dur(c.0 / 1000).into(), text: text(i).into(), now: Some(i) == now,
+        }).collect();
+        w.set_cue_now(now_i);
+        w.set_cues(model(lines));
     }
 
     fn load_captions_for_transcript(&mut self) {

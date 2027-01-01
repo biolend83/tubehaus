@@ -51,6 +51,10 @@ component On inherits HorizontalLayout {
 }
 
 export component ToneBox inherits Rectangle {
+    property <bool> on;
+    init => { self.on = true; }
+    opacity: on ? 1 : 0;
+    animate opacity { duration: 160ms * Theme.motion; }
     background: Theme.scrim;
     TouchArea { clicked => { Tone.open = false; } }
     Rectangle {

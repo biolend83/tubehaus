@@ -125,12 +125,14 @@ fn answer(id: &str, played: &Played, web: &Value, next: &Value, captions: &[Capt
     });
     let live = v["isLive"] == true;
     // the player counts every view since a stream began; the watch page has who is watching now (0: not known yet)
-    let views = num(if live { &head["viewCount"]["videoViewCountRenderer"]["originalViewCount"] } else { &v["viewCount"] }).unwrap_or(0);
-    let about_it = [&v["shortDescription"], &about["description"]].into_iter().map(txt).find(|t| !t.is_empty()).unwrap_or_default();
+    let seen = num(&head["viewCount"]["videoViewCountRenderer"]["originalViewCount"]);
+    let views = if live { seen } else { num(&v["viewCount"]).or(seen) }.unwrap_or(0);
+    let about_it = [&v["shortDescription"], &about["description"], &below["attributedDescription"]["content"]].into_iter().map(txt).find(|t| !t.is_empty()).unwrap_or_default();
     // the watch page's title is in the asked language, the player's as it was uploaded
     let title = [&head["title"], &v["title"]].into_iter().map(txt).find(|t| !t.is_empty()).unwrap_or_default();
     let author = [&v["author"], &owner["title"]].into_iter().map(txt).find(|t| !t.is_empty()).unwrap_or_default();
-    let author_id = str(&v["channelId"]);
+    // (a video nobody plays has only its watch page)
+    let author_id = [str(&v["channelId"]), str(first(owner, "browseId"))].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
     let or_none = |v: &Value| if v.is_array() { v.clone() } else { json!([]) };
     let (mut vids, lists, more) = related(&watch["secondaryResults"]["secondaryResults"]);
     vids.truncate(20);
@@ -317,6 +319,15 @@ impl Videos {
         let passing = v["liveNow"] == true || v["isUpcoming"] == true;
         if !quick && !passing { open(&self.asking).remove(&(id, at)); }
         Ok((Bytes::from(v.to_string()), if passing { Duration::ZERO } else { FRESH }))
+    }
+
+    /// What is known of a video that YouTube won't play here: its title, its channel, what comes next. None: nothing is.
+    pub async fn about(self: &Arc<Self>, id: &str, at: &Place) -> Option<Bytes> {
+        let asked = self.asking(id, at);
+        let (web, next) = (asked.web.clone().await, asked.next.clone().await);
+        if empty(first(&next, "videoPrimaryInfoRenderer")) { return None; }
+        let none = Played { answer: json!({ "videoDetails": web["videoDetails"] }), by: "" };
+        Some(Bytes::from(answer(id, &none, &web, &next, &[]).to_string()))
     }
 
     fn hold(&self, id: &str, v: &Value, captions: Vec<Caption>, played: &Played) {
@@ -524,6 +535,18 @@ mod tests {
         let v = answer("dQw4w9WgXcQ", &p, &Value::Null, &next, &[]);
         assert_eq!((str(&v["title"]), str(&v["subCountText"]), str(&v["publishedText"])), ("번역된 제목", "1.2M", "3 days ago"));
         assert_eq!((&v["viewCount"], str(&v["hlsUrl"]), str(&v["chatToken"]), &v["chatReplay"]), (&json!(42), "/api/p/live/dQw4w9WgXcQ.m3u8", "tok", &json!(false)));
+    }
+
+    #[test]
+    fn one_that_wont_play() {
+        let next = json!({ "contents": { "twoColumnWatchNextResults": { "results": { "results": { "contents": [
+            { "videoPrimaryInfoRenderer": { "title": { "runs": [{ "text": "A title" }] }, "viewCount": { "videoViewCountRenderer": { "originalViewCount": "42" } } } },
+            { "videoSecondaryInfoRenderer": { "attributedDescription": { "content": "words" }, "owner": { "videoOwnerRenderer": {
+                "title": { "runs": [{ "text": "Someone", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCabcdefghijklmnopqrstuv" } } }] } } } } },
+        ] } } } } });
+        let v = answer("dQw4w9WgXcQ", &Played { answer: json!({ "videoDetails": null }), by: "" }, &Value::Null, &next, &[]);
+        assert_eq!((str(&v["title"]), str(&v["author"]), str(&v["authorId"]), str(&v["description"])), ("A title", "Someone", "UCabcdefghijklmnopqrstuv", "words"));
+        assert_eq!((&v["viewCount"], list(&v["adaptiveFormats"]).len()), (&json!(42), 0));
     }
 
     #[test]

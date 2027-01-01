@@ -352,7 +352,13 @@ impl Ui {
         if !d.title.is_empty() && self.watch.video.title.is_empty() { w.set_title(d.title.clone().into()); self.watch.video.title = d.title.clone(); }
         if !d.author.is_empty() { w.set_channel(d.author.clone().into()); if self.watch.video.author.is_empty() { self.watch.video.author = d.author.clone(); } }
         if !d.channel_id.is_empty() { w.set_channel_id(d.channel_id.clone().into()); if self.watch.video.channel_id.is_empty() { self.watch.video.channel_id = d.channel_id.clone(); } }
+        // it doesn't play (yet): what it is about is known all the same
+        if self.watch.stream.is_none() && !d.description.is_empty() && !self.under_hidden("description") {
+            w.set_description(d.description.as_str().into());
+            w.set_description_rich(crate::rich::styled(&d.description, false));
+        }
         w.set_subs(if self.flag("calm") || self.under_hidden("subscribers") { "".into() } else { d.subs_text.clone().into() });
+        w.set_is_song(crate::musicwin::sings(&self.watch.video));
         w.set_likes(d.likes_text.clone().into());
         let mut views = vec![];
         if !d.views_text.is_empty() && !self.flag("calm") && !self.under_hidden("views") { views.push(d.views_text.clone()); }
@@ -542,11 +548,11 @@ impl Ui {
         for (i, c) in self.watch.chapters.iter().enumerate() {
             if c.thumb.is_empty() { continue; }
             let wg = self.wgen;
-            crate::thumbs::load(crate::thumbs::https(&c.thumb), false, move |px| { let _ = slint::invoke_from_event_loop(move || crate::with(move |u| {
+            crate::thumbs::load(crate::thumbs::https(&c.thumb), false, Box::new(move |px| { let _ = slint::invoke_from_event_loop(move || crate::with(move |u| {
                 if u.wgen != wg { return; }
                 let m = u.w.global::<Player>().get_chapters();
                 if let Some(mut r) = m.row_data(i) { r.thumb = Image::from_rgba8(px); m.set_row_data(i, r); }
-            })); });
+            })); }));
         }
         // the wave of "Most replayed" (Settings → Feeds: heatmap), not on a live one
         let heat = self.watch.details.as_ref().and_then(|d| d.heat.clone()).filter(|_| self.settings["heatmap"].as_bool().unwrap_or(true));
@@ -739,14 +745,16 @@ impl Ui {
             w.set_up_next_author(v.author.clone().into());
             w.set_up_next_thumb(Image::default());
             let wg = self.wgen;
-            crate::thumbs::load(v.thumb(), false, move |px| { let _ = slint::invoke_from_event_loop(move || crate::with(move |u| if u.wgen == wg { u.w.global::<Watch>().set_up_next_thumb(Image::from_rgba8(px)); })); });
+            crate::thumbs::load(v.thumb(), false, Box::new(move |px| { let _ = slint::invoke_from_event_loop(move || crate::with(move |u| if u.wgen == wg { u.w.global::<Watch>().set_up_next_thumb(Image::from_rgba8(px)); })); }));
             self.watch.up_next = Some((v, Instant::now()));
         }
     }
 
     // ------------------------------------------------------------------ the player's pictures and state
     pub fn got_frame(&mut self, f: Frame, serial: u32) {
+        self.player.placed();
         if serial != self.player.serial() { return; }
+        crate::player::SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         p.set_picture(Image::from_rgba8(f));
         p.set_has_picture(true);
@@ -802,8 +810,8 @@ impl Ui {
         p.set_playing(st.playing);
         p.set_buffering((st.buffering || healing) && !st.ended);
         p.set_ended(st.ended);
-        p.set_error(if healing { "".into() } else { st.error.clone().unwrap_or_default().into() });
-        p.set_sound_note(st.sound_issue.clone().unwrap_or_default().into());
+        p.set_error(match &st.error { Some(e) if !healing => tr(e), _ => "".into() });
+        p.set_sound_note(st.sound_issue.as_deref().map(tr).unwrap_or_default());
         if st.error.is_some() && !healing { self.later_again(false); }
         if st.ended { self.on_ended(); } else { self.watch.ended_handled = false; }
         self.update_mini();
@@ -814,6 +822,8 @@ impl Ui {
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         let (vw, vh, fit) = view_of(&self.w);
         self.player.set_view(vw, vh, fit);
+        #[cfg(windows)]
+        self.player.set_window(crate::playing::handle(self.w.window()));
         if let Some(t) = self.watch.volume_dirty { if t.elapsed() > Duration::from_millis(600) { self.watch.volume_dirty = None; self.patch(json!({ "volume": p.get_volume() })); } }
         if self.player.stream().is_none() { return; }
         let st = self.player.state();
@@ -1358,7 +1368,7 @@ pub fn wire(w: &AppWindow) {
         u.seek_to(0); u.player.play(); u.watch.ended_handled = false; }));
 
     let wt = w.global::<Watch>();
-    wt.on_close_transcript(|| with(|u| { u.watch.menu.transcript = false; u.w.global::<Watch>().set_transcript_open(false); }));
+    wt.on_close_transcript(|| with(|u| { u.watch.menu.transcript = false; let w = u.w.global::<Watch>(); w.set_transcript_open(false); w.set_beside(0); }));
     wt.on_open_transcript(|| with(|u| u.pick_main("transcript")));
     wt.on_seek_ms(|ms| with(move |u| { u.player.seek(ms as i64); u.player.play(); }));
     wt.on_subscribe(|| with(|u| u.subscribe_watch()));
@@ -1372,6 +1382,7 @@ pub fn wire(w: &AppWindow) {
         u.toast(&trs(if on { "Saved to Watch later" } else { "Removed from Watch later" }));
     }));
     wt.on_add_to_playlist(|x, y| with(move |u| { let v = u.watch.video.clone(); u.add_to_menu(v, x, y); }));
+    wt.on_listen(|| with(|u| { let v = u.watch.video.clone(); u.listen_to(&v); }));
     wt.on_share(|| with(|u| {
         let pos = u.player.state().pos_ms / 1000;
         let id = u.watch.video.id.clone();

@@ -43,6 +43,7 @@ mod shortcut;
 mod side;
 mod stage;
 mod steady;
+mod still;
 mod text;
 mod thumbs;
 mod tone;
@@ -172,6 +173,9 @@ pub struct Ui {
     pub lib: Value,
     pub music_data: Value,
     pub rev: i64,
+    /// the store is being read; and the page is to be drawn again after it
+    reading: bool,
+    reading_for_page: bool,
     pub player: player::Player,
 
     // the list page
@@ -197,7 +201,9 @@ pub struct Ui {
     pub about: Option<ChannelAbout>,
     pub about_for: String,
     pub guide_subs: Rc<VecModel<GuideSub>>,
-    pub guide_all: bool,
+    /// how many of the entries are drawn so far
+    pub showing: usize,
+    ticked: std::cell::Cell<Option<Instant>>,
 
     // the watch page
     pub watch: watch::WatchState,
@@ -248,19 +254,24 @@ thread_local! {
 }
 
 /// runs [f] with the app's state; when it is busy (a callback inside a callback), a moment later
-pub fn with(f: impl FnOnce(&mut Ui) + 'static) {
+#[track_caller]
+pub fn with(f: impl FnOnce(&mut Ui) + 'static) { with_from(std::panic::Location::caller(), f); }
+
+fn with_from(from: &'static std::panic::Location<'static>, f: impl FnOnce(&mut Ui) + 'static) {
     let f = UI.with(|cell| match cell.try_borrow_mut() {
-        Ok(mut u) => { if let Some(u) = u.as_mut() { f(u); } None }
+        Ok(mut u) => { let _took = still::Took::at(from); if let Some(u) = u.as_mut() { f(u); } None }
         Err(_) => Some(f),
     });
-    if let Some(f) = f { slint::Timer::single_shot(Duration::from_millis(1), move || with(f)); }
+    if let Some(f) = f { slint::Timer::single_shot(Duration::from_millis(1), move || with_from(from, f)); }
 }
 
 /// [work] on a thread, then [then] with its answer back on the UI thread
+#[track_caller]
 pub fn bg<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static, then: impl FnOnce(&mut Ui, R) + Send + 'static) {
+    let from = std::panic::Location::caller();
     std::thread::spawn(move || {
         let r = work();
-        let _ = slint::invoke_from_event_loop(move || with(move |u| then(u, r)));
+        let _ = slint::invoke_from_event_loop(move || with_from(from, move |u| then(u, r)));
     });
 }
 
@@ -312,7 +323,9 @@ impl Ui {
             let k = match &target { Img::Row(s, ..) => format!("Row{s:?}"), t => format!("{t:?}").split('(').next().unwrap_or("").to_string() };
             *IMG_KINDS.lock().unwrap().entry(k).or_insert(0) += 1;
         }
-        thumbs::load(thumbs::https(url), full, move |px| {
+        // (hundreds of channels at once: in their turn, behind what the page shows)
+        let load = if matches!(&target, Img::Row(Slot::Guide, ..)) { thumbs::load_in_turn } else { thumbs::load };
+        load(thumbs::https(url), full, Box::new(move |px| {
             IMG_STAT[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let _ = slint::invoke_from_event_loop(move || with(move |u| {
                 let now = if of_music { u.music.gen } else if watchy { u.wgen } else { u.gen };
@@ -320,7 +333,7 @@ impl Ui {
                 IMG_STAT[3].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 u.put_image(target, Image::from_rgba8(px));
             }));
-        });
+        }));
     }
 
     /// the large picture of Home's first one (its small one is there until it comes)
@@ -409,11 +422,34 @@ impl Ui {
     fn sync_store(&mut self, force: bool, reshow: bool) {
         let rev = engine::call_raw("rev", json!({})).ok().and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0);
         if !force && rev == self.rev { return; }
+        if !force {
+            // nobody pressed anything: what is on screen goes on meanwhile
+            self.reading_for_page |= reshow;
+            if self.reading { return; }
+            self.reading = true;
+            bg(|| ["settings", "lib", "music"].map(|k| engine::call_raw(k, json!({})).ok()), move |u, got| {
+                u.reading = false;
+                let reshow = std::mem::take(&mut u.reading_for_page);
+                // (read anew meanwhile, after something was pressed)
+                if u.rev >= rev { return; }
+                u.rev = rev;
+                u.take_store(got, reshow);
+            });
+            return;
+        }
         self.rev = rev;
+        self.take_store(["settings", "lib", "music"].map(|k| engine::call_raw(k, json!({})).ok()), reshow);
+    }
+
+    fn take_store(&mut self, [s, l, m]: [Option<Value>; 3], reshow: bool) {
         let old_lang = self.settings["lang"].clone();
-        if let Ok(s) = engine::call_raw("settings", json!({})) { self.settings = s; }
-        if let Ok(l) = engine::call_raw("lib", json!({})) { self.lib = l; }
-        if let Ok(m) = engine::call_raw("music", json!({})) { self.music_data = m; self.music_ids(); }
+        if let Some(s) = s { self.settings = s; }
+        if let Some(l) = l {
+            // (years of history take a moment to be thrown away, too)
+            let old = std::mem::replace(&mut self.lib, l);
+            std::thread::spawn(move || drop(old));
+        }
+        if let Some(m) = m { self.music_data = m; self.music_ids(); }
         self.apply_settings();
         self.fill_guide();
         let other_words = old_lang != self.settings["lang"];
@@ -441,10 +477,10 @@ impl Ui {
 
     /// the theme, the text size, the player's settings
     pub fn apply_settings(&mut self) {
-        for th in [self.w.global::<Theme>(), self.music.w.global::<Theme>()] {
+        for (th, usual) in [(self.w.global::<Theme>(), 6), (self.music.w.global::<Theme>(), 5)] {
             th.set_mode(self.num("dark", 0.0) as i32);
             // (a setting of its own: "look" is the other apps', which have no such design)
-            th.set_look(match self.num("deskLook", 5.0) as i32 { l @ (0 | 3 | 4) => l, _ => 5 });
+            th.set_look(match self.num("deskLook", 5.0) as i32 { l @ (0 | 3 | 4) => l, _ => usual });
             th.set_corners((self.num("corners", 100.0) / 100.0) as f32);
             th.set_night_black(self.num("nightTheme", 2.0) as i32 == 3);
             th.set_text_scale(self.num("textScale", 1.0) as f32);
@@ -458,7 +494,6 @@ impl Ui {
             .filter(|k| self.settings["railExtra"].as_array().map(|a| a.iter().any(|x| x.as_str() == Some(k))).unwrap_or(false))
             .map(|k| k.into()).collect();
         nav.set_rail_extras(slint::ModelRc::new(slint::VecModel::from(extras)));
-        nav.set_has_resume(self.lib["hist"].as_array().map(|a| !a.is_empty()).unwrap_or(false));
         self.player.set_light(self.flag("lightPicture"));
         self.player.set_buffer(self.flag("longBuffer"));
         self.player.set_audio_device(&self.text("audioDevice"));
@@ -469,7 +504,7 @@ impl Ui {
         let wt_win = self.w.clone_strong(); let wt = wt_win.global::<Watch>();
         wt.set_hide_comments(self.flag("hideComments") || self.num("underVideo", 0.0) as i32 >= 1);
         wt.set_hide_related(self.flag("hideRelated") || self.flag("watchFocus"));
-        wt.set_side_comments(self.text("sideTab") == "comments");
+        wt.set_only_video(self.flag("watchFocus"));
         wt.set_big_related(self.flag("relatedCards"));
         self.w.global::<Player>().set_progress_line(self.flag("progressLine"));
         if self.flag("aiSlop") && self.ai_block.is_empty() { self.load_ai_slop(); }
@@ -496,7 +531,7 @@ impl Ui {
         self.settings[field].as_array().map(|a| a.iter().any(|x| x.as_str() == Some(item))).unwrap_or(false)
     }
 
-    /// your channels down the guide: seven, the rest behind Show more
+    /// your channels down the guide: seven, the rest on a page of their own
     pub fn fill_guide(&mut self) {
         let mut subs: Vec<(String, String, String)> = self.lib["subs"].as_object().map(|m| m.iter().map(|(id, s)| (
             id.clone(), s["name"].as_str().unwrap_or("").to_string(), s["thumb"].as_str().unwrap_or("").to_string(),
@@ -505,7 +540,7 @@ impl Ui {
         let nav_win = self.w.clone_strong(); let nav = nav_win.global::<Nav>();
         nav.set_subs_total(subs.len() as i32);
         nav.set_subs_more(trs("Show {n} more").replace("{n}", &subs.len().saturating_sub(7).to_string()).into());
-        let shown: Vec<_> = if self.guide_all || subs.len() <= 8 { subs } else { subs.into_iter().take(7).collect() };
+        let shown: Vec<_> = if subs.len() <= 8 { subs } else { subs.into_iter().take(7).collect() };
         let lit = self.stack.last().map(|s| s.lit()).unwrap_or_default();
         let same = self.guide_subs.row_count() == shown.len()
             && shown.iter().enumerate().all(|(i, s)| self.guide_subs.row_data(i).map(|r| r.id.as_str() == s.0).unwrap_or(false));
@@ -517,8 +552,11 @@ impl Ui {
             }
             return;
         }
-        self.guide_subs.set_vec(shown.iter().map(|(id, name, _)| GuideSub { id: id.into(), name: name.into(), avatar: Image::default(), selected: *id == lit }).collect::<Vec<_>>());
-        for (i, (id, _, thumb)) in shown.iter().enumerate() { self.image(thumb, Img::Row(Slot::Guide, i, id.clone(), true)); }
+        // (the faces that are here already stay)
+        let had: std::collections::HashMap<SharedString, Image> = (0..self.guide_subs.row_count()).filter_map(|i| self.guide_subs.row_data(i)).filter(|r| r.avatar.size().width > 0).map(|r| (r.id, r.avatar)).collect();
+        let face = |id: &str| had.get(id).cloned();
+        self.guide_subs.set_vec(shown.iter().map(|(id, name, _)| GuideSub { id: id.into(), name: name.into(), avatar: face(id).unwrap_or_default(), selected: *id == lit }).collect::<Vec<_>>());
+        for (i, (id, _, thumb)) in shown.iter().enumerate() { if face(id).is_none() { self.image(thumb, Img::Row(Slot::Guide, i, id.clone(), true)); } }
     }
 
     // ------------------------------------------------------------------ going places
@@ -545,7 +583,7 @@ impl Ui {
 
     /// draws [s], loading what it shows
     pub fn show(&mut self, s: Screen) {
-        self.sync_store(false, false);
+        self.sync_store(false, true);
         self.gen += 1;
         let nav_win = self.w.clone_strong(); let nav = nav_win.global::<Nav>();
         let leaving_watch = nav.get_page() == "watch" && !matches!(s, Screen::Watch(_));
@@ -570,9 +608,10 @@ impl Ui {
     }
 
     pub fn set_full(&mut self, on: bool) {
+        // (the window first: what is in it is laid out once, for the size it has then)
+        self.w.window().set_fullscreen(on);
         self.w.global::<Nav>().set_full_screen(on);
         self.w.global::<Player>().set_full(on);
-        self.w.window().set_fullscreen(on);
     }
 
     // ------------------------------------------------------------------ the search box
@@ -632,13 +671,32 @@ impl Ui {
     // ------------------------------------------------------------------ the clock
     /// five times a second: the store, the toast
     fn tick(&mut self) {
+        // (what made the window stand still is told by the page it was on)
+        let still = self.ticked.replace(Some(Instant::now())).map_or(0, |t| t.elapsed().as_millis());
+        if (900..60_000).contains(&still) { bridge::note(&format!("[window] nothing moved for {still} ms on {}", self.w.global::<Nav>().get_page())); }
+        self.hearing();
         if let Some(t) = self.toast_until { if Instant::now() > t { self.toast_until = None; self.pg.undo = None; self.w.global::<Nav>().set_toast("".into()); self.w.global::<Nav>().set_toast_action("".into()); } }
         self.refresh_store(false);
-        self.extra_tick();
-        self.music_tick();
-        self.song_tick();
-        self.playing_tick();
+        { let _t = still::Took::by("extra_tick"); self.extra_tick(); }
+        { let _t = still::Took::by("music_tick"); self.music_tick(); }
+        { let _t = still::Took::by("song_tick"); self.song_tick(); }
+        { let _t = still::Took::by("playing_tick"); self.playing_tick(); }
         self.discord_tick();
+    }
+
+    /// The song of the music window, at the foot of the guide.
+    fn hearing(&self) {
+        let w = self.w.clone_strong(); let h = w.global::<Hearing>();
+        let m = self.music.w.global::<Music>();
+        let has = m.get_has_now();
+        if h.get_has() != has { h.set_has(has); }
+        if !has { return; }
+        let s = m.get_now();
+        if h.get_title() != s.title { h.set_title(s.title.clone()); }
+        if h.get_artist() != s.line { h.set_artist(s.line.clone()); }
+        if h.get_cover() != s.cover { h.set_cover(s.cover); }
+        let on = self.music.w.global::<Deck>().get_playing();
+        if h.get_playing() != on { h.set_playing(on); }
     }
 
     /// a guide entry or a page by its key
@@ -776,11 +834,12 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     let asked = start.video.clone();
     keep::open(&start.data, &before());
     engine::start(start);
+    engine::draws_here();
     let settings = keep::settings();
 
     // (a card's own OpenGL, not the small one for phones Slint asks for by itself: with that the video goes another, slow way)
     #[cfg(all(windows, feature = "player"))]
-    if passage::card_draws() { if let Err(e) = slint::BackendSelector::new().require_opengl().select() { bridge::note(&format!("OpenGL: {e}")); } }
+    if passage::card_draws() { if let Err(e) = slint::BackendSelector::new().require_opengl().with_winit_custom_application_handler(frame::Quiet).select() { bridge::note(&format!("OpenGL: {e}")); } }
     let w = AppWindow::new()?;
     w.global::<T>().on_tr(|s| tr(&s));
     let music = music::MusicState::new(MusicWindow::new()?);
@@ -828,12 +887,12 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
         settings,
         lib: json!({}),
         music_data: json!({}),
-        rev: -1,
+        rev: -1, reading: false, reading_for_page: false,
         player,
         items, entries: vec![], shorts_row, shorts_entries: vec![], more: pages::More::None,
         resume_video: None, home_tab: "all".into(), subs_group: String::new(), search_filter: String::new(), channel_tabs: vec![],
         channel_tab_of: HashMap::new(), channel: None, shelves: vec![], shelf_models: vec![], shelves_model, posts: vec![], posts_model, about: None, about_for: String::new(),
-        guide_subs, guide_all: false,
+        guide_subs, showing: 0, ticked: Default::default(),
         watch: Default::default(), related, queue_model, comments,
         shorts: Default::default(),
         music, steady: steady::Steady::new(),
@@ -896,6 +955,20 @@ fn wire(w: &AppWindow) {
     let nav = w.global::<Nav>();
     nav.on_go(|p| { let p = p.to_string(); with(move |u| u.go_key(&p)) });
     nav.on_open_music(|| with(|u| u.music_open(None)));
+    nav.on_keep_folds(|| with(|u| {
+        let n = u.w.global::<Nav>();
+        let (you, subs, more) = (n.get_you_open(), n.get_subs_open(), n.get_more_open());
+        keep::change("guide", |g| *g = json!({ "you": you, "subs": subs, "more": more }));
+    }));
+    let folds = keep::part("guide");
+    nav.set_you_open(folds["you"] == true);
+    nav.set_subs_open(folds["subs"] == true);
+    nav.set_more_open(folds["more"] == true);
+    nav.on_more(|x, y| with(move |u| u.more_menu(x, y)));
+    let h = w.global::<Hearing>();
+    h.on_open(|| with(|u| { u.music_open(None); if u.music.stack.last().is_none_or(|p| p.0 != crate::music::Page::Now) { u.music_now(); } }));
+    h.on_toggle(|| with(|u| u.song_toggle()));
+    h.on_next(|| with(|u| u.music_next()));
     nav.on_fold_guide(|fold| with(move |u| u.patch(json!({ "railCollapsed": fold }))));
     nav.on_open_channel(|id, name| { let (id, name) = (id.to_string(), name.to_string()); with(move |u| u.go(Screen::Channel { id, name, tab: String::new() })) });
     nav.on_back(|| with(|u| u.back()));
@@ -910,7 +983,6 @@ fn wire(w: &AppWindow) {
             u.typed(t);
         })
     });
-    nav.on_toggle_subs(|| with(|u| { u.guide_all = !u.guide_all; u.w.global::<Nav>().set_subs_all(u.guide_all); u.guide_subs.set_vec(vec![]); u.fill_guide(); }));
     nav.on_leave_incognito(|| with(|u| { let _ = engine::call_raw("incognito", json!({ "on": false })); u.w.global::<Nav>().set_incognito(false); }));
     nav.on_key(|k, shift, ctrl| {
         let k = k.to_string();

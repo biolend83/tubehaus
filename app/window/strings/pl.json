@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "YouTube na razie nie odpowiada temu połączeniu: było zbyt wiele zapytań. Spróbuj później.",
+"Listen as a song": "Słuchaj jako utworu",
 "(from the next start)": "(od następnego uruchomienia)",
 "(original)": "(oryginał)",
 "...more": "...więcej",
@@ -1552,5 +1554,15 @@
 "Keep at the bottom": "Przypnij na dole",
 "Float over the page": "Unoś nad stroną",
 "Mini player at the bottom": "Miniodtwarzacz na dole",
-"A bar under the page instead of a small video over it": "Pasek pod stroną zamiast małego filmu nad nią"
+"A bar under the page instead of a small video over it": "Pasek pod stroną zamiast małego filmu nad nią",
+"Start here": "Zacznij tutaj",
+"Maximize": "Maksymalizuj",
+"Restore": "Przywróć",
+"Minimize window": "Minimalizuj okno",
+"Credits": "Twórcy",
+"Main artist": "Główny wykonawca",
+"Composer": "Kompozytor",
+"Lyricist": "Autor tekstu",
+"Arranger": "Aranżer",
+"Producer": "Producent"
 }

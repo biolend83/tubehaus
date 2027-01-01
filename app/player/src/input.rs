@@ -170,7 +170,7 @@ pub fn read_loop(mut input: Input, routes: Vec<Route>, ctl: Arc<dyn Control>, mu
                 continue;
             }
             fails += 1;
-            if fails == TELL { ctl.trouble(Some(format!("can't read on: {}", err_text(r)))); }
+            if fails == TELL && ctl.seek_wanted().0 == gen { ctl.trouble(Some(format!("can't read on: {}", err_text(r)))); }
             let until = Instant::now() + Duration::from_millis((250u64 << fails.min(5)).min(5000));
             while Instant::now() < until && ctl.seek_wanted().0 == gen {
                 if ctl.aborted() { return; }

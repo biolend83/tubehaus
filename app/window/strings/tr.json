@@ -1,4 +1,6 @@
 {
+"YouTube isn't answering this connection for now: it was asked too much. Try again later.": "YouTube şimdilik bu bağlantıya yanıt vermiyor: çok fazla istek yapıldı. Daha sonra tekrar deneyin.",
+"Listen as a song": "Şarkı olarak dinle",
 "(from the next start)": "(sonraki açılıştan itibaren)",
 "(original)": "(orijinal)",
 "...more": "...devamı",
@@ -1535,5 +1537,15 @@
 "Keep at the bottom": "Alta sabitle",
 "Float over the page": "Sayfanın üzerinde yüzdür",
 "Mini player at the bottom": "Mini oynatıcı altta",
-"A bar under the page instead of a small video over it": "Sayfanın üzerindeki küçük video yerine altında bir çubuk"
+"A bar under the page instead of a small video over it": "Sayfanın üzerindeki küçük video yerine altında bir çubuk",
+"Start here": "Buradan başla",
+"Maximize": "Ekranı kapla",
+"Restore": "Önceki boyut",
+"Minimize window": "Simge durumuna küçült",
+"Credits": "Emeği geçenler",
+"Main artist": "Ana sanatçı",
+"Composer": "Besteci",
+"Lyricist": "Söz yazarı",
+"Arranger": "Aranjör",
+"Producer": "Yapımcı"
 }

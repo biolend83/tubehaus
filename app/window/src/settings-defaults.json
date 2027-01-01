@@ -53,7 +53,7 @@
  "learnOff": false,
  "leaveVideo": 0,
  "closeToTray": false,
- "continueHome": true,
+ "continueHome": false,
  "homeHidden": [],
  "resumeHidden": "",
  "kofiShown": 0,

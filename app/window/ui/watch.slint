@@ -7,7 +7,7 @@ import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
 import { Side, SideBox, CastBox } from "extra.slint";
 import { Bezel, OsdPill } from "osd.slint";
-import { T, VideoItem, Lines, Corners, Icon, IconButton, PillButton, SubscribeButton, VideoRow, VideoCard, Spinner, MenuItem, Chip, Switch } from "parts.slint";
+import { T, VideoItem, Lines, Corners, Icon, IconButton, PillButton, SubscribeButton, VideoRow, VideoCard, Spinner, MenuItem, Chip, Switch, Veil } from "parts.slint";
 
 export struct ListChipW { key: string, label: string, selected: bool }
 
@@ -209,7 +209,7 @@ export global Watch {
     in-out property <int> under-mode;
     // the video's still, for the chapters without a picture of their own
     in-out property <image> still;
-    // beside the video: 0 what comes next, 1 its chapters
+    // beside the video: 0 what comes next, 1 its chapters, 2 the comments, 3 the transcript
     in-out property <int> beside;
     // Settings → Display → Neon frame: the video playing in the list box in a frame of light
     in-out property <bool> neon: true;
@@ -227,7 +227,7 @@ export global Watch {
     in-out property <length> scroll-h;
     in-out property <length> view-h;
     in-out property <bool> related-loading;
-    in-out property <bool> side-comments;      // the comments beside the video, what comes next under it
+    in-out property <bool> only-video;         // nothing beside the video (Settings → Focus)
     in-out property <bool> hide-related;
     in-out property <[VideoItem]> queue;
     in-out property <string> queue-title;
@@ -266,7 +266,11 @@ export global Watch {
     callback toggle-loop();
     callback close-queue();
     in-out property <bool> has-transcript;
+    in-out property <bool> is-song;
+    callback listen();
     in-out property <length> scroll-to;    // the self-test looks further down
+    in-out property <length> beside-to;    // and down the comments beside the video
+    in-out property <length> beside-y;
     callback open-transcript();
 }
 
@@ -528,6 +532,7 @@ component DoLine inherits HorizontalLayout {
     spacing: 8px;
     alignment: start;
     if Watch.show-likes: LikeKeys { }
+    if Watch.is-song: ActionChip { small: root.small; d: Sym.music; label: T.tr("Listen as a song"); clicked => { Watch.listen(); } }
     if Watch.show-later: ActionChip { small: root.small; d: Watch.saved ? Sym.watch-later-fill : Sym.watch-later; label: T.tr("Watch later"); on: Watch.saved; clicked => { Watch.save(); } }
     if Watch.show-save: ActionChip { small: root.small; d: Sym.library-add; label: T.tr("Save"); clicked => { Watch.add-to-playlist(self.absolute-position.x, self.absolute-position.y + self.height); } }
     if Watch.show-share: ActionChip { small: root.small; d: Sym.share; label: T.tr("Share"); clicked => { Watch.share(); } }
@@ -581,6 +586,10 @@ component CtxRow inherits Rectangle {
 
 /** the player's keys, as YouTube's website lists them (Shift + / or the right-click menu) */
 export component KeysDialog inherits Rectangle {
+    property <bool> on;
+    init => { self.on = true; }
+    opacity: on ? 1 : 0;
+    animate opacity { duration: 160ms * Theme.motion; }
     background: Theme.scrim;
     TouchArea { clicked => { Player.keys-open = false; } }
     Rectangle {
@@ -640,6 +649,10 @@ component MenuPanel inherits Rectangle {
     in property <string> menu-key;
     in property <string> note;
     in property <length> room: 420px;
+    property <bool> on;
+    init => { self.on = true; }
+    opacity: on ? 1 : 0;
+    animate opacity { duration: 120ms * Theme.motion; easing: ease-out; }
     width: 260px;
     height: min(lay.preferred-height, min(460px, root.room));
     clip: true;
@@ -804,14 +817,15 @@ component NeonFrame inherits Rectangle {
 export component PlayerView inherits Rectangle {
     property <bool> shown: !Player.holding && (Player.menu != "" || !Player.playing || Player.ended || moved || bar.has-hover || ctl.has-hover);
     property <bool> moved;
-    property <duration> last-move;
+    // quarters of a second since the pointer moved
+    property <int> still;
     // how much of the bottom its keys take: what opens over them sits above
     property <length> foot: root.isle ? 100px : 64px;
     // the keys on an island of their own over the picture (too small for that, they are its lower edge)
     property <bool> isle: Theme.own && root.width >= 560px && root.height >= 300px;
     background: black;
     clip: true;
-    init => { Player.view-w = self.width; Player.view-h = self.height; }
+    init => { Player.view-w = self.width; Player.view-h = self.height; root.waited = !Player.has-picture; }
     changed width => { Player.view-w = self.width; Player.view-moved(); }
     changed height => { Player.view-h = self.height; Player.view-moved(); }
     // the picture, fitted as picked (Fit to screen): whole, cut to fill, stretched, or forced into 16:9 or 4:3
@@ -825,13 +839,18 @@ export component PlayerView inherits Rectangle {
         image-fit: Player.fit == "cover" ? cover : (Player.fit == "contain" ? contain : fill);
     }
     // until the first picture is there: the video's still, as on the page it was opened from
-    if !Player.has-picture && Player.poster.width > 0: Rectangle {
-        property <bool> on;
-        init => { self.on = true; }
-        opacity: on ? 1 : 0;
-        animate opacity { duration: 200ms * Theme.motion; }
-        Image { source: Player.poster; width: 100%; height: 100%; image-fit: cover; }
-        Rectangle { background: #00000066; }
+    // (the video comes out of it, instead of a dark still, black and the video one after another)
+    // (a view made anew while the video plays, as for full screen, has none)
+    property <bool> has: Player.has-picture;
+    property <bool> waited: false;
+    changed has => { if root.has { gone.running = true; } else { gone.running = false; root.waited = true; } }
+    gone := Timer { interval: 300ms; running: false; triggered => { self.running = false; root.waited = false; } }
+    if (!Player.has-picture || root.waited) && Player.poster.width > 0: Image {
+        source: Player.poster;
+        width: 100%; height: 100%;
+        image-fit: cover;
+        opacity: Player.has-picture ? 0 : 1;
+        animate opacity { duration: 240ms * Theme.motion; easing: ease-out; }
     }
     // the bar pulled: the place's picture over the whole view
     if Player.scrubbing && Player.preview.width > 0: Rectangle {
@@ -855,9 +874,9 @@ export component PlayerView inherits Rectangle {
     }
     // hides the controls 2.5 seconds after the pointer stopped
     hide := Timer {
-        interval: 2500ms;
+        interval: 250ms;
         running: root.moved;
-        triggered => { root.moved = false; }
+        triggered => { root.still += 1; if root.still >= 10 { root.moved = false; } }
     }
     function zoom-to(z: float, px: length, py: length) {
         let to = clamp(z, 1, 8);
@@ -879,13 +898,15 @@ export component PlayerView inherits Rectangle {
     pane := TouchArea {
         mouse-cursor: !root.shown ? none : Player.zoom > 1 ? (root.down ? grabbing : grab) : default;
         moved => {
-            root.moved = false; root.moved = true;
+            // (told once: the controls are worked out anew only when they come or go, not at every step of the pointer)
+            root.still = 0;
+            if !root.moved { root.moved = true; }
             if root.down && !Player.holding {
                 if abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px { root.used = true; }
                 if root.used && Player.zoom > 1 { root.move-to(root.from-x + self.mouse-x - self.pressed-x, root.from-y + self.mouse-y - self.pressed-y); }
             }
         }
-        changed has-hover => { if self.has-hover { root.moved = true; } else { root.moved = false; } }
+        changed has-hover => { if self.has-hover { root.still = 0; root.moved = true; } else { root.moved = false; } }
         clicked => {
             if Player.holding || (root.used && Player.zoom > 1) { return; }
             if Player.menu != "" { Player.menu = ""; } else { Player.toggle(); }
@@ -1089,14 +1110,18 @@ export component PlayerView inherits Rectangle {
     // the speed pill, Autoplay, captions, settings, theater and full screen
     Rectangle {
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: 200ms * Theme.motion; }
+        animate opacity { duration: 140ms * Theme.motion; easing: ease-out; }
         if Player.full: Rectangle {
             y: 0; height: 64px;
             background: @linear-gradient(180deg, #00000099 0%, #00000000 100%);
             HorizontalLayout {
                 padding-left: 8px; padding-right: 8px; spacing: 4px;
                 CtlButton { d: Sym.material-back-fill; y: 10px; tip: T.tr("Back"); clicked => { Player.toggle-full(); } }
-                Text { text: Watch.title; color: white; font-size: 18px; font-weight: 500; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center; spacing: 1px;
+                    Text { text: Watch.title; color: white; font-size: 17px; font-weight: 700; overflow: elide; }
+                    if Watch.channel != "": Text { text: Watch.channel; color: #FFFFFFB3; font-size: 13px; overflow: elide; }
+                }
             }
         }
         if Player.ended && Player.error == "" && Watch.up-next == "" && Watch.related.length > 0 && root.height >= 300px: Rectangle {
@@ -1613,6 +1638,9 @@ component TranscriptBox inherits Rectangle {
                 padding-bottom: 8px;
                 for c[i] in Watch.cues: Rectangle {
                     height: ct.preferred-height + 16px;
+                    property <bool> now: c.now;
+                    // (read somewhere else: it stays there)
+                    changed now => { if self.now && self.y > -fl.content-y - 160px && self.y < -fl.content-y + fl.height + 160px { fl.content-y = min(0px, max(fl.height - fl.content-height, fl.height * 0.4 - self.y)); } }
                     background: c.now ? (Theme.own ? Theme.accent-soft : Theme.surface-variant) : (cta.has-hover ? Theme.hover : transparent);
                     HorizontalLayout {
                         padding-left: 16px; padding-right: 16px; padding-top: 8px; spacing: 16px;
@@ -1631,13 +1659,14 @@ component TranscriptBox inherits Rectangle {
 
 /** the comments: how many, their order, and each */
 component CommentsBox inherits VerticalLayout {
+    in property <bool> tab;     // beside the video: how many there are is on the tab
     spacing: 8px;
     HorizontalLayout {
-        spacing: 10px;
-        height: 48px;
-        Text { text: Watch.comments-count != "" ? Watch.comments-count + " " + T.tr("Comments") : T.tr("Comments"); font-size: 20px; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; }
-        Rectangle { width: 6px; }
-        for s in Watch.comment-sorts: Chip { y: 8px; label: s.label; selected: s.selected; clicked => { Watch.sort-comments(s.key); } }
+        spacing: root.tab ? 8px : 10px;
+        height: root.tab ? 40px : 48px;
+        if !root.tab: Text { text: Watch.comments-count != "" ? Watch.comments-count + " " + T.tr("Comments") : T.tr("Comments"); font-size: 20px; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; }
+        if !root.tab: Rectangle { width: 6px; }
+        for s in Watch.comment-sorts: Chip { y: root.tab ? 0px : 8px; label: s.label; selected: s.selected; clicked => { Watch.sort-comments(s.key); } }
         Rectangle { horizontal-stretch: 1; }
     }
     if Watch.comments.length == 0 && Watch.comments-loading: VerticalLayout { for i in 6: BoneComment { } }
@@ -1650,46 +1679,64 @@ component CommentsBox inherits VerticalLayout {
 
 export component WatchPage inherits Rectangle {
     property <bool> wide: root.width >= 1000px && !Player.theater;
-    property <bool> side: wide && (!Watch.hide-related || (Watch.side-comments && !Watch.hide-comments));
+    // beside the video: what comes next, the comments, the transcript, the chapters, each a tab. They scroll by themselves: the
+    // video stays where it is
+    property <bool> has-next: !Watch.hide-related || Watch.queue.length > 0;
+    property <bool> has-chapters: Player.chapters.length >= 2;
+    property <bool> has-words: Watch.has-transcript || Watch.transcript-open;
+    property <bool> side: wide && !Watch.only-video && (has-next || !Watch.hide-comments || Watch.transcript-open || Side.kind != "" || Side.casting != "");
+    property <int> tab: Watch.beside == 3 && has-words ? 3 : Watch.beside == 2 && !Watch.hide-comments ? 2 : Watch.beside == 1 && has-chapters ? 1
+        : has-next ? 0 : !Watch.hide-comments ? 2 : has-words ? 3 : has-chapters ? 1 : 0;
     property <length> side-w: 402px;
     property <length> pad: 24px;
     // the player as big as fits: at most the window's height less the bar, at 16:9
     property <length> tallest: max(240px, root.height - 120px);
-    property <length> main-w: wide ? min(root.width - side-w - 3 * pad, tallest * 16 / 9) : root.width - 2 * pad;
-    property <bool> chaptered: !Watch.side-comments && Watch.beside == 1 && Player.chapters.length >= 2;
+    property <length> main-w: side ? min(root.width - side-w - 3 * pad, tallest * 16 / 9) : wide ? min(root.width - 2 * pad, tallest * 16 / 9) : root.width - 2 * pad;
+    // both together stand in the middle of a very wide window
+    property <length> left: max(pad, (root.width - main-w - (side ? side-w + pad : 0px)) / 2);
     property <bool> one-line: root.main-w >= 820px;
     property <length> want: Watch.scroll-to;
     changed want => { sv.content-y = -self.want; }
+    property <length> want-beside: Watch.beside-to;
+    changed want-beside => { cv.content-y = -self.want-beside; }
+    // another video begins at the top
+    property <string> video: Watch.id;
+    changed video => { sv.content-y = 0px; nv.content-y = 0px; cv.content-y = 0px; hv.content-y = 0px; }
     sv := ScrollView {
+        x: 0px; y: 0px;
+        width: root.side ? root.left + root.main-w + root.pad : root.width;
+        height: root.height;
+        // (in full screen the player is over the page, which stays as it is, where it was)
+        visible: !Player.full;
         content-width: self.visible-width;
         content-height: page.preferred-height;
         changed content-y => {
             Watch.scroll-y = -self.content-y; Watch.scroll-h = self.content-height; Watch.view-h = self.visible-height;
             if -self.content-y + self.visible-height > self.content-height - 600px {
-                if Watch.comments-more && !Watch.comments-loading { Watch.more-comments(); }
-                if (!root.wide || Watch.side-comments) && Watch.related-more && !Watch.related-loading { Watch.more-related(); }
+                if !root.side && Watch.comments-more && !Watch.comments-loading { Watch.more-comments(); }
+                if !root.side && Watch.related-more && !Watch.related-loading { Watch.more-related(); }
             }
         }
         page := VerticalLayout {
-            padding-top: Player.full ? 0 : (Player.theater ? 0 : 16px);
+            padding-top: Player.theater ? 0 : 16px;
             padding-bottom: 32px;
             spacing: 16px;
-            // theater and full screen: the player across the whole page
-            if Player.theater || Player.full: PlayerView {
-                height: Player.full ? root.height : min(root.width * 9 / 16, root.height - 160px);
+            // theater: the player across the whole page
+            if Player.theater: Rectangle {
+                height: min(root.width * 9 / 16, root.height - 160px);
+                background: black;
+                if !Player.full: PlayerView { width: 100%; height: 100%; }
             }
             HorizontalLayout {
-                visible: !Player.full;
-                padding-left: root.pad;
-                padding-right: root.pad;
-                spacing: root.pad;
-                alignment: center;
+                padding-left: root.left;
+                alignment: start;
                 VerticalLayout {
                     width: root.main-w;
                     spacing: 12px;
-                    if !Player.theater && !Player.full: Rectangle {
+                    if !Player.theater: Rectangle {
                         height: root.main-w * 9 / 16;
-                        PlayerView { }
+                        background: black;
+                        if !Player.full: PlayerView { width: 100%; height: 100%; }
                         if Theme.corners > 0: Corners { r: 14px * Theme.corners; }
                     }
                     if Watch.note != "": Rectangle {
@@ -1716,7 +1763,6 @@ export component WatchPage inherits Rectangle {
                         border-radius: 14px * Theme.corners;
                         background: dta2.has-hover && !Watch.desc-open ? (Theme.own ? Theme.surface-variant : Theme.surface-high) : Theme.surface-container;
                         height: dcol.preferred-height;
-                        animate height { duration: 250ms * Theme.motion; easing: ease-in-out; }
                         clip: true;
                         dta2 := TouchArea { mouse-cursor: Watch.desc-open ? default : pointer; clicked => { Watch.desc-open = true; } }
                         dcol := VerticalLayout {
@@ -1782,43 +1828,105 @@ export component WatchPage inherits Rectangle {
                     if !root.side && Side.kind != "": SideBox { }
                     if !root.side && Watch.transcript-open: TranscriptBox { }
                     if !root.side && Watch.queue.length > 0: QueueBox { }
-                    if (!root.wide || Watch.side-comments) && !Watch.hide-related: VerticalLayout {
+                    if !root.side && !Watch.hide-related: VerticalLayout {
                         spacing: 4px;
                         for v in Watch.related: VideoRow { v: v; open(v) => { Watch.open(v); } menu(v, x, y) => { Watch.menu(v, x, y); } }
                     }
                     // comments
-                    if !Watch.hide-comments && !(root.wide && Watch.side-comments): CommentsBox { }
-                }
-                // up next on the right
-                if root.side: VerticalLayout {
-                    width: root.side-w;
-                    spacing: 4px;
-                    alignment: start;
-                    if Side.casting != "": CastBox { }
-                    if Side.kind != "": SideBox { }
-                    if Watch.transcript-open: TranscriptBox { }
-                    if Watch.queue.length > 0: QueueBox { }
-                    if Watch.side-comments && !Watch.hide-comments: CommentsBox { }
-                    // what comes next, or the video's chapters
-                    if !Watch.side-comments && Player.chapters.length >= 2: HorizontalLayout {
-                        height: 44px; spacing: 8px; alignment: start; padding-bottom: 8px; padding-left: 12px;
-                        Chip { y: 2px; label: T.tr("Up next"); selected: Watch.beside == 0; clicked => { Watch.beside = 0; } }
-                        Chip { y: 2px; label: T.tr("Chapters"); selected: Watch.beside == 1; clicked => { Watch.beside = 1; } }
-                    }
-                    if root.chaptered: VerticalLayout { spacing: 2px; for c in Player.chapters: ChapterRow { c: c; } }
-                    if !Watch.side-comments && !root.chaptered: VerticalLayout { spacing: 4px; for v in Watch.related: VideoRow {
-                        v: v;
-                        thumb-width: 168px;
-                        open(v) => { Watch.open(v); }
-                        menu(v, x, y) => { Watch.menu(v, x, y); }
-                    } }
-                    if !Watch.side-comments && !root.chaptered && Watch.related-loading: Rectangle { height: 56px; Spinner { } }
-                    if !Watch.side-comments && !root.chaptered && Watch.related-more && !Watch.related-loading: HorizontalLayout {
-                        alignment: center;
-                        PillButton { label: T.tr("...more"); clicked => { Watch.more-related(); } }
-                    }
+                    if !root.side && !Watch.hide-comments: CommentsBox { }
                 }
             }
         }
     }
+    // beside the video
+    Rectangle {
+        visible: root.side && !Player.full;
+        x: sv.width; y: 0px;
+        width: max(0px, root.width - sv.width);
+        height: root.height;
+        property <length> rest: max(0px, self.width - root.side-w);
+        VerticalLayout {
+            padding-top: 16px;
+            spacing: 8px;
+            if root.side && Side.casting != "": HorizontalLayout { padding-right: rest; CastBox { } }
+            if root.side && Side.kind != "": HorizontalLayout { padding-right: rest; SideBox { height: min(520px, root.height * 0.6); } }
+            Flickable {
+                height: 36px;
+                content-width: max(self.width, chips.preferred-width);
+                content-height: self.height;
+                chips := HorizontalLayout {
+                    padding-left: 8px; spacing: 8px; alignment: start;
+                    if root.has-next: Chip { y: 2px; label: T.tr("Up next"); selected: root.tab == 0; clicked => { Watch.beside = 0; } }
+                    if !Watch.hide-comments: Chip {
+                        y: 2px; selected: root.tab == 2;
+                        label: Watch.comments-count != "" ? T.tr("Comments") + " " + Watch.comments-count : T.tr("Comments");
+                        clicked => { Watch.beside = 2; }
+                    }
+                    if root.has-words: Chip { y: 2px; label: T.tr("Transcript"); selected: root.tab == 3; clicked => { Watch.open-transcript(); } }
+                    if root.has-chapters: Chip { y: 2px; label: T.tr("Chapters"); selected: root.tab == 1; clicked => { Watch.beside = 1; } }
+                }
+            }
+            body := Rectangle {
+                vertical-stretch: 1;
+                min-height: 0px;
+                nv := ScrollView {
+                    visible: root.tab == 0;
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    content-width: self.visible-width;
+                    content-height: nl.preferred-height;
+                    changed content-y => {
+                        if root.side && root.tab == 0 && Watch.related-more && !Watch.related-loading && -self.content-y + self.visible-height > self.content-height - 600px { Watch.more-related(); }
+                    }
+                    nl := VerticalLayout {
+                        x: 0px; y: 0px; width: root.side-w;
+                        padding-bottom: 32px;
+                        spacing: 4px;
+                        if root.side && Watch.queue.length > 0: QueueBox { }
+                        if root.side && !Watch.hide-related: VerticalLayout { spacing: 4px; for v in Watch.related: VideoRow {
+                            v: v;
+                            thumb-width: 168px;
+                            open(v) => { Watch.open(v); }
+                            menu(v, x, y) => { Watch.menu(v, x, y); }
+                        } }
+                        if root.side && !Watch.hide-related && Watch.related-loading: Rectangle { height: 56px; Spinner { } }
+                        if root.side && !Watch.hide-related && Watch.related-more && !Watch.related-loading: HorizontalLayout {
+                            alignment: center;
+                            PillButton { label: T.tr("...more"); clicked => { Watch.more-related(); } }
+                        }
+                    }
+                }
+                cv := ScrollView {
+                    visible: root.tab == 2;
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    content-width: self.visible-width;
+                    content-height: cl.preferred-height;
+                    changed content-y => {
+                        Watch.beside-y = -self.content-y;
+                        if root.side && root.tab == 2 && Watch.comments-more && !Watch.comments-loading && -self.content-y + self.visible-height > self.content-height - 600px { Watch.more-comments(); }
+                    }
+                    cl := VerticalLayout {
+                        x: 0px; y: 0px; width: root.side-w;
+                        padding-left: 8px; padding-top: 4px; padding-bottom: 32px;
+                        if root.side && !Watch.hide-comments: CommentsBox { tab: true; }
+                    }
+                }
+                hv := ScrollView {
+                    visible: root.tab == 1;
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    content-width: self.visible-width;
+                    content-height: hl.preferred-height;
+                    hl := VerticalLayout {
+                        x: 0px; y: 0px; width: root.side-w;
+                        padding-bottom: 32px;
+                        spacing: 2px;
+                        if root.side && root.tab == 1: VerticalLayout { spacing: 2px; for c in Player.chapters: ChapterRow { c: c; } }
+                    }
+                }
+                if root.side && root.tab == 3: TranscriptBox { x: 0px; y: 0px; width: root.side-w; height: max(0px, body.height - 16px); }
+                Veil { width: parent.width; height: parent.height; key: "\{root.tab}"; }
+            }
+        }
+    }
+    // full screen: the player over the whole page
+    if Player.full: PlayerView { width: 100%; height: 100%; }
 }

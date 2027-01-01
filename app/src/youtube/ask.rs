@@ -79,14 +79,17 @@ fn is_sorry(status: u16, url: &str, body: &[u8]) -> bool {
     let page = url.split_once("://").and_then(|(_, r)| r.split_once('/'));
     if page.is_some_and(|(host, path)| (host == "google.com" || host.ends_with(".google.com")) && path.starts_with("sorry")) { return true; }
     let says = || String::from_utf8_lossy(&body[..body.len().min(20_000)]).to_lowercase();
-    matches!(status, 403 | 429) && { let s = says(); s.contains("/sorry/") || s.contains("unusual traffic") }
+    matches!(status, 403 | 429) && { let s = says(); ["/sorry/", "unusual traffic", "automated queries", "<title>sorry"].iter().any(|x| s.contains(x)) }
 }
 
 /// Minutes without asking for what nobody waits for: the first time, the second in a row, and from then on.
 const AWAY: [u64; 3] = [15, 30, 60];
 
 #[derive(Default)]
-struct Away { until: Option<Instant>, times: usize }
+struct Away { until: Option<Instant>, times: usize, last: Option<Instant> }
+
+/// After a refusal nothing but a video itself is asked for this long: one click asks a dozen questions, and each of them counts.
+const HUSH: Duration = Duration::from_secs(20);
 
 pub struct Ask {
     pub http: reqwest::Client,
@@ -116,8 +119,11 @@ impl Ask {
     /// YouTube doesn't answer this address for now.
     pub fn turned_away(&self) -> bool { self.away().until.is_some_and(|t| t > Instant::now()) }
 
+    fn hushed(&self) -> bool { self.away().last.is_some_and(|t| t.elapsed() < HUSH) }
+
     fn sent_away(&self) {
         let mut a = self.away();
+        a.last = Some(Instant::now());
         // (questions asked together are turned away together: that is once)
         if a.until.is_some_and(|t| t > Instant::now()) { return; }
         let minutes = AWAY[a.times.min(AWAY.len() - 1)];
@@ -188,6 +194,9 @@ impl Ask {
 
     /// One question. `body`: what is asked beside who asks; an empty (null) entry isn't sent.
     pub async fn call_as(&self, what: &str, body: Value, at: &Place, who: &Client) -> Got<Value> {
+        // (videos are often still given when lists and searches aren't)
+        let video = what == "player";
+        if !video && self.hushed() { return Err(Trouble { kind: Kind::Refused, ..Trouble::new(502, "YouTube answered 429") }); }
         let visitor = self.visitor().await;
         let mut client = json!({ "clientName": who.name, "clientVersion": who.version, "hl": at.hl, "gl": region(&at.gl), "userAgent": who.agent });
         for (k, v) in who.device { client[*k] = (*v).into(); }
@@ -232,7 +241,10 @@ impl Ask {
                 }
             }
             // an answer cut off on the way is asked for once more
-            if let Ok(b) = b && let Ok(j) = serde_json::from_slice(&b) { *self.away() = Away::default(); return Ok(j); }
+            if let Ok(b) = b && let Ok(j) = serde_json::from_slice(&b) {
+                if !video { *self.away() = Away::default(); }
+                return Ok(j);
+            }
         }
         Err(Trouble::new(502, "YouTube sent something that isn't JSON"))
     }
@@ -247,13 +259,14 @@ mod tests {
         assert!(is_sorry(200, "https://www.google.com/sorry/index?continue=x", b""));
         assert!(is_sorry(429, "https://www.youtube.com/youtubei/v1/next", b"<html>Our systems have detected Unusual Traffic from"));
         assert!(!is_sorry(429, "https://www.youtube.com/youtubei/v1/next", b"{\"error\":{}}"));
+        assert!(is_sorry(403, "https://www.youtube.com/youtubei/v1/search", b"<html><head><title>Sorry...</title>"));
         // (a video about it)
         assert!(!is_sorry(200, "https://www.youtube.com/youtubei/v1/next", b"unusual traffic") && !is_sorry(403, "https://evilgoogle.com/sorry/", b""));
         let ask = Ask::new(reqwest::Client::new(), PathBuf::new());
         assert!(!ask.turned_away());
         ask.sent_away();
         ask.sent_away();
-        assert!(ask.turned_away() && ask.away().times == 1);
+        assert!(ask.turned_away() && ask.hushed() && ask.away().times == 1);
     }
 
     #[test]

@@ -48,7 +48,7 @@ impl Music {
         let day = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / DAY.as_secs());
         let key = format!("mixes {} {} {day}", at.hl, at.gl);
         if let Some(v) = self.young(&key, DAY) { return Value::clone(&v); }
-        let known = woven(&[heard.recent.clone(), heard.likes.clone()], 300);
+        let known = self.only_songs(woven(&[heard.recent.clone(), heard.likes.clone()], 200), 4, at).await;
         let had: HashSet<&str> = known.iter().map(|s| str(&s["id"])).collect();
         let known = mixed(known.iter().filter(|s| is_video(str(&s["id"]))).cloned().collect(), day);
         // six songs of the day to start radios from: three for each of the two mixes that go further

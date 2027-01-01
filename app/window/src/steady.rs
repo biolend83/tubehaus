@@ -8,6 +8,7 @@
 //!
 //! Whether a song is *meant* to play is its player's to know (`wants`), also while there is nothing in it: Pause holds while a
 //! song is waited for. The queue is written down as it goes, and is there again after a restart, paused.
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -88,6 +89,10 @@ pub struct Steady {
     brought: bool,
     wrote: String,
     wrote_at: Option<Instant>,
+    /// songs that were asked whether they are recordings (true: answered)
+    looked: HashMap<String, bool>,
+    /// songs whose album was asked for
+    named: HashSet<String>,
 }
 
 impl Steady {
@@ -99,7 +104,7 @@ impl Steady {
             front: false, heard: (false, false),
             // (until it is set here, as loud as the videos)
             volume: kept["volume"].as_f64().or_else(|| keep::setting("volume").as_f64()).unwrap_or(1.0).clamp(0.0, 1.0), muted: false, sleep: Sleep::Off,
-            why: None, moved: false, wanted: false, told: String::new(), looking: None, brought: false, wrote: String::new(), wrote_at: None,
+            why: None, moved: false, wanted: false, told: String::new(), looking: None, brought: false, wrote: String::new(), wrote_at: None, looked: HashMap::new(), named: HashSet::new(),
         }
     }
     pub fn stop(&self) { for p in &self.players { p.stop(); } }
@@ -220,7 +225,8 @@ impl Ui {
 
     /// The same, running over out of the song before (ms).
     fn song_over(&mut self, i: usize, how: How, over: i64) {
-        let Some(s) = self.music.queue.get(i).cloned() else { return };
+        let Some(mut s) = self.music.queue.get(i).cloned() else { return };
+        if let Some(r) = self.music.instead.get(&s.id).cloned() { self.music.queue[i] = r.clone(); s = r; }
         self.count_song();
         self.end_blend();
         let was = self.deck().wants();
@@ -270,13 +276,77 @@ impl Ui {
         else if matches!(how, How::Back(_)) { st.c.park(); }
         else { self.ask_song(how == How::Chosen); }
 
-        let song = json!({ "id": s.id, "title": s.title, "artist": s.artist, "artistId": s.artist_id, "album": s.album, "albumId": s.album_id, "lengthSec": s.length_sec, "art": s.art });
-        bg(move || engine::call_raw("lyrics", json!({ "song": song })).unwrap_or(Value::Null), move |u, r| if u.music.turn == turn { u.got_lyrics(&r); });
-        self.image(&crate::music::cover(&s), Img::NowCover(s.id.clone()));
-        self.fill_now();
+        self.about_song(&s, turn);
         self.song_bar();
         self.say_waiting();
         if self.music.radio && i + 3 >= self.music.queue.len() { self.more_radio(); }
+    }
+
+    /// Its lyrics, its cover and its name.
+    fn about_song(&mut self, s: &Song, turn: u64) {
+        let (id, song) = (s.id.clone(), json!({ "id": s.id, "title": s.title, "artist": s.artist, "artistId": s.artist_id, "album": s.album, "albumId": s.album_id, "lengthSec": s.length_sec, "art": s.art }));
+        bg(move || engine::call_raw("lyrics", json!({ "song": song })).unwrap_or(Value::Null), move |u, r| {
+            if u.music.turn == turn && u.music.now.as_ref().is_some_and(|n| n.id == id) { u.got_lyrics(&r); }
+        });
+        self.image(&crate::music::cover(s), Img::NowCover(s.id.clone()));
+        self.fill_now();
+        self.name_song(s);
+    }
+
+    /// A song that came without its album gets that, its proper name and the album's cover.
+    fn name_song(&mut self, s: &Song) {
+        if !s.album_id.is_empty() || self.kept_here(&s.id) == 2 || !self.steady.named.insert(s.id.clone()) { return; }
+        let id = s.id.clone();
+        bg(move || crate::bridge::about_recording(&id), |u, r| {
+            let Some(r) = r else { return };
+            let m = &mut u.music;
+            for s in m.queue.iter_mut().chain(&mut m.before) { if s.id == r.id { *s = r.clone(); } }
+            m.instead.insert(r.id.clone(), r.clone());
+            let plays = m.now.as_ref().is_some_and(|n| n.id == r.id);
+            if plays {
+                m.now = Some(r.clone());
+                u.fill_now();
+                u.image(&crate::music::cover(&r), Img::NowCover(r.id.clone()));
+            }
+            u.fill_queue_anew();
+        });
+    }
+
+    /// Whether it isn't known yet that this is a recording (one saved here is played as it is).
+    fn to_look_at(&self, s: &Song) -> bool { self.steady.looked.get(&s.id) != Some(&true) && self.kept_here(&s.id) != 2 }
+
+    /// It was looked at: a music video gives way to the recording it is of, wherever it comes in the queue.
+    fn looked_at(&mut self, id: &str, r: Option<Song>) {
+        self.steady.looked.insert(id.to_owned(), true);
+        let Some(r) = r.filter(|r| r.id != id) else { return };
+        self.steady.looked.insert(r.id.clone(), true);
+        let m = &mut self.music;
+        // (what plays already plays on)
+        let plays = m.now.as_ref().is_some_and(|n| n.id == id) && self.steady.stream.is_some();
+        let at = m.at;
+        for (i, s) in m.queue.iter_mut().enumerate() { if s.id == id && !(plays && i == at) { *s = r.clone(); } }
+        for s in &mut m.before { if s.id == id { *s = r.clone(); } }
+        m.instead.insert(id.to_owned(), r.clone());
+        if !plays && m.now.as_ref().is_some_and(|n| n.id == id) {
+            m.now = Some(r.clone());
+            let turn = m.turn;
+            self.about_song(&r, turn);
+        } else { self.fill_queue_songs(); }
+    }
+
+    /// The songs that come next are looked at while there is time.
+    fn look_ahead(&mut self) {
+        if self.steady.stream.is_none() { return; }
+        let m = &self.music;
+        // (one that was looked at, and is the recording: what it is called)
+        let known: Vec<Song> = coming(m.queue.len(), m.at, m.repeat).into_iter().filter_map(|i| m.queue.get(i)).filter(|s| s.album_id.is_empty() && self.steady.looked.get(&s.id) == Some(&true) && !self.steady.named.contains(&s.id)).cloned().collect();
+        for s in known { self.name_song(&s); }
+        let m = &self.music;
+        let next: Vec<Song> = coming(m.queue.len(), m.at, m.repeat).into_iter().filter_map(|i| m.queue.get(i)).filter(|s| !self.steady.looked.contains_key(&s.id) && self.kept_here(&s.id) != 2).cloned().collect();
+        for s in next {
+            self.steady.looked.insert(s.id.clone(), false);
+            bg(move || (crate::bridge::recording_of(&s), s.id), |u, (r, id)| u.looked_at(&id, r));
+        }
     }
 
     /// Asks for the sound. [anew]: also when it was found before that it can't be played.
@@ -284,8 +354,18 @@ impl Ui {
         let Some(s) = self.music.now.clone() else { return };
         let turn = self.steady.c.turn();
         let q = self.own_songs().then(|| self.song_quality());
-        bg(move || sound_of(&s, q.as_deref(), anew), move |u, r| {
+        let (look, id) = (self.to_look_at(&s), s.id.clone());
+        bg(move || {
+            if !look { return (sound_of(&s, q.as_deref(), anew), None); }
+            // both at once: most are recordings, and then nothing was waited for
+            let sound = std::thread::spawn({ let (s, q) = (s.clone(), q.clone()); move || sound_of(&s, q.as_deref(), anew) });
+            match crate::bridge::recording_of(&s) {
+                Some(r) => (sound_of(&r, q.as_deref(), anew), Some(r)),
+                None => (sound.join().unwrap_or_else(|_| Err((Fail::Other, String::new()))), None),
+            }
+        }, move |u, (r, other)| {
             if !u.steady.c.is_now(turn) { return; }
+            if look { u.looked_at(&id, other); }
             match r { Ok(st) => u.song_in(st), Err((why, says)) => u.song_failed(why, &says) }
         });
     }
@@ -664,6 +744,7 @@ impl Ui {
             if self.steady.c.due(now()) { self.ask_song(false); self.say_waiting(); }
             self.song_bar();
         }
+        self.look_ahead();
         self.tell_ahead();
         if self.steady.wrote_at.is_none_or(|t| t.elapsed() >= WRITES) { self.keep_queue(); }
     }

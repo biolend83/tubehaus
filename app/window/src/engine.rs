@@ -59,6 +59,13 @@ static OUT: OnceLock<ureq::Agent> = OnceLock::new();
 /// grows with every change of what is kept
 static CHANGES: AtomicU64 = AtomicU64::new(1);
 
+/// where a line for the log goes
+pub static LOG: OnceLock<fn(&str)> = OnceLock::new();
+/// the thread that draws: what it waits for, the person waits for
+static DRAWS: OnceLock<std::thread::ThreadId> = OnceLock::new();
+pub fn draws_here() { let _ = DRAWS.set(std::thread::current().id()); }
+pub fn on_drawing() -> bool { DRAWS.get() == Some(&std::thread::current().id()) }
+
 pub fn start(s: Start) { let _ = START.set(s); }
 pub fn started() -> &'static Start { START.get_or_init(Start::default) }
 pub fn changed() { CHANGES.fetch_add(1, Ordering::Relaxed); }
@@ -132,6 +139,15 @@ const MOST: u64 = 256 << 20;
 
 /// Any status comes back with its body and what the server set as cookies; an error is only that nobody answered.
 fn ask(p: &Place, method: &str, path: &str, body: Option<&Value>, wait: Duration) -> Got<(u16, Vec<u8>, Vec<String>, String)> {
+    if !on_drawing() { return asked(p, method, path, body, wait); }
+    let began = std::time::Instant::now();
+    let r = asked(p, method, path, body, wait);
+    let took = began.elapsed().as_millis();
+    if took > 60 { crate::bridge::note(&format!("[window] stood still for {took} ms: {method} {}", path.split('?').next().unwrap_or(""))); }
+    r
+}
+
+fn asked(p: &Place, method: &str, path: &str, body: Option<&Value>, wait: Duration) -> Got<(u16, Vec<u8>, Vec<String>, String)> {
     let mut r = agent_for(&p.origin).request(method, &format!("{}{path}", p.origin)).timeout(wait);
     if let Some((k, v)) = p.who() { r = r.set(k, v); }
     let answer = match body { Some(b) => r.set("Content-Type", "application/json").send_string(&b.to_string()), None => r.call() };

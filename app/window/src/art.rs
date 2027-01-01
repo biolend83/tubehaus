@@ -48,38 +48,45 @@ pub(crate) fn tint(img: &Image) -> Color {
     Color::from_rgb_u8((c[0] * to) as u8, (c[1] * to) as u8, (c[2] * to) as u8)
 }
 
-/// The cover as its light on a wall: its colours run into each other, darker (lighter on a light screen), so words stay
-/// readable on it.
-pub(crate) fn glow(img: &Image, dark: bool) -> Image {
-    const N: usize = 5;
-    let Some(p) = img.to_rgba8() else { return Image::default() };
-    let (w, h, all) = (p.width() as usize, p.height() as usize, p.as_slice());
-    if w < N || h < N { return Image::default(); }
-    let mut few = [[[0f32; 3]; N]; N];
-    for (gy, row) in few.iter_mut().enumerate() { for (gx, to) in row.iter_mut().enumerate() {
-        let (x0, x1, y0, y1) = (gx * w / N, (gx + 1) * w / N, gy * h / N, (gy + 1) * h / N);
-        let mut n = 0f32;
-        for y in (y0..y1).step_by(((y1 - y0) / 12).max(1)) { for x in (x0..x1).step_by(((x1 - x0) / 12).max(1)) {
-            let c = all[y * w + x];
-            for (t, v) in to.iter_mut().zip([c.r, c.g, c.b]) { *t += f32::from(v); }
-            n += 1.0;
-        } }
-        for t in to.iter_mut() { *t /= n.max(1.0); }
-        // stronger than it is, then towards the room's own
-        let grey = (to[0] + to[1] + to[2]) / 3.0;
-        for t in to.iter_mut() { let v = (grey + (*t - grey) * 1.5).clamp(0.0, 255.0); *t = if dark { v.min(200.0) * 0.46 } else { 255.0 - (255.0 - v) * 0.36 }; }
-    } }
-    let soft = |t: f32| t * t * (3.0 - 2.0 * t);
-    made(96, 96, |x, y| {
-        let (fx, fy) = (x as f32 / 95.0 * (N - 1) as f32, y as f32 / 95.0 * (N - 1) as f32);
-        let (ix, iy) = ((fx as usize).min(N - 2), (fy as usize).min(N - 2));
-        let (tx, ty) = (soft(fx - ix as f32), soft(fy - iy as f32));
-        let c = |k: usize| {
-            let (a, b) = (few[iy][ix][k] * (1.0 - tx) + few[iy][ix + 1][k] * tx, few[iy + 1][ix][k] * (1.0 - tx) + few[iy + 1][ix + 1][k] * tx);
-            (a * (1.0 - ty) + b * ty) as u8
-        };
-        Rgba8Pixel { r: c(0), g: c(1), b: c(2), a: 255 }
-    })
+/// Up to three pictures in circles, the first in the middle and the others looking out behind it: for what makes itself.
+/// Round them it is clear, so a card's own colour is behind it.
+pub(crate) fn station(of: &[Option<Image>]) -> Option<Image> {
+    const W: u32 = 400;
+    const SPOTS: [(f32, f32, f32); 3] = [(200.0, 196.0, 124.0), (50.0, 204.0, 84.0), (350.0, 204.0, 84.0)];
+    let all: Vec<Option<Pixels>> = of.iter().take(3).map(|i| i.as_ref().and_then(Image::to_rgba8).filter(|p| p.width() > 0 && p.height() > 0)).collect();
+    all.first()?.as_ref()?;
+    // how much of this point a circle covers, its edge soft
+    let inside = |x: u32, y: u32, (cx, cy, r): (f32, f32, f32)| (r + 0.5 - (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy)).clamp(0.0, 1.0);
+    let colour = |p: &Pixels, x: u32, y: u32, (cx, cy, r): (f32, f32, f32)| {
+        let side = p.width().min(p.height());
+        let at = |v: f32, c: f32| (((v - (c - r)) / (2.0 * r)).clamp(0.0, 0.999) * side as f32) as u32;
+        let mut sum = [0u32; 3];
+        for (dx, dy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+            let (px, py) = ((p.width() - side) / 2 + at(x as f32 + dx, cx), (p.height() - side) / 2 + at(y as f32 + dy, cy));
+            let c = p.as_slice()[(py * p.width() + px) as usize];
+            for (s, v) in sum.iter_mut().zip([c.r, c.g, c.b]) { *s += u32::from(v); }
+        }
+        sum.map(|s| (s / 4) as u8)
+    };
+    Some(made(W, W, |x, y| {
+        let clear = Rgba8Pixel { r: 0, g: 0, b: 0, a: 0 };
+        // (a thin ring of the card's colour between the middle one and the others)
+        let gap = 1.0 - inside(x, y, (SPOTS[0].0, SPOTS[0].1, SPOTS[0].2 + 9.0));
+        for (k, p) in all.iter().enumerate() {
+            let much = inside(x, y, SPOTS[k]) * if k == 0 { 1.0 } else { gap };
+            let Some(p) = p.as_ref().filter(|_| much > 0.0) else { continue };
+            let [r, g, b] = colour(p, x, y, SPOTS[k]);
+            return Rgba8Pixel { r, g, b, a: (much * 255.0) as u8 };
+        }
+        clear
+    }))
+}
+
+/// A card's colour where it has no picture's: light, so dark words can be read on it, and always the same for the same one.
+pub(crate) fn pastel(id: &str) -> Color {
+    const ALL: [[u8; 3]; 8] = [[0x8F, 0xE8, 0xD8], [0xF7, 0xA6, 0xB6], [0xFF, 0xC2, 0x85], [0xB3, 0xC1, 0xFF], [0xF2, 0xDF, 0x74], [0xBF, 0xE6, 0x86], [0xDF, 0xB2, 0xF5], [0x97, 0xD5, 0xFA]];
+    let [r, g, b] = ALL[id.bytes().fold(7usize, |n, b| n.wrapping_mul(31).wrapping_add(b.into())) % ALL.len()];
+    Color::from_rgb_u8(r, g, b)
 }
 
 /// Four covers in one, each cut square.
@@ -140,7 +147,9 @@ mod tests {
         let p = all.to_rgba8().unwrap();
         assert_eq!((all.size().width, p.as_slice()[0].r, p.as_slice()[399].g, p.as_slice()[400 * 399].b), (400, 255, 255, 255));
         assert!(four(&[Image::default(), of[0].clone(), of[1].clone(), of[2].clone()]).is_none());
-        assert!(glow(&all, true).to_rgba8().unwrap().as_slice().iter().all(|c| c.r < 130));
+        // (the middle of it is the picture, a corner of it is clear)
+        let round = station(&[Some(all)]).unwrap().to_rgba8().unwrap();
+        assert_eq!((round.as_slice()[196 * 400 + 200].a, round.as_slice()[0].a), (255, 0));
         assert!(ems("아이유") > ems("IU") && ems("") > 0.0);
     }
 }

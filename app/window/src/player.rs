@@ -7,7 +7,7 @@
 //!
 //! Without the player feature (a build without FFmpeg) the same calls do nothing, so the screens still build.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -89,8 +89,14 @@ struct Shared {
     /// PROCESSOR, CARD or NOBODY; and a video (its serial, 0: none) whose pictures the card can't draw
     draws: AtomicU8,
     odd: AtomicU32,
-    /// the window was asked to be drawn, and hasn't been yet
+    /// the window was asked to be drawn, and hasn't been yet; when that was (milliseconds of this program)
     asked: AtomicBool,
+    asked_at: AtomicU64,
+    /// the window, as Windows names it (0: none, or another system)
+    window: AtomicIsize,
+    /// a picture of the processor's is on its way to the window; it is there, and the window is to be drawn
+    flying: AtomicBool,
+    placed: AtomicBool,
     /// paused by the person: opened again (another quality), it stays so
     paused: AtomicBool,
     /// one at a time: the person picks another video while this one is being opened again
@@ -113,6 +119,24 @@ impl Shared {
     fn draw_again(&self) {
         self.redraw.store(true, Ordering::Relaxed);
         self.bell.ring();
+    }
+    /// Draws the window now. What a program asks of its own window ordinarily (to be painted) Windows does last of all, after
+    /// every move of the mouse and every other message: with a pointer that moves a lot the video stood still. Sent from this
+    /// thread instead, it comes before all of them. It isn't waited for. false: not possible here, it is asked for as usual.
+    fn draw_now(&self) -> bool {
+        #[cfg(windows)]
+        {
+            use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SendNotifyMessageW, WM_PAINT};
+            let h = self.window.load(Ordering::Relaxed);
+            if h == 0 { return false; }
+            let h = HWND(h as *mut core::ffi::c_void);
+            unsafe { !IsIconic(h).as_bool() && SendNotifyMessageW(h, WM_PAINT, WPARAM(0), LPARAM(0)).is_ok() }
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
     }
     fn drawer(&self) -> u8 {
         let d = self.draws.load(Ordering::Relaxed);
@@ -157,7 +181,7 @@ impl Player {
     fn made(frame: impl Fn(Frame, u32) + Send + 'static, redraw: impl Fn() + Send + 'static, state: impl Fn(State) + Send + 'static, sound: bool) -> Player {
         let sh = Arc::new(Shared {
             view_w: AtomicI32::new(0), view_h: AtomicI32::new(0), fit: AtomicU8::new(0), draws: AtomicU8::new(if sound { NOBODY } else { PROCESSOR }), odd: AtomicU32::new(0),
-            asked: AtomicBool::new(false), paused: AtomicBool::new(false), bell: Box::leak(Box::<Bell>::default()), opening: Mutex::new(()), dar: AtomicI32::new(1778),
+            asked: AtomicBool::new(false), asked_at: AtomicU64::new(0), window: AtomicIsize::new(0), flying: AtomicBool::new(false), placed: AtomicBool::new(false), paused: AtomicBool::new(false), bell: Box::leak(Box::<Bell>::default()), opening: Mutex::new(()), dar: AtomicI32::new(1778),
             light: AtomicBool::new(false), redraw: AtomicBool::new(true), closing: AtomicBool::new(false),
             loaded: AtomicBool::new(false), serial: AtomicU32::new(0), sound,
         });
@@ -189,6 +213,16 @@ impl Player {
         let b = self.sh.view_h.swap(h, Ordering::Relaxed) != h;
         let c = self.sh.fit.swap(fit as u8, Ordering::Relaxed) != fit as u8;
         if a || b || c { self.sh.draw_again(); }
+    }
+
+    /// the window its pictures are in: they are drawn there without waiting in line
+    pub fn set_window(&self, h: Option<isize>) { self.sh.window.store(h.unwrap_or(0), Ordering::Relaxed); }
+
+    /// the processor's picture is in the window's hands
+    pub fn placed(&self) {
+        self.sh.flying.store(false, Ordering::Relaxed);
+        self.sh.placed.store(true, Ordering::Relaxed);
+        self.sh.bell.ring();
     }
 
     pub fn set_light(&self, on: bool) {
@@ -407,6 +441,16 @@ fn draw_size(sh: &Shared) -> Option<(i32, i32)> {
     Some((((w * s).round() as i32).max(2), ((h * s).round() as i32).max(2)))
 }
 
+/// pictures that waited too long to be drawn (the first ones are in the log), and all that came to the window
+static LATE: AtomicU32 = AtomicU32::new(0);
+pub static SHOWN: AtomicU64 = AtomicU64::new(0);
+
+/// milliseconds since this was first asked
+fn clock_ms() -> u64 {
+    static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    T0.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
 /// asked to be drawn and not drawn for so long: nobody sees the window (minimized, behind the lock screen)
 const UNSEEN: Duration = Duration::from_millis(300);
 
@@ -414,10 +458,11 @@ fn render_loop(sh: Arc<Shared>, imp: Arc<imp::Thp>, frame: impl Fn(Frame, u32), 
     let mut size = (0, 0);
     let gap = Duration::from_millis(1000 / 60);
     let mut last: Option<Instant> = None;
-    let (mut asked_at, mut told_at) = (Instant::now(), Instant::now());
+    let (mut asked_at, mut told_at, mut flew_at) = (Instant::now(), Instant::now(), Instant::now());
     while !sh.closing.load(Ordering::Relaxed) {
         let waiting = sh.asked.load(Ordering::Relaxed);
         sh.bell.wait(Duration::from_millis(if waiting { 25 } else { 100 }));
+        if sh.placed.swap(false, Ordering::Relaxed) { sh.draw_now(); }
         if !sh.loaded.load(Ordering::Relaxed) { continue; }
         let who = sh.drawer();
         if who == NOBODY {
@@ -430,13 +475,16 @@ fn render_loop(sh: Arc<Shared>, imp: Arc<imp::Thp>, frame: impl Fn(Frame, u32), 
             let now = Instant::now();
             if !sh.asked.swap(true, Ordering::Relaxed) {
                 (asked_at, told_at) = (now, now);
-                redraw();
+                sh.asked_at.store(clock_ms(), Ordering::Relaxed);
+                if !sh.draw_now() { redraw(); }
             } else if now - asked_at > UNSEEN {
                 imp.advance();
                 if now - told_at > Duration::from_secs(1) { told_at = now; redraw(); }
             }
             continue;
         }
+        // (one at a time: a window slower than the video would have a longer and longer line of them)
+        if sh.flying.load(Ordering::Relaxed) && flew_at.elapsed() < UNSEEN { continue; }
         let serial = sh.serial.load(Ordering::Relaxed);
         let (vw, vh, dar) = imp.video_size();
         let dar = if dar > 0.0 { dar } else if vw > 0 && vh > 0 { vw as f32 / vh as f32 } else { 0.0 };
@@ -452,6 +500,8 @@ fn render_loop(sh: Arc<Shared>, imp: Arc<imp::Thp>, frame: impl Fn(Frame, u32), 
             last = Some(Instant::now());
             // the fourth byte is unused by thplay: opaque
             for a in px.iter_mut().skip(3).step_by(4) { *a = 255; }
+            flew_at = Instant::now();
+            sh.flying.store(true, Ordering::Relaxed);
             frame(f, serial);
         }
     }
@@ -488,8 +538,18 @@ impl Source {
     }
     /// the window is about to be drawn: whether it is the card's to draw a picture
     pub fn begin(&self) -> bool {
-        self.sh.asked.store(false, Ordering::Relaxed);
+        // (longer than the eye lets pass: a word about it. Longer still, and nobody saw the window)
+        if self.sh.asked.load(Ordering::Relaxed) {
+            let late = clock_ms().saturating_sub(self.sh.asked_at.swap(u64::MAX, Ordering::Relaxed));
+            if (120..3000).contains(&late) && LATE.fetch_add(1, Ordering::Relaxed) < 40 { crate::bridge::note(&format!("[window] a picture waited {late} ms to be drawn")); }
+        }
         self.sh.loaded.load(Ordering::Relaxed) && self.sh.drawer() == CARD
+    }
+    /// The window is drawn. The next picture may come once everything that waited in line before this moment had its turn:
+    /// however slow the drawing, the keys and the buttons are heard.
+    pub fn end(&self) {
+        let sh = self.sh.clone();
+        let _ = slint::invoke_from_event_loop(move || { sh.asked.store(false, Ordering::Relaxed); sh.bell.ring(); });
     }
     pub fn serial(&self) -> u32 { self.sh.serial.load(Ordering::Relaxed) }
     /// something other than the picture changed (its size, what Picture is set to)
@@ -516,6 +576,8 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
     awake.dark = sh.sound;
     while !sh.closing.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));
+        #[cfg(feature = "player")]
+        for s in thplay::player::told() { crate::bridge::note(&s); }
         if !sh.loaded.load(Ordering::Relaxed) { awake.set(false); continue; }
         let serial = sh.serial.load(Ordering::Relaxed);
         let x = imp.state();
@@ -525,6 +587,7 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
             let mut c = cur.lock().unwrap();
             let Some(s) = c.stream.clone() else { continue };
             if let Some(e) = &err { eprintln!("thplay: {}: {e}", s.id); }
+            if let Some(e) = err.as_ref().filter(|_| c.state.error.is_none()) { crate::bridge::note(&format!("[player] {} failed at {} s: {e}", s.id, x.pos_ms / 1000)); }
             let playing = x.playing && !x.paused && !x.ended;
             // standing still while it should play
             let now = Instant::now();
