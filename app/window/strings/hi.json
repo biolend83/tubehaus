@@ -1399,5 +1399,10 @@
 "Viewport": "दृश्य क्षेत्र",
 "Reset zoom": "ज़ूम रीसेट करें",
 "Pull up to move finer": "ज़्यादा बारीकी के लिए ऊपर खींचें",
-"Reduced": "कम"
+"Reduced": "कम",
+"Drawn by": "चित्रण",
+"Processor": "प्रोसेसर",
+"Graphics card": "ग्राफ़िक्स कार्ड",
+"Graphics card (copied)": "ग्राफ़िक्स कार्ड (कॉपी)",
+"Sound dropouts": "ध्वनि रुकावटें"
 }

@@ -34,7 +34,7 @@ export component OsdPill inherits Rectangle {
     border-radius: 22px;
     background: #000000B3;
     opacity: on ? 1 : 0;
-    visible: opacity > 0;
+    visible: self.opacity > 0;
     animate opacity { duration: 160ms * Theme.motion; }
     changed tick => { self.on = true; gone.running = false; gone.running = true; }
     gone := Timer { interval: 1100ms; running: false; triggered => { root.on = false; self.running = false; } }

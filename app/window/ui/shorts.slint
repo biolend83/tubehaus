@@ -65,8 +65,8 @@ export component ShortsPage inherits FocusScope {
             clip: true;
             background: black;
             init => { Player.view-w = self.width; Player.view-h = self.height; }
-            changed width => { Player.view-w = self.width; }
-            changed height => { Player.view-h = self.height; }
+            changed width => { Player.view-w = self.width; Player.view-moved(); }
+            changed height => { Player.view-h = self.height; Player.view-moved(); }
             Image { source: Player.picture; width: 100%; height: 100%; image-fit: cover; }
             if Player.buffering || Shorts.loading: Spinner { size: 48px; color: white; }
             if !Player.playing && !Player.buffering && !Shorts.loading && Shorts.error == "": Rectangle {

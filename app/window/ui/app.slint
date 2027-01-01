@@ -259,8 +259,8 @@ component SmallPicture inherits Rectangle {
     property <bool> shown: moved || !Player.playing || keys.busy || bar.has-hover;
     background: black;
     init => { Player.view-w = self.width; Player.view-h = self.height; }
-    changed width => { Player.view-w = self.width; }
-    changed height => { Player.view-h = self.height; }
+    changed width => { Player.view-w = self.width; Player.view-moved(); }
+    changed height => { Player.view-h = self.height; Player.view-moved(); }
     Image { source: Player.picture; width: 100%; height: 100%; image-fit: contain; }
     Timer { interval: 2200ms; running: root.moved; triggered => { root.moved = false; } }
     TouchArea {
@@ -323,7 +323,7 @@ component FloatingPlayer inherits Rectangle {
             clip: true;
             // drawn at this width (the height follows from the picture's shape, so none is asked for)
             init => { Player.view-w = self.width; Player.view-h = self.width * 4; }
-            changed width => { Player.view-w = self.width; Player.view-h = self.width * 4; }
+            changed width => { Player.view-w = self.width; Player.view-h = self.width * 4; Player.view-moved(); }
             Image {
                 source: !Player.has-picture ? Mini.cover : Player.picture;
                 width: 100%; height: 100%;

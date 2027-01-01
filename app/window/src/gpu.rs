@@ -1,10 +1,15 @@
 //! The video drawn by the graphics card. Slint draws the window with OpenGL and says when it is about to: then the picture
-//! due is uploaded as the decoder left it (brightness and colour differences apart), and a small program on the card turns
+//! due is taken as the decoder left it (brightness and colour differences apart; on Windows it doesn't even leave the card,
+//! passage.rs, elsewhere and where that can't be it is uploaded), and a small program on the card turns
 //! it into red, green and blue, scales it to the size it is shown at, presses HDR into an ordinary screen's range and does
 //! what Picture is set to. It lands in a texture that Slint shows like any other picture.
 //!
 //! Without OpenGL 3 (or OpenGL ES 3), with Slint's software renderer, or for a kind of picture this doesn't know, the
 //! processor does it (player.rs, `render_loop`), as it does with TUBEHAUS_NO_GPU set.
+use std::ffi::{c_void, CStr};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::time::Instant;
+
 use glow::HasContext;
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 use thplay::picture::PictureParams;
@@ -13,6 +18,42 @@ use thplay::tonemap::Curve;
 
 use crate::player::Source;
 use crate::{AppWindow, Player};
+
+/// How the last picture came to the window, for the statistics and the self-test.
+static HOW: AtomicU8 = AtomicU8::new(0);
+pub fn how() -> &'static str { ["processor", "card, by way of the memory", "card"][HOW.load(Ordering::Relaxed).min(2) as usize] }
+/// The time it took to get a picture ready to be drawn (the last thousand together), in microseconds, how many, and the longest one.
+static TOOK: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+pub fn took() -> [u64; 3] { [0, 1, 2].map(|i| TOOK[i].load(Ordering::Relaxed)) }
+
+/// How a window's pictures reach the screen. Waiting for the screen each time holds up everything else this thread does, and
+/// with two windows twice: Windows puts windows together by itself, without tearing. Only a window alone on the screen waits.
+pub struct Pace { set: Option<unsafe extern "system" fn(i32) -> i32>, now: i32 }
+
+impl Pace {
+    pub fn new(get: &dyn Fn(&CStr) -> *const c_void) -> Pace {
+        let p = if cfg!(windows) { get(c"wglSwapIntervalEXT") } else { std::ptr::null() };
+        // (the address of a function of exactly this kind)
+        let set = (!p.is_null()).then(|| unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn(i32) -> i32>(p) });
+        Pace { set, now: -1 }
+    }
+    pub fn keep(&mut self, alone: bool) {
+        let want = alone as i32;
+        if self.now == want { return; }
+        self.now = want;
+        if let Some(f) = self.set { unsafe { f(want) }; }
+    }
+}
+
+/// The same for a window without a video.
+pub fn pace(w: &slint::Window) {
+    let mut pace: Option<Pace> = None;
+    let _ = w.set_rendering_notifier(move |state, api| match state {
+        RenderingState::RenderingSetup => if let GraphicsAPI::NativeOpenGL { get_proc_address, .. } = api { pace = Some(Pace::new(get_proc_address)); },
+        RenderingState::BeforeRendering => if let Some(p) = pace.as_mut() { p.keep(false); },
+        _ => {}
+    });
+}
 
 const CORNERS: &str = r#"
 out vec2 v_at;
@@ -36,7 +77,7 @@ uniform vec2 u_ratio;   // the video's pixels to one drawn
 uniform float u_scale;
 uniform vec3 u_offset;
 uniform mat3 u_matrix;
-uniform int u_apart;    // the two differences in planes of their own
+uniform int u_apart;    // the two differences in planes of their own (1), or everything in one (2)
 uniform int u_hdr;      // 0 none, 1 PQ, 2 HLG
 uniform int u_light;    // Lower processor use: the quickest scaling
 uniform vec4 u_tone;    // brightness, contrast, 1 / gamma, saturation
@@ -116,7 +157,7 @@ void main() {
     }
     // the differences lie on the left one of each two pixels
     vec2 c = vec2(v_at.x + 0.25 / u_csize.x, v_at.y);
-    vec2 uv = u_apart == 1 ? vec2(texture(u_u, c).r, texture(u_v, c).r) : texture(u_u, c).rg;
+    vec2 uv = u_apart == 2 ? texture(u_y, v_at).gb : u_apart == 1 ? vec2(texture(u_u, c).r, texture(u_v, c).r) : texture(u_u, c).rg;
     vec3 rgb = u_matrix * (vec3(y, uv) * u_scale - u_offset);
     if (u_hdr != 0) rgb = ordinary(clamp(rgb, 0.0, 1.0));
     rgb = pow(clamp((clamp(rgb, 0.0, 1.0) - 0.5) * u_tone.y + 0.5 + u_tone.x, 0.0, 1.0), vec3(u_tone.z));
@@ -149,6 +190,10 @@ struct Art {
     /// the picture's number that was drawn last, and the video it was of
     count: u64,
     serial: Option<u32>,
+    pace: Pace,
+    /// from the decoder's card to the window
+    #[cfg(windows)]
+    passage: Option<crate::passage::Passage>,
 }
 
 /// What Slint's renderer has set, to give it back untouched.
@@ -232,7 +277,7 @@ unsafe fn program(gl: &glow::Context, head: &str) -> Result<glow::NativeProgram,
     Ok(p)
 } }
 
-unsafe fn texture(gl: &glow::Context) -> Result<glow::NativeTexture, String> { unsafe {
+pub unsafe fn texture(gl: &glow::Context) -> Result<glow::NativeTexture, String> { unsafe {
     let t = gl.create_texture()?;
     gl.bind_texture(glow::TEXTURE_2D, Some(t));
     for (k, v) in [(glow::TEXTURE_MIN_FILTER, glow::LINEAR), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] {
@@ -242,7 +287,7 @@ unsafe fn texture(gl: &glow::Context) -> Result<glow::NativeTexture, String> { u
 } }
 
 impl Art {
-    unsafe fn new(gl: glow::Context) -> Result<Art, String> { unsafe {
+    unsafe fn new(gl: glow::Context, get: &dyn Fn(&CStr) -> *const c_void) -> Result<Art, String> { unsafe {
         let v = gl.version();
         let (major, minor, es) = (v.major, v.minor, v.is_embedded);
         if major < 3 { return Err(format!("OpenGL {major}.{minor} is too old")); }
@@ -254,7 +299,14 @@ impl Art {
         let vao = gl.create_vertex_array()?;
         let fbo = gl.create_framebuffer()?;
         let at = NAMES.iter().map(|n| if n.is_empty() { None } else { gl.get_uniform_location(program, n) }).collect();
-        Ok(Art { gl, program, vao, fbo, at, sheets: [None, None, None], shown: None, old: vec![], deep, most, count: 0, serial: None })
+        #[cfg(windows)]
+        let passage = if std::env::var_os("TUBEHAUS_COPY").is_some() { None } else { crate::passage::Passage::new(get) };
+        #[cfg(windows)]
+        thplay::planes::set_stays(passage.is_some());
+        let pace = Pace::new(get);
+        crate::bridge::note(&format!("graphics card: OpenGL {major}.{minor}{}, {}", if es { " ES" } else { "" }, gl.get_parameter_string(glow::RENDERER)));
+        Ok(Art { gl, program, vao, fbo, at, sheets: [None, None, None], shown: None, old: vec![], deep, most, count: 0, serial: None, pace,
+            #[cfg(windows)] passage })
     } }
 
     fn u(&self, name: &str) -> Option<&glow::NativeUniformLocation> { NAMES.iter().position(|n| *n == name).and_then(|i| self.at[i].as_ref()) }
@@ -294,7 +346,13 @@ impl Art {
 
     /// draws [p] at [w]x[h]; true when what the window shows is another texture than before
     unsafe fn draw(&mut self, p: &Planes, look: PictureParams, light: bool, w: i32, h: i32, new: bool) -> Result<bool, String> { unsafe {
-        if new { self.upload(p)?; }
+        match &p.card {
+            #[cfg(windows)]
+            Some(c) => if new { self.passage.as_mut().ok_or("no way from the decoder")?.bring(&self.gl, p, c)?; },
+            #[cfg(not(windows))]
+            Some(_) => return Err("no way from the decoder".into()),
+            None => if new { self.upload(p)?; },
+        }
         let fits = self.shown.as_ref().is_some_and(|s| (s.w, s.h) == (w, h));
         if !fits {
             self.gl.active_texture(glow::TEXTURE0);
@@ -313,7 +371,7 @@ impl Art {
         gl.bind_vertex_array(Some(self.vao));
         for i in 0..3 {
             gl.active_texture(glow::TEXTURE0 + i as u32);
-            gl.bind_texture(glow::TEXTURE_2D, self.sheets[i].as_ref().filter(|_| i < p.count).map(|s| s.t));
+            gl.bind_texture(glow::TEXTURE_2D, self.sheets[i].as_ref().filter(|_| i < p.count && p.card.is_none()).map(|s| s.t));
             gl.uniform_1_i32(self.at[i].as_ref(), i as i32);
         }
         gl.uniform_2_f32(self.u("u_size"), p.w as f32, p.h as f32);
@@ -323,12 +381,22 @@ impl Art {
         gl.uniform_1_f32(self.u("u_scale"), c.scale);
         gl.uniform_3_f32(self.u("u_offset"), c.offset[0], c.offset[1], c.offset[2]);
         gl.uniform_matrix_3_f32_slice(self.u("u_matrix"), false, &c.matrix);
-        gl.uniform_1_i32(self.u("u_apart"), (p.count == 3) as i32);
+        gl.uniform_1_i32(self.u("u_apart"), if p.card.is_some() { 2 } else { (p.count == 3) as i32 });
         gl.uniform_1_i32(self.u("u_hdr"), match p.hdr { None => 0, Some(Curve::Pq) => 1, Some(Curve::Hlg) => 2 });
         gl.uniform_1_i32(self.u("u_light"), light as i32);
         // the ranges of thplay's picture.rs
         gl.uniform_4_f32(self.u("u_tone"), look.brightness as f32 / 100.0 * 0.3, 1.0 + look.contrast as f32 / 100.0 * 0.6, 2f32.powf(-look.gamma as f32 / 100.0), 1.0 + look.saturation as f32 / 100.0);
         gl.uniform_1_f32(self.u("u_sharp"), look.sharpness as f32 / 100.0 * 1.5);
+        #[cfg(windows)]
+        if p.card.is_some() {
+            self.passage.as_ref().ok_or("no way from the decoder")?.with(|t| {
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(glow::TEXTURE_2D, Some(t));
+                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                gl.bind_texture(glow::TEXTURE_2D, None);
+            })?;
+            return Ok(!fits);
+        }
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
         Ok(!fits)
     } }
@@ -336,11 +404,16 @@ impl Art {
     /// the window is about to be drawn
     fn before(&mut self, src: &Source, w: &AppWindow) {
         for t in self.old.drain(..) { unsafe { self.gl.delete_texture(t) } }
+        self.pace.keep(w.window().is_fullscreen());
         if !src.begin() { return; }
+        // (the view as it is now: a window made larger shows its picture as large at once)
+        let (vw, vh, fit) = crate::watch::view_of(w);
+        src.view(vw, vh, fit);
+        let began = Instant::now();
         let serial = src.serial();
         let forced = src.forced();
         let done = src.picture(|p, look, count| {
-            let Some(p) = p.filter(|p| (self.deep || !p.deep) && p.w <= self.most && p.h <= self.most) else { return Err("a kind of picture for the processor".to_string()) };
+            let Some(p) = p.filter(|p| (self.deep || !p.deep || p.card.is_some()) && p.w <= self.most && p.h <= self.most) else { return Err("a kind of picture for the processor".to_string()) };
             let Some((ow, oh)) = src.fitted(p.dar) else { return Ok(None) };
             let (ow, oh) = (ow.min(self.most), oh.min(self.most));
             let (new, other) = (count != self.count || self.serial != Some(serial), self.serial != Some(serial));
@@ -348,7 +421,23 @@ impl Art {
             let kept = unsafe { Kept::of(&self.gl) };
             let r = unsafe { self.draw(p, look, src.light(), ow, oh, new) };
             unsafe { kept.back(&self.gl) };
-            let changed = r?;
+            let changed = match r {
+                Ok(x) => x,
+                // it comes by way of the memory from now on: this one too, the next time the window is drawn
+                Err(e) if p.card.is_some() => {
+                    crate::bridge::note(&format!("graphics card: {e}; copied instead"));
+                    thplay::planes::set_stays(false);
+                    self.serial = None;
+                    src.again();
+                    return Ok(None);
+                }
+                Err(e) => return Err(e),
+            };
+            HOW.store(if p.card.is_some() { 2 } else { 1 }, Ordering::Relaxed);
+            if TOOK[1].fetch_add(1, Ordering::Relaxed) >= 1000 { for t in &TOOK { t.store(0, Ordering::Relaxed); } }
+            let us = began.elapsed().as_micros() as u64;
+            TOOK[0].fetch_add(us, Ordering::Relaxed);
+            TOOK[2].fetch_max(us, Ordering::Relaxed);
             (self.count, self.serial) = (count, Some(serial));
             Ok(Some(changed || other))
         });
@@ -364,7 +453,11 @@ impl Art {
         }
     }
 
-    fn end(self) {
+    fn end(mut self) {
+        #[cfg(windows)]
+        if let Some(mut p) = self.passage.take() { thplay::planes::set_stays(false); unsafe { p.end(&self.gl) }; }
+        #[cfg(not(windows))]
+        let _ = &mut self;
         let gl = &self.gl;
         unsafe {
             for t in self.old.iter().copied().chain(self.sheets.iter().flatten().map(|s| s.t)).chain(self.shown.iter().map(|s| s.t)) { gl.delete_texture(t); }
@@ -386,7 +479,7 @@ pub fn attach(w: &AppWindow, src: Source) {
             if let Some(w) = weak.upgrade() { w.global::<Player>().set_picture(slint::Image::default()); }
             let GraphicsAPI::NativeOpenGL { get_proc_address, .. } = api else { return };
             let gl = unsafe { glow::Context::from_loader_function_cstr(|name| get_proc_address(name)) };
-            match unsafe { Art::new(gl) } {
+            match unsafe { Art::new(gl, get_proc_address) } {
                 Ok(a) => { art = Some(a); src.card(true); }
                 Err(e) => { crate::bridge::note(&format!("graphics card: {e}")); src.card(false); }
             }

@@ -14,6 +14,7 @@ pub mod sabr;
 #[cfg(feature = "ffmpeg")] pub mod input;
 #[cfg(feature = "ffmpeg")] pub mod io;
 #[cfg(feature = "ffmpeg")] pub mod player;
+pub mod prio;
 #[cfg(feature = "ffmpeg")] pub mod queue;
 #[cfg(feature = "ffmpeg")] pub mod video;
 
@@ -58,6 +59,8 @@ mod capi {
         pub passed_frames: i64,
         /// the graphics card decodes
         pub hw_decoding: c_int,
+        /// how often the sound device had nothing to play in the middle of it
+        pub dry: i64,
     }
 
     fn guard<T>(dflt: T, f: impl FnOnce() -> T) -> T { catch_unwind(AssertUnwindSafe(f)).unwrap_or(dflt) }
@@ -163,6 +166,11 @@ mod capi {
         if let Some(pl) = player(p) { *pl.shared.limits.lock().unwrap() = (ahead_secs.clamp(2.0, 3600.0), (max_bytes.max(4 << 20)) as usize); }
     }
 
+    /// 1: for songs. More sound is kept ready for the device, so nothing the computer does in between is heard; a change of the
+    /// speed or the equalizer is heard a little later
+    #[no_mangle]
+    pub unsafe extern "C" fn thp_set_steady(p: *mut Player, on: c_int) { if let Some(pl) = player(p) { pl.out.set_steady(on != 0) } }
+
     #[no_mangle]
     pub extern "C" fn thp_audio_devices() -> *mut c_char { guard(null_mut(), || out_str(crate::audio::devices_json())) }
 
@@ -192,6 +200,7 @@ mod capi {
             o.late_frames = s.late.load(Ordering::Relaxed) as i64;
             o.passed_frames = s.frames.passed.load(Ordering::Relaxed) as i64;
             o.hw_decoding = s.hw_on.load(Ordering::Relaxed) as c_int;
+            o.dry = pl.out.dry.load(Ordering::Relaxed) as i64;
             o.dur_ms = (info.duration * 1000.0) as i64;
             o.pos_ms = (s.pos() * 1000.0) as i64;
             o.buffered_ms = if info.opened { (s.buffered() * 1000.0) as i64 } else { 0 };

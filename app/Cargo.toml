@@ -46,6 +46,9 @@ codegen-units = 1
 # (a panic ends the one question it happened in, not the program: so no panic = "abort")
 strip = true
 
+# (the window and what it is made of)
+[profile.release.package.tubehaus-window]
+opt-level = 2
 # (pictures are drawn sixty times a second)
 [profile.release.package.thplay]
 opt-level = 3

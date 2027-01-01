@@ -1399,5 +1399,10 @@
 "Viewport": "প্রদর্শন এলাকা",
 "Reset zoom": "জুম রিসেট করুন",
 "Pull up to move finer": "আরও সূক্ষ্মভাবে সরাতে উপরে টানুন",
-"Reduced": "কম"
+"Reduced": "কম",
+"Drawn by": "আঁকছে",
+"Processor": "প্রসেসর",
+"Graphics card": "গ্রাফিক্স কার্ড",
+"Graphics card (copied)": "গ্রাফিক্স কার্ড (কপি)",
+"Sound dropouts": "শব্দ বিচ্ছিন্নতা"
 }

@@ -1399,5 +1399,10 @@
 "Viewport": "表示サイズ",
 "Reset zoom": "拡大をリセット",
 "Pull up to move finer": "上に引くと細かく動かせます",
-"Reduced": "控えめ"
+"Reduced": "控えめ",
+"Drawn by": "描画",
+"Processor": "プロセッサ",
+"Graphics card": "グラフィックカード",
+"Graphics card (copied)": "グラフィックカード (コピー)",
+"Sound dropouts": "音の途切れ"
 }

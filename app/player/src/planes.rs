@@ -3,6 +3,30 @@
 //! the processor does otherwise ([crate::video::Scaler]).
 
 use crate::tonemap::Curve;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The window can take pictures from the graphics card that decoded them (../window/src/passage.rs): then they stay there,
+/// and aren't copied to the computer's memory and back.
+static STAYS: AtomicBool = AtomicBool::new(false);
+pub fn set_stays(on: bool) { STAYS.store(on, Ordering::Relaxed); }
+pub fn stays() -> bool { STAYS.load(Ordering::Relaxed) }
+
+/// A picture where the card left it (Windows, Direct3D 11): one of a row of textures, and the card's own things. They are
+/// there for as long as the picture is.
+#[derive(Clone, Copy, Debug)]
+pub struct OnCard {
+    pub device: *mut c_void,
+    pub context: *mut c_void,
+    pub texture: *mut c_void,
+    pub index: u32,
+    /// the card's numbers times this are 0..1 of what the bits can hold
+    pub factor: f32,
+    /// only one may speak to the card at a time: between these two
+    pub lock: unsafe extern "C" fn(*mut c_void),
+    pub unlock: unsafe extern "C" fn(*mut c_void),
+    pub key: *mut c_void,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Plane {
@@ -31,6 +55,8 @@ pub struct Planes {
     pub count: usize,
     pub colour: Colour,
     pub hdr: Option<Curve>,
+    /// still on the card: then the planes have sizes and nothing in them, and [colour] is for what [OnCard::factor] makes
+    pub card: Option<OnCard>,
 }
 
 /// rgb = matrix * (yuv * scale - offset), the numbers read as 0..1 of what a byte (or two) can hold

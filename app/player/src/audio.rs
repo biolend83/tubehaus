@@ -12,8 +12,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// output seconds kept waiting for the device: small, so a change of speed or sound is heard soon
+/// output seconds kept waiting for the device: small, so a change of speed or sound is heard soon; and for songs
 const AHEAD: f64 = 0.25;
+const AHEAD_STEADY: f64 = 0.9;
+/// what the device itself holds (Windows; elsewhere it is the system's choice)
+const HELD: f64 = 0.05;
+const HELD_STEADY: f64 = 0.09;
 /// so long without anything to play, and the device rests
 const REST: Duration = Duration::from_secs(4);
 /// output seconds gathered before sound starts (or starts again after running dry)
@@ -48,6 +52,12 @@ pub struct AudioOut {
     pub rate: AtomicU32,
     pub ok: AtomicBool,
     pub failed: AtomicBool,
+    /// for songs: more is kept ready
+    steady: AtomicBool,
+    /// how often there was nothing to play in the middle of it
+    pub dry: AtomicU64,
+    /// how loud the last sample was played: from there it goes to where it should be, without a click
+    gain: AtomicU32,
     paused: AtomicBool,
     /// the device rests: nothing is asked for until there is something to play again
     resting: AtomicBool,
@@ -69,6 +79,9 @@ impl AudioOut {
             rate: AtomicU32::new(0),
             ok: AtomicBool::new(false),
             failed: AtomicBool::new(false),
+            steady: AtomicBool::new(false),
+            dry: AtomicU64::new(0),
+            gain: AtomicU32::new(0),
             paused: AtomicBool::new(false),
             resting: AtomicBool::new(false),
             volume: AtomicU32::new(1f32.to_bits()),
@@ -78,6 +91,8 @@ impl AudioOut {
             err: AtomicBool::new(false),
             quit: AtomicBool::new(false),
         });
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(crate::prio::never_slowed);
         let m = me.clone();
         std::thread::Builder::new().name("thplay-out".into()).spawn(move || m.run()).ok();
         me
@@ -92,6 +107,8 @@ impl AudioOut {
     /// something is to be heard now, or in a moment
     fn wanted(&self, st: &OutState) -> bool { !self.paused.load(Ordering::Relaxed) && !st.chunks.is_empty() }
     pub fn set_muted(&self, m: bool) { self.muted.store(m, Ordering::Relaxed) }
+    pub fn set_steady(&self, on: bool) { if self.steady.swap(on, Ordering::Relaxed) != on { self.dev_ver.fetch_add(1, Ordering::Relaxed); } }
+    fn ahead(&self) -> f64 { if self.steady.load(Ordering::Relaxed) { AHEAD_STEADY } else { AHEAD } }
     pub fn set_device(&self, name: Option<String>) {
         *self.device.lock().unwrap() = name;
         self.dev_ver.fetch_add(1, Ordering::Relaxed);
@@ -126,7 +143,7 @@ impl AudioOut {
         loop {
             if stop() || st.gen != c.gen || self.quit.load(Ordering::Relaxed) { return false; }
             if self.failed.load(Ordering::Relaxed) { return true; }
-            if st.queued < AHEAD { break; }
+            if st.queued < self.ahead() { break; }
             st = self.cv.wait_timeout(st, Duration::from_millis(20)).unwrap().0;
         }
         st.queued += secs;
@@ -139,12 +156,16 @@ impl AudioOut {
     /// the device asks for [out] (stereo); [lat]: seconds until what is written now is heard
     fn fill(&self, out: &mut [f32], rate: u32, lat: f64) {
         out.iter_mut().for_each(|x| *x = 0.0);
+        let was = f32::from_bits(self.gain.load(Ordering::Relaxed));
+        let paused = self.paused.load(Ordering::Relaxed);
+        // (paused: one last piece, that fades out)
+        if paused && was == 0.0 { return; }
         let mut st = self.st.lock().unwrap();
-        if self.paused.load(Ordering::Relaxed) { return; }
         if !st.primed {
             // waiting for sound after running dry: the time waits too
             drop(st);
-            self.clock.audio_stall();
+            self.gain.store(0, Ordering::Relaxed);
+            if !paused { self.clock.audio_stall(); }
             return;
         }
         let mut first: Option<(f64, f64)> = None;
@@ -170,16 +191,24 @@ impl AudioOut {
         if i < out.len() && !st.eof {
             // ran dry: wait for a little again
             st.primed = false;
+            self.dry.fetch_add(1, Ordering::Relaxed);
         }
         drop(st);
         self.cv.notify_all();
         match first {
+            _ if paused => {}
             Some((pts, tempo)) => self.clock.audio_tick(pts - lat * tempo, tempo),
             None => self.clock.audio_stall(),
         }
-        let v = if self.muted.load(Ordering::Relaxed) { 0.0 } else { f32::from_bits(self.volume.load(Ordering::Relaxed)) };
-        if v != 1.0 { out.iter_mut().for_each(|x| *x *= v); }
-        out.iter_mut().for_each(|x| *x = x.clamp(-1.0, 1.0));
+        let v = if paused || self.muted.load(Ordering::Relaxed) { 0.0 } else { f32::from_bits(self.volume.load(Ordering::Relaxed)) };
+        self.gain.store(v.to_bits(), Ordering::Relaxed);
+        // at most 10 ms of the way from one loudness to another
+        let way = (rate as usize / 100).min(out.len() / 2).max(1);
+        for (n, x) in out.chunks_exact_mut(2).enumerate() {
+            let g = if n < way { was + (v - was) * (n + 1) as f32 / way as f32 } else { v };
+            x[0] = (x[0] * g).clamp(-1.0, 1.0);
+            x[1] = (x[1] * g).clamp(-1.0, 1.0);
+        }
     }
 
     fn run(self: Arc<Self>) {
@@ -250,13 +279,18 @@ impl AudioOut {
         let sup = dev.default_output_config().map_err(|e| e.to_string())?;
         let cfg: cpal::StreamConfig = sup.config();
         let rate = cfg.sample_rate.0;
-        let s = match sup.sample_format() {
-            cpal::SampleFormat::F32 => self.build::<f32>(dev, &cfg),
-            cpal::SampleFormat::I16 => self.build::<i16>(dev, &cfg),
-            cpal::SampleFormat::U16 => self.build::<u16>(dev, &cfg),
-            cpal::SampleFormat::I32 => self.build::<i32>(dev, &cfg),
+        let go = |cfg: &cpal::StreamConfig| match sup.sample_format() {
+            cpal::SampleFormat::F32 => self.clone().build::<f32>(dev, cfg),
+            cpal::SampleFormat::I16 => self.clone().build::<i16>(dev, cfg),
+            cpal::SampleFormat::U16 => self.clone().build::<u16>(dev, cfg),
+            cpal::SampleFormat::I32 => self.clone().build::<i32>(dev, cfg),
             f => Err(format!("sample format {f}")),
-        }?;
+        };
+        // (left to itself Windows holds 20 ms: too little when the computer is busy)
+        let held = if self.steady.load(Ordering::Relaxed) { HELD_STEADY } else { HELD };
+        let more = cpal::StreamConfig { buffer_size: cpal::BufferSize::Fixed((rate as f64 * held) as u32), ..cfg.clone() };
+        let s = if cfg!(windows) { go(&more).or_else(|_| go(&cfg)) } else { go(&cfg) };
+        let s = s?;
         s.play().map_err(|e| e.to_string())?;
         Ok((s, rate))
     }
@@ -267,13 +301,19 @@ impl AudioOut {
         let me = self.clone();
         let me2 = self;
         let mut scratch: Vec<f32> = Vec::new();
+        // the most it ever asked for at once: all it holds
+        let mut whole = 0usize;
+        let mut raised = false;
         dev.build_output_stream(
             cfg,
             move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+                if !raised { raised = true; crate::prio::sound(); }
                 let frames = data.len() / ch;
+                whole = whole.max(frames);
                 scratch.resize(frames * 2, 0.0);
                 let ts = info.timestamp();
-                let lat = ts.playback.duration_since(&ts.callback).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                // (on Windows cpal says how much it asks for, not how much is played before it)
+                let lat = if cfg!(windows) { (whole - frames) as f64 / rate as f64 + 0.01 } else { ts.playback.duration_since(&ts.callback).map(|d| d.as_secs_f64()).unwrap_or(0.0) };
                 me.fill(&mut scratch, rate, lat);
                 for (i, fr) in data.chunks_mut(ch).enumerate() {
                     let (l, r) = (scratch[i * 2], scratch[i * 2 + 1]);
@@ -460,6 +500,7 @@ impl Drop for ADec {
 
 /// decodes the session's sound packets until it stops; a stream that can't be decoded is read and dropped
 pub fn audio_loop(s: Arc<Session>, params: Params, tb: sys::AVRational, gen: u64, skip: f64) {
+    crate::prio::high();
     let ctx = unsafe {
         let codec = sys::avcodec_find_decoder((*params.0).codec_id);
         if codec.is_null() { null_mut() } else {

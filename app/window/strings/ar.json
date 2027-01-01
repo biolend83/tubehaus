@@ -1506,5 +1506,10 @@
 "Viewport": "مساحة العرض",
 "Reset zoom": "إعادة ضبط التكبير",
 "Pull up to move finer": "اسحب لأعلى لتحريك أدق",
-"Reduced": "مخفّف"
+"Reduced": "مخفّف",
+"Drawn by": "الرسم بواسطة",
+"Processor": "المعالج",
+"Graphics card": "بطاقة الرسوميات",
+"Graphics card (copied)": "بطاقة الرسوميات (نسخ)",
+"Sound dropouts": "انقطاعات الصوت"
 }

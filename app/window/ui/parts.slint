@@ -597,7 +597,9 @@ export component Bones inherits Rectangle {
     in property <length> cell;
     in property <length> thumb: 168px;
     property <bool> on;
-    property <float> wave: Theme.motion > 0 ? abs(mod(animation-tick() / 1ms, 1500) / 750 - 1) : 0.5;
+    property <float> at: 0.5;
+    property <float> wave: abs(root.at * 2 - 1);
+    Timer { interval: 70ms; running: Theme.motion > 0; triggered => { root.at = mod(root.at + 0.047, 1); } }
     property <color> bone: Theme.surface-variant.mix(Theme.surface-highest, wave);
     init => { self.on = true; }
     opacity: on ? 1 : 0;

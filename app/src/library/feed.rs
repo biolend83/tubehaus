@@ -149,20 +149,27 @@ impl Feed {
 
     fn state(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) }
 
-    /// Looks again every quarter of an hour, for as long as the program runs.
+    /// Looks again every quarter of an hour, for as long as the program runs; with many channels every half an hour: a few
+    /// hundred questions at a time are noticed, and then the songs are turned away as well.
     pub async fn run(self: Arc<Self>) {
         loop {
-            self.refresh().await;
-            tokio::time::sleep(EVERY).await;
+            let every = self.every().as_secs() as i64;
+            // (begun anew a moment after it ended: what was found then is still good)
+            let old = now() - self.state().updated;
+            let wait = if (0..every).contains(&old) { every - old } else { self.refresh().await; every };
+            tokio::time::sleep(Duration::from_secs(wait.max(60) as u64)).await;
         }
     }
+
+    fn every(&self) -> Duration { if self.library.following().len() > 100 { EVERY * 2 } else { EVERY } }
 
     /// /api/p/yt/feed
     pub fn page(self: &Arc<Self>) -> Value {
         let subs: HashSet<String> = self.library.following().into_iter().collect();
         let running = self.running.load(Ordering::Relaxed);
+        let every = self.every().as_secs() as i64;
         let s = self.state();
-        if !running && now() - s.updated > EVERY.as_secs() as i64 {
+        if !running && now() - s.updated > every {
             let me = self.clone();
             tokio::spawn(async move { me.refresh().await; });
         }

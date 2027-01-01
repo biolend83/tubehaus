@@ -88,7 +88,9 @@ impl Clock {
     pub fn audio_tick(&self, pts: f64, tempo: f64) {
         let mut c = self.0.lock().unwrap();
         if !c.audio { return; }
-        c.base = pts;
+        // the device asks now a little early, now a little late: followed gently, so the pictures come evenly
+        let off = pts - Self::now_of(&c);
+        c.base = if c.running && c.speed == tempo && off.abs() < 0.04 { pts - off * 0.9 } else { pts };
         c.at = Instant::now();
         c.speed = tempo;
         c.running = true;
@@ -609,7 +611,7 @@ impl Player {
         self.draw(&mut r, dst, w, h, stride)
     }
 
-    /// a picture is due now
+    /// a picture is due now (asked by the window)
     pub fn due(&self) -> bool { self.session().is_some_and(|s| s.due()) }
 
     /// the picture due now becomes the current one (those passed over are dropped); true when there is a new one
@@ -652,7 +654,9 @@ impl Player {
     /// number); None without a picture. The planes are None for a kind that only the processor draws, and hold only
     /// while [f] runs
     pub fn with_planes<R>(&self, f: impl FnOnce(Option<&Planes>, PictureParams, u64) -> R) -> Option<R> {
-        let r = self.render.lock().unwrap();
+        let mut r = self.render.lock().unwrap();
+        // (the window can't take it from the card after all)
+        if !crate::planes::stays() { if let Some(cur) = r.cur.as_mut() { if let Some(f) = unsafe { crate::video::in_memory(cur.f.0) } { cur.f = f; } } }
         let cur = r.cur.as_ref()?;
         let p = unsafe { planes_of(cur.f.0) };
         Some(f(p.as_ref(), r.picture.params(), r.count))
@@ -662,7 +666,8 @@ impl Player {
         let light = self.shared.light.load(Ordering::Relaxed);
         let Render { scaler, picture, cur, .. } = r;
         let Some(f) = cur.as_ref() else { return false };
-        if !unsafe { scaler.scale(f.f.0, dst, w, h, stride, light) } { return false; }
+        let down = unsafe { crate::video::in_memory(f.f.0) };
+        if !unsafe { scaler.scale(down.as_ref().unwrap_or(&f.f).0, dst, w, h, stride, light) } { return false; }
         let buf = unsafe { std::slice::from_raw_parts_mut(dst, stride as usize * h as usize) };
         picture.apply(buf, w as usize, h as usize, stride as usize);
         true

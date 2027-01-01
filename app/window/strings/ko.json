@@ -1578,5 +1578,10 @@
 "Viewport": "화면 크기",
 "Reset zoom": "확대 초기화",
 "Pull up to move finer": "위로 끌면 더 세밀하게",
-"Reduced": "줄임"
+"Reduced": "줄임",
+"Drawn by": "그리는 곳",
+"Processor": "프로세서",
+"Graphics card": "그래픽 카드",
+"Graphics card (copied)": "그래픽 카드 (복사)",
+"Sound dropouts": "소리 끊김"
 }

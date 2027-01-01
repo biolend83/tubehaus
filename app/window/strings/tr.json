@@ -1526,5 +1526,10 @@
 "Viewport": "Görüntü alanı",
 "Reset zoom": "Yakınlaştırmayı sıfırla",
 "Pull up to move finer": "Daha hassas kaydırmak için yukarı çekin",
-"Reduced": "Azaltılmış"
+"Reduced": "Azaltılmış",
+"Drawn by": "Çizen",
+"Processor": "İşlemci",
+"Graphics card": "Ekran kartı",
+"Graphics card (copied)": "Ekran kartı (kopyalanarak)",
+"Sound dropouts": "Ses kesintileri"
 }

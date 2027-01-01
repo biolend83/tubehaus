@@ -311,7 +311,9 @@ export component Pull inherits Rectangle {
 /** three bars that move while the song of this row plays */
 component Bars inherits Rectangle {
     in property <color> ink: white;
-    property <float> t: Deck.playing ? animation-tick() / 1ms / 1000 : 0;
+    // (a step eleven times a second: each one has the whole window drawn)
+    property <float> t;
+    Timer { interval: 90ms; running: Deck.playing && Theme.motion > 0; triggered => { root.t = mod(root.t + 0.09, 1000); } }
     width: 16px; height: 16px;
     for k in 3: Rectangle {
         x: k * 6px;
@@ -820,7 +822,9 @@ component Waiting inherits Rectangle {
     in property <length> inner;
     in property <string> shape;
     property <bool> there;
-    property <float> wave: Theme.motion > 0 ? abs(mod(animation-tick() / 1ms, 1600) / 800 - 1) : 0.5;
+    property <float> at: 0.5;
+    property <float> wave: abs(root.at * 2 - 1);
+    Timer { interval: 70ms; running: Theme.motion > 0; triggered => { root.at = mod(root.at + 0.044, 1); } }
     property <color> bone: Skin.raised.mix(Skin.raised-more, root.wave);
     property <length> top: root.shape == "page" ? 250px : 24px;
     property <int> across: max(2, floor((root.inner + 24px) / 192px));

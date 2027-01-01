@@ -43,6 +43,39 @@ fn shot_of(w: &slint::Window, out: &PathBuf, name: &str) -> bool {
     img.map(|i| i.save(out.join(name)).is_ok()).unwrap_or(false)
 }
 
+/// How long the window takes to another size with its video: until the picture is drawn for it, and the longest time nothing
+/// else could happen meanwhile (milliseconds).
+#[derive(Default)]
+struct Turn { began: Option<Instant>, last: Option<Instant>, from: (u32, u32), took: Option<u128>, held: u128 }
+thread_local! { static TURN: std::cell::RefCell<Turn> = Default::default(); static WATCH: slint::Timer = slint::Timer::default(); }
+
+fn turn(u: &Ui, how: impl FnOnce(&slint::Window)) {
+    let w = u.w.window();
+    let s = w.size();
+    let now = Instant::now();
+    TURN.with(|t| *t.borrow_mut() = Turn { began: Some(now), last: Some(now), from: (s.width, s.height), took: None, held: 0 });
+    let weak = u.w.as_weak();
+    WATCH.with(|t| t.start(slint::TimerMode::Repeated, Duration::from_millis(4), move || {
+        let Some(w) = weak.upgrade() else { return };
+        let s = w.window().size();
+        let (vw, vh, _) = crate::watch::view_of(&w);
+        let p = w.global::<Player>().get_picture().size();
+        TURN.with(|t| {
+            let mut t = t.borrow_mut();
+            let now = Instant::now();
+            t.held = t.held.max(t.last.replace(now).map(|l| (now - l).as_millis()).unwrap_or(0));
+            let fits = (p.width as i32 - vw).abs() <= 2 || (p.height as i32 - vh).abs() <= 2;
+            if t.took.is_none() && (s.width, s.height) != t.from && fits { t.took = t.began.map(|b| b.elapsed().as_millis()); }
+        });
+    }));
+    how(w);
+}
+
+fn turned(what: &str) -> serde_json::Value {
+    WATCH.with(|t| t.stop());
+    TURN.with(|t| { let t = t.borrow(); json!({ "what": what, "picture_ms": t.took.map(|x| x as u64), "held_ms": t.held as u64 }) })
+}
+
 /// twice a second
 pub fn step(u: &mut Ui) {
     let Some(mut t) = u.selftest.take() else { return };
@@ -60,6 +93,7 @@ pub fn step(u: &mut Ui) {
             if (n > 0 && since > Duration::from_secs(4)) || since > Duration::from_secs(25) {
                 let ok = shot(u, &t.out, "1-home.png");
                 note(&mut t, "home", json!({ "rows": n, "error": l.get_error().to_string(), "shot": ok }));
+                if std::env::var_os("TUBEHAUS_QUIET").is_some() { u.toggle_mute(); }
                 let id = t.id.clone();
                 u.open_video(Video { id, ..Default::default() }, None);
                 t.step = 1;
@@ -81,7 +115,7 @@ pub fn step(u: &mut Ui) {
                 let moved = t.played_from.map(|(_, p0)| st.pos_ms - p0).unwrap_or(0);
                 note(&mut t, "watch", json!({
                     "pos_ms": st.pos_ms, "len_ms": st.len_ms, "moved_ms": moved, "playing": st.playing, "buffering": st.buffering,
-                    "first_frame": st.first_frame, "error": st.error, "sound": st.sound_issue, "hw": st.hw,
+                    "first_frame": st.first_frame, "error": st.error, "sound": st.sound_issue, "hw": st.hw, "drawn_by": crate::gpu::how(), "draw_us": crate::gpu::took(), "dry": st.dry, "late": st.late, "passed": st.passed,
                     "has_picture": p.get_has_picture(), "title": w.get_title().to_string(), "channel": w.get_channel().to_string(),
                     "related": w.get_related().row_count(), "comments": w.get_comments().row_count(),
                     "more_calls": crate::watch::MORE_CALLS.load(std::sync::atomic::Ordering::Relaxed), "scroll_y": w.get_scroll_y(), "scroll_h": w.get_scroll_h(), "view_h": w.get_view_h(), "time": p.get_time().to_string(),
@@ -273,6 +307,33 @@ pub fn step(u: &mut Ui) {
                 shot(u, &t.out, "2k-video-menu.png");
                 u.w.global::<crate::Popup>().set_open(false);
                 u.w.global::<Watch>().set_scroll_to(0.0);
+                u.player.seek(5000);
+                u.player.play();
+                t.step = 50;
+                t.at = Instant::now();
+            }
+        }
+        // the window as large as the screen, back, and over all of the screen, while it plays
+        50 => if since > Duration::from_secs(3) { turn(u, |w| w.set_maximized(true)); t.step = 51; t.at = Instant::now(); },
+        51 => if since > Duration::from_millis(1400) {
+            note(&mut t, "turn", turned("maximized"));
+            shot(u, &t.out, "2l-maximized.png");
+            turn(u, |w| w.set_maximized(false));
+            t.step = 52;
+            t.at = Instant::now();
+        },
+        52 => if since > Duration::from_millis(1400) { note(&mut t, "turn", turned("back")); turn(u, |_| {}); u.set_full(true); t.step = 53; t.at = Instant::now(); },
+        53 => if since > Duration::from_millis(1400) {
+            note(&mut t, "turn", turned("full screen"));
+            shot(u, &t.out, "2m-full.png");
+            u.set_full(false);
+            t.step = 54;
+            t.at = Instant::now();
+        },
+        54 => {
+            if since > Duration::from_secs(1) {
+                let st = u.player.state();
+                note(&mut t, "after", json!({ "drawn_by": crate::gpu::how(), "draw_us": crate::gpu::took(), "dry": st.dry, "late": st.late, "passed": st.passed, "pos_ms": st.pos_ms, "playing": st.playing }));
                 u.go(Screen::Settings(String::new()));
                 t.step = 2;
                 t.at = Instant::now();
@@ -301,6 +362,19 @@ pub fn step(u: &mut Ui) {
                 let ok = shot_of(u.music.w.window(), &t.out, "5-music.png");
                 let (page, rows) = { let m = u.music.w.global::<crate::Music>(); (m.get_page().to_string(), m.get_rows().row_count()) };
                 note(&mut t, "music", json!({ "shot": ok, "page": page, "rows": rows }));
+                // a song, for a while (one that is free to be played)
+                u.player.pause();
+                if std::env::var_os("TUBEHAUS_QUIET").is_some() { u.song_mute(); }
+                u.play_songs(vec![crate::models::Song { id: "K4DyBUG242c".into(), title: "On & On".into(), artist: "Cartoon".into(), ..Default::default() }], 0, false, false);
+                t.step = 60;
+                t.at = Instant::now();
+            }
+        }
+        60 => {
+            if since > Duration::from_secs(20) {
+                let ok = shot_of(u.music.w.window(), &t.out, "5b-song.png");
+                let st = u.deck().state();
+                note(&mut t, "song", json!({ "shot": ok, "pos_ms": st.pos_ms, "len_ms": st.len_ms, "buffered_ms": st.buffered_ms, "playing": st.playing, "error": st.error, "sound": st.sound_issue, "dry": st.dry }));
                 u.music_close();
                 // the light theme, on Home
                 u.patch(json!({ "dark": 1 }));

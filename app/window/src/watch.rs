@@ -811,18 +811,9 @@ impl Ui {
 
     /// ten times a second: the seek bar, captions, sponsors skipped, the history, up next
     pub fn player_tick(&mut self) {
-        // the picture is drawn at the size the view has, in pixels
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
-        let scale = self.w.window().scale_factor();
-        let fit = match (self.w.global::<Nav>().get_page().as_str(), p.get_fit().as_str()) {
-            ("shorts", _) | ("watch", "cover") => Fit::Cover,
-            ("watch", "contain") | ("watch", "") => Fit::Whole,
-            ("watch", _) => Fit::Stretch,
-            _ => Fit::Whole,
-        };
-        // (a picture looked at closely is drawn as large, as far as that shows more)
-        let scale = scale * p.get_zoom().clamp(1.0, 3.0);
-        self.player.set_view((p.get_view_w() * scale) as i32, (p.get_view_h() * scale) as i32, fit);
+        let (vw, vh, fit) = view_of(&self.w);
+        self.player.set_view(vw, vh, fit);
         if let Some(t) = self.watch.volume_dirty { if t.elapsed() > Duration::from_millis(600) { self.watch.volume_dirty = None; self.patch(json!({ "volume": p.get_volume() })); } }
         if self.player.stream().is_none() { return; }
         let st = self.player.state();
@@ -1441,3 +1432,17 @@ pub fn wire(w: &AppWindow) {
     s.on_open_full(|| with(|u| { let v = u.watch.video.clone(); u.leave_shorts(); u.open_video(Video { short: false, ..v }, None); }));
 }
 
+
+/// The size the video's view has, in pixels, and how the picture lies in it. (A picture looked at closely is drawn as
+/// large, as far as that shows more.)
+pub fn view_of(w: &AppWindow) -> (i32, i32, Fit) {
+    let p = w.global::<Player>();
+    let scale = w.window().scale_factor() * p.get_zoom().clamp(1.0, 3.0);
+    let fit = match (w.global::<Nav>().get_page().as_str(), p.get_fit().as_str()) {
+        ("shorts", _) | ("watch", "cover") => Fit::Cover,
+        ("watch", "contain") | ("watch", "") => Fit::Whole,
+        ("watch", _) => Fit::Stretch,
+        _ => Fit::Whole,
+    };
+    ((p.get_view_w() * scale) as i32, (p.get_view_h() * scale) as i32, fit)
+}

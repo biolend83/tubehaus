@@ -17,6 +17,8 @@ mod extra;
 mod frame;
 #[cfg(feature = "player")]
 mod gpu;
+#[cfg(not(feature = "player"))]
+mod gpu { pub fn how() -> &'static str { "nobody" } pub fn took() -> [u64; 3] { [0; 3] } }
 mod heard;
 mod icons;
 mod keep;
@@ -28,6 +30,8 @@ mod music;
 mod musicwin;
 mod offline;
 mod pages;
+#[cfg(all(windows, feature = "player"))]
+mod passage;
 mod player;
 mod playing;
 mod prefs;
@@ -752,6 +756,9 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     engine::start(start);
     let settings = keep::settings();
 
+    // (a card's own OpenGL, not the small one for phones Slint asks for by itself: with that the video goes another, slow way)
+    #[cfg(all(windows, feature = "player"))]
+    if passage::card_draws() { if let Err(e) = slint::BackendSelector::new().require_opengl().select() { bridge::note(&format!("OpenGL: {e}")); } }
     let w = AppWindow::new()?;
     w.global::<T>().on_tr(|s| tr(&s));
     let music = music::MusicState::new(MusicWindow::new()?);
@@ -770,6 +777,9 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
 
     #[cfg(feature = "player")]
     gpu::attach(&w, player.source());
+    #[cfg(feature = "player")]
+    gpu::pace(music.w.window());
+    { let weak = w.as_weak(); w.global::<Player>().on_view_moved(move || if let Some(w) = weak.upgrade() { w.window().request_redraw(); }); }
 
     let items = Rc::new(VecModel::default());
     let shorts_row = Rc::new(VecModel::default());

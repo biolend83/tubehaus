@@ -1399,5 +1399,10 @@
 "Viewport": "Область просмотра",
 "Reset zoom": "Сбросить масштаб",
 "Pull up to move finer": "Потяните вверх для точной перемотки",
-"Reduced": "Меньше"
+"Reduced": "Меньше",
+"Drawn by": "Отрисовка",
+"Processor": "Процессор",
+"Graphics card": "Видеокарта",
+"Graphics card (copied)": "Видеокарта (с копированием)",
+"Sound dropouts": "Прерывания звука"
 }

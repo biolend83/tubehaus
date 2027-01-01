@@ -29,6 +29,8 @@ pub struct State {
     /// pictures dropped since it was opened: decoded too late, or passed over when drawing
     pub late: i64,
     pub passed: i64,
+    /// how often the sound ran dry in the middle of it, since the program began
+    pub dry: i64,
 }
 
 /// what is done to the sound: how much louder or quieter, the equalizer's ten bands (dB), the width of the two sides
@@ -146,7 +148,11 @@ impl Player {
     }
 
     /// One for songs: no picture, a volume of its own, and the screen may go dark meanwhile.
-    pub fn sound(state: impl Fn(State) + Send + 'static) -> Player { Self::made(|_, _| {}, || {}, state, true) }
+    pub fn sound(state: impl Fn(State) + Send + 'static) -> Player {
+        let p = Self::made(|_, _| {}, || {}, state, true);
+        p.imp.set_steady(true);
+        p
+    }
 
     fn made(frame: impl Fn(Frame, u32) + Send + 'static, redraw: impl Fn() + Send + 'static, state: impl Fn(State) + Send + 'static, sound: bool) -> Player {
         let sh = Arc::new(Shared {
@@ -466,6 +472,13 @@ impl Source {
         self.sh.asked.store(false, Ordering::Relaxed);
         self.sh.draw_again();
     }
+    /// the size of the view this moment
+    pub fn view(&self, w: i32, h: i32, fit: Fit) {
+        let same = self.sh.view_w.swap(w, Ordering::Relaxed) == w && self.sh.view_h.swap(h, Ordering::Relaxed) == h;
+        if self.sh.fit.swap(fit as u8, Ordering::Relaxed) != fit as u8 || !same { self.sh.redraw.store(true, Ordering::Relaxed); }
+    }
+    /// drawn once more, soon
+    pub fn again(&self) { self.sh.draw_again(); }
     /// the window went
     pub fn away(&self) { self.sh.draws.store(NOBODY, Ordering::Relaxed); }
     /// this video's pictures are left to the processor
@@ -558,6 +571,7 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
                 hw: x.hw,
                 late: x.late,
                 passed: x.passed,
+                dry: x.dry,
             };
             c.state.clone()
         };
@@ -586,6 +600,7 @@ struct Raw {
     hw: bool,
     late: i64,
     passed: i64,
+    dry: i64,
 }
 
 static BOOST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
@@ -656,6 +671,7 @@ mod imp {
             let (secs, bytes) = if long { (1200.0, 2048i64 << 20) } else { (300.0, 150i64 << 20) };
             unsafe { api::thp_set_buffer(self.0, secs, bytes) }
         }
+        pub fn set_steady(&self, on: bool) { unsafe { api::thp_set_steady(self.0, on as i32) } }
         pub fn set_audio_device(&self, name: &str) {
             let n = CString::new(name).unwrap_or_default();
             unsafe { api::thp_set_audio_device(self.0, if name.is_empty() { std::ptr::null() } else { n.as_ptr() }) }
@@ -667,7 +683,7 @@ mod imp {
                 pos_ms: s.pos_ms, dur_ms: s.dur_ms, buffered_ms: s.buffered_ms,
                 playing: s.playing != 0, paused: s.paused != 0, buffering: s.buffering != 0, ended: s.ended != 0,
                 error: s.error != 0, has_audio: s.has_audio != 0, audio_failed: s.audio_failed != 0,
-                first_frame: s.first_frame != 0, hw: s.hw_decoding != 0, late: s.late_frames, passed: s.passed_frames,
+                first_frame: s.first_frame != 0, hw: s.hw_decoding != 0, late: s.late_frames, passed: s.passed_frames, dry: s.dry,
             }
         }
         pub fn error(&self) -> String { text(unsafe { api::thp_error(self.0) }) }
@@ -719,6 +735,7 @@ mod imp {
         pub fn set_picture(&self, _: [i32; 5]) {}
         pub fn set_buffer(&self, _: bool) {}
         pub fn set_audio_device(&self, _: &str) {}
+        pub fn set_steady(&self, _: bool) {}
         pub fn state(&self) -> Raw { Raw::default() }
         pub fn error(&self) -> String { String::new() }
         pub fn render(&self, _: &mut [u8], _: i32, _: i32, _: bool) -> bool { false }

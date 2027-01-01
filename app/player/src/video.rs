@@ -58,6 +58,8 @@ struct Codec {
     ctx: *mut sys::AVCodecContext,
     /// the graphics card's pixel format, or -1 on the processor
     hw_fmt: i32,
+    /// it has places for pictures that wait on the card
+    room: bool,
 }
 
 impl Drop for Codec {
@@ -91,12 +93,14 @@ unsafe fn open_codec(params: &Params, tb: sys::AVRational, hw: bool) -> Result<C
     }
     if codec.is_null() { return Err("no decoder for this video".into()); }
     let ctx = sys::avcodec_alloc_context3(codec);
-    let c = Codec { ctx, hw_fmt };
+    let c = Codec { ctx, hw_fmt, room: hw_fmt >= 0 && crate::planes::stays() };
     sys::avcodec_parameters_to_context(ctx, params.0);
     (*ctx).pkt_timebase = tb;
     if hw_fmt >= 0 {
         (*ctx).hw_device_ctx = sys::av_buffer_ref(dev);
         (*ctx).opaque = hw_fmt as isize as *mut c_void;
+        // the card has a fixed number of places: also for those that wait to be shown
+        if crate::planes::stays() { (*ctx).extra_hw_frames = 8; }
         (*ctx).get_format = Some(get_format);
         sys::av_buffer_unref(&mut dev);
     } else {
@@ -176,10 +180,10 @@ impl Dec {
             if r == eagain() || r == AVERROR_EOF { return Out::Ok; }
             if r < 0 { return Out::Fail; }
             if self.codec.hw_fmt >= 0 && (*f.0).format == self.codec.hw_fmt {
-                let sw = Frame::new();
-                if sys::av_hwframe_transfer_data(sw.0, f.0, 0) < 0 { return Out::Fail; }
-                sys::av_frame_copy_props(sw.0, f.0);
-                f = sw;
+                if !(crate::planes::stays() && self.codec.room && planes_of(f.0).is_some()) {
+                    let Some(sw) = in_memory(f.0) else { return Out::Fail };
+                    f = sw;
+                }
             } else if self.codec.hw_fmt >= 0 && self.unproven && (*self.codec.ctx).codec_id == sys::AVCodecID::AV_CODEC_ID_AV1 {
                 // FFmpeg's AV1 decoder without the card gives nothing usable
                 return Out::Fail;
@@ -219,6 +223,7 @@ impl LeakClone for Packet {
 
 /// decodes the packets in the session's video queue until it stops
 pub fn video_loop(s: Arc<Session>, params: Params, tb: sys::AVRational, hw: bool, gen: u64, skip: f64) {
+    crate::prio::above();
     let codec = match unsafe { open_codec(&params, tb, hw) }.or_else(|_| unsafe { open_codec(&params, tb, false) }) {
         Ok(c) => c,
         Err(e) => { s.fail(&e); return; }
@@ -305,12 +310,62 @@ impl Drop for Scaler {
     fn drop(&mut self) { unsafe { sys::sws_freeContext(self.ctx) } }
 }
 
+/// a picture that is on the graphics card, copied from there; None: it isn't, or can't be
+pub unsafe fn in_memory(f: *const sys::AVFrame) -> Option<Frame> {
+    if (*f).hw_frames_ctx.is_null() { return None; }
+    let sw = Frame::new();
+    if sys::av_hwframe_transfer_data(sw.0, f, 0) < 0 { return None; }
+    sys::av_frame_copy_props(sw.0, f);
+    Some(sw)
+}
+
+/// FFmpeg's AVD3D11VADeviceContext (libavutil/hwcontext_d3d11va.h)
+#[cfg(windows)]
+#[repr(C)]
+struct D3d11 {
+    device: *mut c_void,
+    context: *mut c_void,
+    video_device: *mut c_void,
+    video_context: *mut c_void,
+    lock: Option<unsafe extern "C" fn(*mut c_void)>,
+    unlock: Option<unsafe extern "C" fn(*mut c_void)>,
+    key: *mut c_void,
+}
+
+/// [f] where the card that decoded it has it
+#[cfg(windows)]
+unsafe fn on_card(f: *const sys::AVFrame) -> Option<crate::planes::Planes> {
+    use crate::planes::{colour, matrix_of, OnCard, Plane, Planes};
+    use sys::AVPixelFormat::*;
+    if (*f).format != AV_PIX_FMT_D3D11 as i32 || (*f).hw_frames_ctx.is_null() { return None; }
+    let frames = (*(*f).hw_frames_ctx).data as *const sys::AVHWFramesContext;
+    let deep = match (*frames).sw_format { AV_PIX_FMT_NV12 => false, AV_PIX_FMT_P010LE => true, _ => return None };
+    let d = (*(*frames).device_ctx).hwctx as *const D3d11;
+    let (w, h) = ((*f).width, (*f).height);
+    if d.is_null() || w <= 0 || h <= 0 || (*f).data[0].is_null() { return None; }
+    let d = &*d;
+    if d.device.is_null() || d.context.is_null() { return None; }
+    let mut c = colour(matrix_of((*f).colorspace as i32, h), (*f).color_range as i32 == 2, if deep { 10 } else { 8 }, deep);
+    let factor = std::mem::replace(&mut c.scale, 1.0);
+    let of = |w, h, samples| Plane { w, h, samples, ..Plane::default() };
+    Some(Planes {
+        w, h, dar: display_aspect(f), deep, planes: [of(w, h, 1), of((w + 1) / 2, (h + 1) / 2, 2), Plane::default()], count: 2, colour: c,
+        hdr: crate::tonemap::Curve::from_trc((*f).color_trc as i32),
+        card: Some(OnCard {
+            device: d.device, context: d.context, texture: (*f).data[0] as *mut c_void, index: (*f).data[1] as usize as u32, factor,
+            lock: d.lock?, unlock: d.unlock?, key: d.key,
+        }),
+    })
+}
+
 /// [f] as the graphics card takes it; None for a kind only [Scaler] can draw
 pub unsafe fn planes_of(f: *const sys::AVFrame) -> Option<crate::planes::Planes> {
     use crate::planes::{colour, Plane, Planes};
     use sys::AVPixelFormat::*;
     let (w, h, fmt) = ((*f).width, (*f).height, (*f).format);
     if w <= 0 || h <= 0 { return None; }
+    #[cfg(windows)]
+    if let Some(p) = on_card(f) { return Some(p); }
     // bytes a sample, samples in the second plane, bits, whether they are the upper ones
     let (bytes, pair, bits, high) = if fmt == AV_PIX_FMT_NV12 as i32 { (1, true, 8, false) }
         else if fmt == AV_PIX_FMT_P010LE as i32 { (2, true, 10, true) }
@@ -332,7 +387,7 @@ pub unsafe fn planes_of(f: *const sys::AVFrame) -> Option<crate::planes::Planes>
     Some(Planes {
         w, h, dar: display_aspect(f), deep: bytes == 2, planes, count,
         colour: colour(crate::planes::matrix_of((*f).colorspace as i32, h), full, bits, high),
-        hdr: crate::tonemap::Curve::from_trc((*f).color_trc as i32),
+        hdr: crate::tonemap::Curve::from_trc((*f).color_trc as i32), card: None,
     })
 }
 

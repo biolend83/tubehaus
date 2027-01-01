@@ -1399,5 +1399,10 @@
 "Viewport": "顯示區域",
 "Reset zoom": "還原縮放",
 "Pull up to move finer": "向上拖曳可更精細地調整",
-"Reduced": "減少"
+"Reduced": "減少",
+"Drawn by": "繪製",
+"Processor": "處理器",
+"Graphics card": "顯示卡",
+"Graphics card (copied)": "顯示卡(複製)",
+"Sound dropouts": "聲音中斷"
 }

@@ -1399,5 +1399,10 @@
 "Viewport": "Area tampilan",
 "Reset zoom": "Atur ulang zoom",
 "Pull up to move finer": "Tarik ke atas agar lebih presisi",
-"Reduced": "Dikurangi"
+"Reduced": "Dikurangi",
+"Drawn by": "Digambar oleh",
+"Processor": "Prosesor",
+"Graphics card": "Kartu grafis",
+"Graphics card (copied)": "Kartu grafis (disalin)",
+"Sound dropouts": "Suara terputus"
 }

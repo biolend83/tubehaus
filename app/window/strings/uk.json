@@ -1490,5 +1490,10 @@
 "Viewport": "Область перегляду",
 "Reset zoom": "Скинути масштаб",
 "Pull up to move finer": "Потягніть угору для точнішого перемотування",
-"Reduced": "Менше"
+"Reduced": "Менше",
+"Drawn by": "Малювання",
+"Processor": "Процесор",
+"Graphics card": "Відеокарта",
+"Graphics card (copied)": "Відеокарта (з копіюванням)",
+"Sound dropouts": "Переривання звуку"
 }

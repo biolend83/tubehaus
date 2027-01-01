@@ -245,10 +245,13 @@ impl Ui {
         if let Some(v) = v {
             l.push((trs("Resolution"), format!("{}x{}@{}", v.width, v.height, v.fps)));
             l.push((trs("Video codec"), format!("{} (itag {}, {} kbps){}", v.codecs, v.itag, v.bitrate / 1000, if st.hw { " · GPU" } else { "" })));
+            #[cfg(feature = "player")]
+            l.push((trs("Drawn by"), trs(match crate::gpu::how() { "processor" => "Processor", "card" => "Graphics card", _ => "Graphics card (copied)" })));
         }
         if let Some(a) = a { l.push((trs("Audio codec"), format!("{} (itag {}, {} kbps)", a.codecs, a.itag, a.bitrate / 1000))); }
         l.push((trs("Buffer health"), format!("{:.1} s", (st.buffered_ms - st.pos_ms).max(0) as f64 / 1000.0)));
         l.push((trs("Dropped frames"), (st.late + st.passed).to_string()));
+        if st.dry > 0 { l.push((trs("Sound dropouts"), st.dry.to_string())); }
         { let (w, p) = (self.w.window().scale_factor(), self.w.global::<Player>()); l.push((trs("Viewport"), format!("{}x{}", (p.get_view_w() * w) as i32, (p.get_view_h() * w) as i32))); }
         l.push((trs("Speed"), format!("{}x", self.player_speed_now())));
         if s.live { l.push((trs("LIVE"), if s.hls.is_some() { "HLS".into() } else { String::new() })); }

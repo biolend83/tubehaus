@@ -1399,5 +1399,10 @@
 "Viewport": "Área de visualización",
 "Reset zoom": "Restablecer zoom",
 "Pull up to move finer": "Arrastra hacia arriba para más precisión",
-"Reduced": "Reducido"
+"Reduced": "Reducido",
+"Drawn by": "Dibujado por",
+"Processor": "Procesador",
+"Graphics card": "Tarjeta gráfica",
+"Graphics card (copied)": "Tarjeta gráfica (copiado)",
+"Sound dropouts": "Cortes de sonido"
 }

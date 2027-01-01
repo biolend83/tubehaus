@@ -1543,5 +1543,10 @@
 "Viewport": "Obszar wyświetlania",
 "Reset zoom": "Resetuj powiększenie",
 "Pull up to move finer": "Przeciągnij w górę, aby przewijać dokładniej",
-"Reduced": "Ograniczone"
+"Reduced": "Ograniczone",
+"Drawn by": "Rysowane przez",
+"Processor": "Procesor",
+"Graphics card": "Karta graficzna",
+"Graphics card (copied)": "Karta graficzna (kopiowanie)",
+"Sound dropouts": "Przerwy w dźwięku"
 }
