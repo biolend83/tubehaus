@@ -158,7 +158,7 @@ jobs:
           cp -a "$app" AppDir/TubeHaus
           cp packaging/flatpak/icon.png AppDir/io.github.biolend83.TubeHaus.png
           cp packaging/flatpak/icon.png AppDir/.DirIcon
-          sed 's/^Exec=.*/Exec=TubeHaus/' packaging/flatpak/io.github.biolend83.TubeHaus.desktop > AppDir/io.github.biolend83.TubeHaus.desktop
+          sed 's/^Exec=.*/Exec=TubeHaus %u/' packaging/flatpak/io.github.biolend83.TubeHaus.desktop > AppDir/io.github.biolend83.TubeHaus.desktop
           printf '%s\n' '#!/bin/sh' 'here="$(dirname "$(readlink -f "$0")")"' 'exec "$here/TubeHaus/bin/TubeHaus" "$@"' > AppDir/AppRun
           chmod +x AppDir/AppRun
           curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$arch.AppImage"
