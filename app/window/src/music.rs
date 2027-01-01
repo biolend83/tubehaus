@@ -1,14 +1,14 @@
-//! The music tab, after MusicScreens.kt and MusicPages.kt: Home (Quick picks from the last song, Listen again,
+//! Music mode's pages (musicmode.rs has the front page and the way in), after MusicScreens.kt and MusicPages.kt: Home (Quick picks from the last song, Listen again,
 //! Liked songs, the albums and artists opened), search, the library, an album, an artist, and Now playing with
 //! its lyrics and queue. Songs play as sound only (Settings → Music), one after the other, then as a radio.
 
-use std::sync::Arc;
 
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
 use crate::models::*;
 use crate::pages::{opt, shuffle_vec, AskFor, Menu};
+use crate::steady::How;
 use crate::{bg, dur, engine, tr, trs, with, AppWindow, Img, Screen, Slot, Ui};
 use crate::{CardItem, LyricLine, Music, MusicSection, SongItem};
 
@@ -33,32 +33,33 @@ pub struct MusicState {
     pub gen: u64,
 }
 
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> { ModelRc::new(VecModel::from(v)) }
+pub(crate) fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> { ModelRc::new(VecModel::from(v)) }
 
-fn songs_of(v: &Value) -> Vec<Song> { serde_json::from_value(v.clone()).unwrap_or_default() }
-fn cards_of(v: &Value) -> Vec<Card> { serde_json::from_value(v.clone()).unwrap_or_default() }
-fn metas_songs(v: &Value) -> Vec<Song> { v.as_array().map(|a| a.iter().map(Song::from_meta).collect()).unwrap_or_default() }
+pub(crate) fn songs_of(v: &Value) -> Vec<Song> { serde_json::from_value(v.clone()).unwrap_or_default() }
+pub(crate) fn cards_of(v: &Value) -> Vec<Card> { serde_json::from_value(v.clone()).unwrap_or_default() }
+pub(crate) fn metas_songs(v: &Value) -> Vec<Song> { v.as_array().map(|a| a.iter().map(Song::from_meta).collect()).unwrap_or_default() }
 
 /// the page being built: sections over one list of songs and one of cards
 #[derive(Default)]
-struct Build {
+pub(crate) struct Build {
     songs: Vec<Song>,
     cards: Vec<Card>,
     sections: Vec<MusicSection>,
 }
 
 impl Build {
-    fn songs(&mut self, kind: &str, title: &str, note: &str, s: Vec<Song>) {
+    pub(crate) fn is_empty(&self) -> bool { self.sections.is_empty() }
+    pub(crate) fn songs(&mut self, kind: &str, title: &str, note: &str, s: Vec<Song>) {
         if s.is_empty() { return; }
         self.sections.push(MusicSection { kind: kind.into(), title: title.into(), note: note.into(), start: self.songs.len() as i32, count: s.len() as i32, actions: "".into() });
         self.songs.extend(s);
     }
-    fn cards(&mut self, title: &str, c: Vec<Card>) {
+    pub(crate) fn cards(&mut self, title: &str, c: Vec<Card>) {
         if c.is_empty() { return; }
         self.sections.push(MusicSection { kind: "cards".into(), title: title.into(), note: "".into(), start: self.cards.len() as i32, count: c.len() as i32, actions: "".into() });
         self.cards.extend(c);
     }
-    fn plain(&mut self, kind: &str, title: &str, note: &str) {
+    pub(crate) fn plain(&mut self, kind: &str, title: &str, note: &str) {
         self.sections.push(MusicSection { kind: kind.into(), title: title.into(), note: note.into(), start: 0, count: 0, actions: "".into() });
     }
 }
@@ -80,7 +81,7 @@ impl Ui {
     }
 
     /// puts [b] on the page
-    fn set_build(&mut self, b: Build, numbered: bool) {
+    pub(crate) fn set_build(&mut self, b: Build, numbered: bool) {
         let m_win = self.w.clone_strong(); let m = m_win.global::<Music>();
         let items: Vec<SongItem> = b.songs.iter().enumerate().map(|(i, s)| self.song_item(s, if numbered { i as i32 + 1 } else { 0 })).collect();
         self.songs.set_vec(items);
@@ -96,7 +97,7 @@ impl Ui {
     pub fn show_music(&mut self, s: Screen) {
         self.music.gen = self.gen;
         let m_win = self.w.clone_strong(); let m = m_win.global::<Music>();
-        m.set_page(match &s { Screen::MusicSearch => "search", Screen::MusicLib => "library", Screen::Album(_) => "album", Screen::Artist(_) => "artist", Screen::NowPlaying => "now", _ => "home" }.into());
+        m.set_page(match &s { Screen::MusicExplore => "explore", Screen::MusicPlaylist(_) | Screen::MusicList { .. } => "list", Screen::MusicSearch => "search", Screen::MusicLib => "library", Screen::Album(_) => "album", Screen::Artist(_) => "artist", Screen::NowPlaying => "now", _ => "home" }.into());
         m.set_loading(false);
         m.set_error("".into());
         m.set_empty("".into());
@@ -106,31 +107,16 @@ impl Ui {
         m.set_cover(Image::default());
         m.set_round_cover(false);
         m.set_searches(model(self.music_data["searches"].as_array().map(|a| a.iter().filter_map(|q| q.as_str().map(|q| q.into())).collect()).unwrap_or_default()));
+        m.set_words(model(vec![]));
         self.set_build(Build::default(), false);
+        self.mode_side(&s);
+        self.fill_now();
         let gen = self.gen;
         match s {
-            Screen::Music => {
-                let h = chrono_hour();
-                m.set_greeting(tr(match h { 0..=4 => "Late-night music", 5..=11 => "Good morning", 12..=17 => "Afternoon music", _ => "Music for tonight" }));
-                let recent = metas_songs(&self.music_data["recent"]);
-                let b = self.music_home(&recent, vec![]);
-                self.set_build(b, false);
-                if let Some(seed) = recent.first().cloned() {
-                    m.set_loading(true);
-                    let id = seed.id.clone();
-                    bg(move || engine::call::<Vec<Song>>("musicRadio", json!({ "id": id })).unwrap_or_default(), move |u, r| {
-                        if u.gen != gen { return; }
-                        u.w.global::<Music>().set_loading(false);
-                        let picks: Vec<Song> = r.into_iter().filter(|s| s.id != seed.id).take(20).collect();
-                        let recent = metas_songs(&u.music_data["recent"]);
-                        let b = u.music_home(&recent, picks);
-                        u.set_build(b, false);
-                        u.music.radio_id = seed.id.clone();
-                    });
-                } else {
-                    m.set_empty(tr("Search for a song, an artist or an album"));
-                }
-            }
+            Screen::Music => self.mode_home(),
+            Screen::MusicExplore => self.mode_explore(),
+            Screen::MusicPlaylist(id) => self.mode_playlist(&id),
+            Screen::MusicList { id, title } => self.mode_list(id, title),
             Screen::MusicSearch => {
                 let q = m.get_query().to_string();
                 if q.trim().is_empty() {
@@ -226,12 +212,11 @@ impl Ui {
                     }
                 });
             }
-            Screen::NowPlaying => self.fill_now(),
             _ => {}
         }
     }
 
-    fn music_home(&self, recent: &[Song], picks: Vec<Song>) -> Build {
+    pub(crate) fn music_home(&self, recent: &[Song], picks: Vec<Song>) -> Build {
         let mut b = Build::default();
         if let Some(seed) = recent.first() {
             b.songs("quick", &trs("Quick picks"), &trs("Based on ‘{0}’").replace("{0}", &seed.title), picks);
@@ -261,92 +246,32 @@ impl Ui {
         self.play_song(at);
     }
 
-    pub fn play_song(&mut self, i: usize) {
-        let Some(s) = self.music.queue.get(i).cloned() else { return };
-        if self.shorts.active { self.leave_shorts(); }
-        if !self.music.playing_song { self.left_watch(); }
-        self.player.stop();
-        self.music.at = i;
-        self.music.now = Some(s.clone());
-        self.music.playing_song = true;
-        self.music.lyrics.clear();
-        self.music.lyric_at = -1;
-        self.wgen += 1;
-        self.watch.video = s.video();
-        self.watch.counted_start = false;
-        self.watch.pending_ms = 0;
-        self.watch.last_pos = 0;
-        self.watch.cues.clear();
-        self.watch.sponsor.clear();
-        self.watch.chapters.clear();
-        self.watch.ended_handled = false;
-        let wg = self.wgen;
-        let _ = engine::call_raw("rememberSong", json!({ "song": s.meta() }));
-        let id = s.id.clone();
-        bg(move || engine::call::<Stream>("stream", json!({ "id": id })), move |u, r| {
-            if u.wgen != wg { return; }
-            match r {
-                Ok(st) => {
-                    let st = Arc::new(st);
-                    u.watch.stream = Some(st.clone());
-                    let one = u.music.repeat == 2;
-                    u.play_stream(st, true, one);
-                }
-                Err(e) => {
-                    // a song that won't play: the next one (MusicPlayer.kt tries on)
-                    u.toast(&format!("{}: {}", trs("Can't play this song"), e.text));
-                    let next = u.music.at + 1;
-                    if next < u.music.queue.len() { u.play_song(next); }
-                }
-            }
-        });
-        let song = json!({ "id": s.id, "title": s.title, "artist": s.artist, "artistId": s.artist_id, "album": s.album, "albumId": s.album_id, "lengthSec": s.length_sec, "art": s.art });
-        bg(move || engine::call_raw("lyrics", json!({ "song": song })).unwrap_or(Value::Null), move |u, r| {
-            if u.wgen != wg { return; }
-            let synced = r["synced"].as_bool().unwrap_or(false);
-            u.music.lyrics = r["lines"].as_array().map(|a| a.iter().map(|l| (if synced { l["ms"].as_i64().unwrap_or(0) } else { -1 }, l["text"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
-            u.fill_lyrics();
-        });
-        self.image(&cover(&s), Img::NowCover);
-        self.fill_now();
-        self.update_mini();
-        // the queue when the radio runs out
-        if self.music.radio && i + 3 >= self.music.queue.len() { self.more_radio(); }
+    pub fn play_song(&mut self, i: usize) { self.song(i, How::Chosen); }
+
+    pub(crate) fn got_lyrics(&mut self, r: &Value) {
+        let synced = r["synced"].as_bool().unwrap_or(false);
+        self.music.lyrics = r["lines"].as_array().map(|a| a.iter().map(|l| (if synced { l["ms"].as_i64().unwrap_or(0) } else { -1 }, l["text"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
+        self.fill_lyrics();
     }
 
-    fn more_radio(&mut self) {
+    /// the radio's next songs, before the queue runs out
+    pub(crate) fn more_radio(&mut self) {
         let Some(last) = self.music.queue.last().cloned() else { return };
-        bg(move || engine::call::<Vec<Song>>("musicRadio", json!({ "id": last.id })).unwrap_or_default(), move |u, r| {
-            for s in r { if !u.music.queue.iter().any(|q| q.id == s.id) { u.music.queue.push(s); } }
-            u.fill_music_queue();
-        });
+        bg(move || engine::call::<Vec<Song>>("musicRadio", json!({ "id": last.id })).unwrap_or_default(), move |u, r| u.add_songs(r));
     }
 
     pub fn music_next(&mut self, user: bool) {
-        let n = self.music.queue.len();
-        if n == 0 { return; }
+        if self.music.queue.is_empty() { return; }
         if !user && self.music.repeat == 2 { self.player.seek(0); self.player.play(); return; }
-        if self.music.at + 1 < n { self.play_song(self.music.at + 1); return; }
-        if self.music.repeat == 1 { self.play_song(0); return; }
-        // the end of the queue: a radio from the last song
-        self.music.radio = true;
-        let at = self.music.at;
-        let last = self.music.queue[at].id.clone();
-        bg(move || engine::call::<Vec<Song>>("musicRadio", json!({ "id": last })).unwrap_or_default(), move |u, r| {
-            let before = u.music.queue.len();
-            for s in r { if !u.music.queue.iter().any(|q| q.id == s.id) { u.music.queue.push(s); } }
-            if u.music.queue.len() > before && u.music.at == at { u.play_song(at + 1); }
-        });
+        self.go_on(if user { How::Chosen } else { How::Next });
     }
 
     pub fn music_prev(&mut self) {
-        if self.player.state().pos_ms > 3000 || self.music.at == 0 { self.player.seek(0); return; }
+        if self.whereabouts().0 > 3000 || self.music.at == 0 { self.seek_to(0); return; }
         self.play_song(self.music.at - 1);
     }
 
-    pub fn music_ended(&mut self) { self.music_next(false); }
-
-    fn fill_now(&mut self) {
+    pub(crate) fn fill_now(&mut self) {
         let m_win = self.w.clone_strong(); let m = m_win.global::<Music>();
         m.set_has_now(self.music.now.is_some() && self.music.playing_song);
         if let Some(s) = self.music.now.clone() {
@@ -361,7 +286,7 @@ impl Ui {
         self.fill_music_queue();
     }
 
-    fn fill_music_queue(&mut self) {
+    pub(crate) fn fill_music_queue(&mut self) {
         let items: Vec<SongItem> = self.music.queue.iter().enumerate().map(|(i, s)| { let mut it = self.song_item(s, 0); it.playing = i == self.music.at; it }).collect();
         let same = self.music_queue_model.row_count() == items.len() && items.iter().enumerate().all(|(i, it)| self.music_queue_model.row_data(i).map(|r| r.id == it.id).unwrap_or(false));
         if same {
@@ -446,29 +371,29 @@ impl Ui {
         let id = s.id.clone();
         bg(move || engine::call::<Option<String>>("musicVideoOf", json!({ "id": id })).ok().flatten(), move |u, r| {
             let vid = r.unwrap_or_else(|| s.id.clone());
-            u.player.stop();
-            u.music.playing_song = false;
+            u.leave_song();
             u.open_video(Video { id: vid, title: s.title.clone(), author: s.artist.clone(), ..Default::default() }, None);
         });
     }
 
     fn open_card(&mut self, c: CardItem) {
         let Some(card) = self.music.cards.iter().find(|x| x.id.as_str() == c.id.as_str()).cloned() else { return };
+        if card.kind == "mix" { self.play_mix(&card.id); return; }
         if card.kind != "local" { let _ = engine::call_raw("rememberCard", json!({ "card": card })); }
         match card.kind.as_str() {
             "artist" => self.go(Screen::Artist(card.id)),
-            "local" => self.go(Screen::Local(card.id)),
-            "playlist" => self.go(Screen::Playlist { id: card.id, title: card.title }),
+            "local" => self.go(Screen::MusicPlaylist(card.id)),
+            "playlist" => self.go(Screen::MusicList { id: card.id, title: card.title }),
             _ => self.go(Screen::Album(card.id)),
         }
     }
 }
 
-fn cover(s: &Song) -> String {
+pub(crate) fn cover(s: &Song) -> String {
     if !s.art.is_empty() { s.art.clone() } else { format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", s.id) }
 }
 
-fn chrono_hour() -> u32 {
+pub(crate) fn chrono_hour() -> u32 {
     // the local hour, from the system's clock and time zone
     #[cfg(windows)]
     {
@@ -499,8 +424,9 @@ pub fn wire(w: &AppWindow) {
         u.play_songs(list, at, false, false);
     }));
     m.on_play_section(|si, shuffled| with(move |u| {
-        let Some((_, start, count)) = u.music.sections.iter().filter(|s| s.0 == "songs" || s.0 == "quick").nth(si.max(0) as usize).cloned()
-            .or_else(|| u.music.sections.get(si.max(0) as usize).cloned()) else { return };
+        // section [si], or the first with songs (an album's head)
+        let songs = |s: &&(String, usize, usize)| s.0 == "songs" || s.0 == "quick";
+        let Some((_, start, count)) = u.music.sections.get(si.max(0) as usize).filter(songs).or_else(|| u.music.sections.iter().find(songs)).cloned() else { return };
         let list = u.music.songs[start..(start + count).min(u.music.songs.len())].to_vec();
         u.play_songs(list, 0, shuffled, false);
     }));
@@ -521,9 +447,13 @@ pub fn wire(w: &AppWindow) {
         let s = if i < 0 { u.music.now.clone() } else { u.music.songs.get(i as usize).cloned() };
         if let Some(s) = s { u.like_song(&s); }
     }));
-    m.on_song_menu(|i, x, y| with(move |u| { if let Some(s) = u.music.songs.get(i as usize).cloned() { u.song_menu(s, x, y); } }));
+    // (-1: the song playing, from the mode's bar)
+    m.on_song_menu(|i, x, y| with(move |u| {
+        let s = if i < 0 { u.music.now.clone() } else { u.music.songs.get(i as usize).cloned() };
+        if let Some(s) = s { u.song_menu(s, x, y); }
+    }));
     m.on_play_queue(|i| with(move |u| u.play_song(i as usize)));
-    m.on_seek_lyric(|ms| with(move |u| if ms >= 0 { u.player.seek(ms as i64); u.player.play(); }));
+    m.on_seek_lyric(|ms| with(move |u| if ms >= 0 { u.seek_to(ms as i64); u.player.play(); }));
     m.on_toggle_shuffle(|| with(|u| {
         u.music.shuffle = !u.music.shuffle;
         if u.music.shuffle && u.music.queue.len() > 1 {

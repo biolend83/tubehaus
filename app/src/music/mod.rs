@@ -1,5 +1,8 @@
 //! The Music tab: artists, albums and songs as YouTube Music has them, radios, lyrics, and which song a video is of.
+pub mod hold;
 mod lyrics;
+mod mixes;
+mod shelves;
 mod titles;
 
 use std::collections::{HashMap, HashSet};
@@ -290,6 +293,13 @@ impl Music {
         None
     }
 
+    /// The music video of a song: YouTube Music pairs a recording, which has only its cover, with the official video. ""
+    /// when it has none, or is a video already.
+    async fn video_of(&self, id: &str, at: At<'_>) -> Option<String> {
+        let d = self.youtube.music("next", json!({ "videoId": id, "isAudioOnly": true }), at.hl, at.gl).await?;
+        Some(Some(str(first(first(&d, "counterpart"), "videoId"))).filter(|v| is_video(v) && *v != id).unwrap_or("").to_owned())
+    }
+
     /// GET /api/p/yt/music/<what>
     pub async fn answer(&self, what: &str, q: &Asked) -> (u16, Value) {
         let no = |says: &str| (400, json!({ "error": says }));
@@ -305,7 +315,8 @@ impl Music {
             "album" | "artist" if !(["MPRE", "OLAK", "UC", "VL"].iter().any(|p| id.starts_with(p)) && (10..=64).contains(&id.len()) && is_name(id)) => return no("bad id"),
             "mix" if !((10..=80).contains(&mix.len()) && is_name(mix) && (of.is_empty() || is_video(of))) => return no("bad list"),
             "lyrics" | "song" if !is_video(of) || title.is_empty() => return no("bad song"),
-            "search" | "album" | "artist" | "mix" | "lyrics" | "song" => {}
+            "video" if !is_video(of) => return no("bad song"),
+            "search" | "album" | "artist" | "mix" | "lyrics" | "song" | "video" => {}
             _ => return (404, json!({ "error": "unknown" })),
         }
         let key = format!("{what} {hl} {gl} {words}\n{id}\n{mix}\n{of}\n{title}\n{artist}\n{len}");
@@ -317,7 +328,8 @@ impl Music {
             "artist" => self.artist(id, at).await,
             // (no length: a live stream)
             "mix" => self.youtube.beside(mix, of, at.hl, at.gl).await.map(|l| json!({ "songs": l.iter().filter(|v| v["lengthSeconds"].as_i64().unwrap_or(0) > 0).map(from_video).collect::<Vec<_>>() })),
-            "lyrics" => lyrics::find(&self.http, &title, &artist, len).await,
+            "lyrics" => lyrics::find(&self.youtube, &self.http, of, &title, &artist, len, at.hl, at.gl).await,
+            "video" => self.video_of(of, at).await.map(|v| json!({ "video": v })),
             _ => Some(self.song_of(&title, &artist, len, at).await.map_or_else(|| json!({}), |s| json!({ "song": s }))),
         };
         match (got, had) {

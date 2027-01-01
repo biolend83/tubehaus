@@ -20,6 +20,8 @@ use crate::youtube::{Asked, asked};
 pub const HISTORY: usize = 20_000;
 const PLACES: usize = 5000;
 pub const LONG: usize = 5000;
+/// Of the history, what the window gets at once.
+const SHOWN: usize = 5000;
 /// The music tab's lists, the newest first, and how long each may get.
 const MUSIC: [(&str, usize); 4] = [("recent", 200), ("likes", 5000), ("opened", 40), ("searches", 30)];
 const PARTS: [(&str, bool); 10] = [
@@ -291,6 +293,17 @@ impl Library {
         out
     }
 
+    /// The same with the history, the places in the videos, the playlists' videos and the music tab's memory: for the window, which
+    /// draws its pages from one copy and asks this computer only.
+    pub fn whole(&self) -> Value {
+        let mut out = self.all();
+        let d = self.state();
+        out["hist"] = list(&d["hist"]).iter().take(SHOWN).cloned().collect();
+        for k in ["pos", "playlists"] { out[k] = d[k].clone(); }
+        out["music"] = music_state(&d);
+        out
+    }
+
     /// /api/p/yt/mstate, pos, hist, pl. None: not one of these.
     pub fn get(&self, what: &str, q: &Asked) -> Option<(u16, Value)> {
         let d = self.state();
@@ -410,7 +423,10 @@ fn apply(d: &mut State, what: &str, b: &Value) -> Done {
             let all = map_of(d, "playlists");
             // the apps make the id themselves, so a playlist made offline keeps it
             let id = if is_playlist(id) && !all.contains_key(id) { id.to_owned() } else { new_playlist() };
-            let mut p = json!({ "title": title, "items": meta(&b["video"]).into_iter().collect::<Vec<_>>(), "updated": at });
+            // (one video, or a whole list that is brought in: each of them once)
+            let mut had = HashSet::new();
+            let items: Vec<Value> = std::iter::once(&b["video"]).chain(list(&b["items"])).filter_map(meta).filter(|x| had.insert(str(&x["id"]).to_owned())).take(LONG).collect();
+            let mut p = json!({ "title": title, "items": items, "updated": at });
             if b["music"] == true { p["music"] = true.into(); }
             res["id"] = id.clone().into();
             res["playlist"] = summary(&p);
@@ -576,6 +592,9 @@ mod tests {
 
     #[test]
     fn playlists() {
+        let mut whole = State::new();
+        let new = ok(&mut whole, "pl/new", json!({ "title": "Many", "music": true, "items": [{ "id": A }, { "id": "x" }, { "id": B }, { "id": A }] }));
+        assert_eq!((&new["playlist"]["ids"], &new["playlist"]["music"]), (&json!([A, B]), &json!(true)));
         let mut d = empty();
         let id = str(&ok(&mut d, "pl/new", json!({ "title": " Mine ", "video": { "id": A } }))["id"]).to_owned();
         assert!(is_playlist(&id));

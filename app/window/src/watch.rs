@@ -13,7 +13,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use crate::models::*;
 use crate::pages::{shuffle_vec, AskFor};
 use crate::prefs;
-use crate::player::{Fit, Frame, Open, State};
+use crate::player::{Fit, Frame, Open, Sound, State};
 pub static MORE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 use crate::{bg, dur, engine, tr, trs, with, AppWindow, Img, Screen, Slot, Ui};
 use crate::{Chapter as UiChapter, CommentItem, ListChipW, MenuOption, Nav, Player, Shorts, Watch};
@@ -156,7 +156,7 @@ impl Ui {
             hdr: self.flag("hdr"),
             codec: self.text("codec"),
             lang: { let l = self.text("audioLang"); if l.is_empty() { None } else { Some(l) } },
-            audio_only: music && self.settings["musicAudioOnly"].as_bool().unwrap_or(true),
+            audio_only: music && (self.w.global::<crate::Nav>().get_music_mode() || self.settings["musicAudioOnly"].as_bool().unwrap_or(true)),
             audio_quality: self.text("audioQuality"),
             fps: self.text("fpsPref"),
         }
@@ -165,7 +165,7 @@ impl Ui {
     // ------------------------------------------------------------------ opening a video
     /// opens [v] on the watch page; [queue]: the list it plays on through (its videos, its title, where [v] is)
     pub fn open_video(&mut self, v: Video, queue: Option<(Vec<Video>, String, usize)>) {
-        if self.music.playing_song { self.music.playing_song = false; }
+        self.leave_song();
         match queue {
             Some((q, t, at)) => { self.watch.queue = q; self.watch.queue_title = t; self.watch.queue_at = at; self.watch.shuffle = false; }
             None => if !self.watch.queue.iter().any(|x| x.id == v.id) { self.watch.queue.clear(); },
@@ -182,8 +182,9 @@ impl Ui {
     }
 
     pub fn show_watch(&mut self, id: &str) {
+        self.leave_song();
         self.fill_queue();
-        let playing = self.player.stream().map(|s| s.id == id).unwrap_or(false) && !self.music.playing_song;
+        let playing = self.player.stream().map(|s| s.id == id).unwrap_or(false);
         if playing && self.watch.video.id == id { self.replies_resume(); return; }
         self.watch.replies_wait = None;
         self.left_watch();
@@ -210,6 +211,7 @@ impl Ui {
         w.set_subs("".into());
         w.set_views("".into());
         w.set_description("".into());
+        w.set_description_rich(Default::default());
         w.set_desc_open(false);
         w.set_likes("".into());
         w.set_dislikes("".into());
@@ -301,7 +303,9 @@ impl Ui {
         if self.watch.video.channel_id.is_empty() { self.watch.video.channel_id = s.channel_id.clone(); w.set_channel_id(s.channel_id.clone().into()); }
         if self.watch.video.length_sec <= 0 { self.watch.video.length_sec = s.length_sec; }
         self.watch.video.live = s.live;
-        w.set_description(if self.under_hidden("description") { "".into() } else { s.description.clone().into() });
+        let about = if self.under_hidden("description") { "" } else { s.description.as_str() };
+        w.set_description(about.into());
+        w.set_description_rich(crate::rich::styled(about, !s.live));
         self.fill_marks();
         self.watch.stream = Some(s.clone());
         self.play_stream(s, false, false);
@@ -313,6 +317,7 @@ impl Ui {
         let pos = &self.lib["pos"][&s.id];
         let (sec, len) = (pos[0].as_i64().unwrap_or(0), pos[1].as_i64().unwrap_or(0));
         let mut start_ms = if !s.live && !music && sec > 10 && (len <= 0 || sec < len - 10) { sec * 1000 } else { 0 };
+        if music { start_ms = self.steady.c.at(); }
         // a moment picked in Search's Ask: from there (Ask.kt)
         if let Some((id, at)) = self.pg.start_at.take() { if id == s.id && !s.live { start_ms = at * 1000; } else if id != s.id { self.pg.start_at = Some((id, at)); } }
         let speed = if music { 1.0 } else {
@@ -320,10 +325,12 @@ impl Ui {
             if self.settings["speedPerChannel"].as_bool().unwrap_or(true) { ch.unwrap_or_else(|| self.num("speed", 1.0)) } else { self.num("speed", 1.0) }
         };
         let volume = self.num("volume", 1.0);
-        self.player.load(s.clone(), Open { want: self.want(music), start_ms, speed, volume, autoplay: true, looping: looping || p.get_loop() });
+        // (a song paused while it was waited for stays so)
+        let autoplay = !music || self.player.wants();
+        self.player.load(s.clone(), Open { want: self.want(music), start_ms, speed, volume, autoplay, looping: looping || !music && p.get_loop() });
         // the same loudness for every video (YouTube's own number for it)
         let gain = if self.settings["soundNorm"].as_bool().unwrap_or(true) { s.loudness_db.map(|l| -(l.max(0.0)) as f64).unwrap_or(0.0) } else { 0.0 };
-        self.player.set_sound(gain);
+        self.player.set_sound(&Sound { gain_db: gain, night: self.flag("nightSound"), ..Default::default() });
         p.set_live(s.live);
         p.set_error("".into());
         p.set_ended(false);
@@ -449,7 +456,7 @@ impl Ui {
 
     fn push_comment(&mut self, c: Comment, reply: bool, at: Option<usize>) {
         let item = CommentItem {
-            id: c.id.clone().into(), author: c.author.clone().into(), channel_id: c.channel_id.clone().into(), text: c.text.clone().into(),
+            id: c.id.clone().into(), author: c.author.clone().into(), channel_id: c.channel_id.clone().into(), text: c.text.clone().into(), rich: crate::rich::styled(&c.text, true),
             published: c.published.clone().into(), likes: if self.flag("calm") { "".into() } else { c.likes.clone().into() }, replies: c.replies, avatar: Image::default(),
             pinned: c.pinned, creator: c.by_creator, reply,
             threaded: !reply && c.replies_token.is_some(), open: false,
@@ -767,6 +774,7 @@ impl Ui {
 
     /// Try again, after an error
     fn try_again(&mut self) {
+        if self.music.playing_song { self.steady.c.again(); self.player.set_wants(true); return; }
         if self.player.stream().is_none() {
             // it never came as far as the player
             let id = self.watch.video.id.clone();
@@ -784,6 +792,12 @@ impl Ui {
     pub fn got_state(&mut self, st: State) {
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         if self.player.stream().is_none() { return; }
+        if self.music.playing_song {
+            self.song_state(&st);
+            if st.ended { self.on_ended(); } else { self.watch.ended_handled = false; }
+            self.update_mini();
+            return;
+        }
         let healing = st.error.is_some() && self.heal();
         p.set_playing(st.playing);
         p.set_buffering((st.buffering || healing) && !st.ended);
@@ -848,6 +862,8 @@ impl Ui {
             let v = if music { self.music.now.as_ref().map(|s| s.video()).unwrap_or_default() } else { self.watch.video.clone() };
             if !self.watch.counted_start {
                 self.watch.counted_start = true;
+                // (only what really plays is there to listen to again)
+                if let (true, Some(s)) = (music, &self.music.now) { let _ = engine::call_raw("rememberSong", json!({ "song": s.meta() })); }
                 let _ = engine::call_raw("addWatch", json!({ "video": v, "sec": 0, "music": music, "started": true }));
             }
             let d = pos - self.watch.last_pos;
@@ -1155,8 +1171,8 @@ impl Ui {
 
     // ------------------------------------------------------------------ Shorts
     pub fn show_shorts(&mut self) {
+        self.leave_song();
         self.shorts.active = true;
-        self.music.playing_song = false;
         let s_win = self.w.clone_strong(); let s = s_win.global::<Shorts>();
         s.set_error("".into());
         if self.shorts.list.is_empty() || !self.shorts.started_with {
@@ -1352,8 +1368,8 @@ fn count(n: i64) -> String {
 pub fn wire(w: &AppWindow) {
     let p = w.global::<Player>();
     p.on_toggle(|| with(|u| u.player.toggle()));
-    p.on_seek(|f| with(move |u| { let len = u.len_ms(); u.player.seek((f as f64 * len as f64) as i64); }));
-    p.on_seek_by(|s| with(move |u| { let pos = u.player.state().pos_ms; u.player.seek(pos + s as i64 * 1000); }));
+    p.on_seek(|f| with(move |u| { let len = u.len_ms(); u.seek_to((f as f64 * len as f64) as i64); }));
+    p.on_seek_by(|s| with(move |u| { let pos = u.whereabouts().0; u.seek_to((pos + s as i64 * 1000).max(0)); }));
     p.on_hover_bar(|f| with(move |u| u.hover_bar(f)));
     p.on_volume_to(|v| with(move |u| {
         let p_win = u.w.clone_strong(); let p = p_win.global::<Player>();
@@ -1383,7 +1399,7 @@ pub fn wire(w: &AppWindow) {
     p.on_boost_set(|x| with(move |u| { u.player.set_boost(x); u.w.global::<Player>().set_boost(x); }));
     p.on_replay(|| with(|u| {
         if !u.w.global::<Player>().get_error().is_empty() { u.try_again(); return; }
-        u.player.seek(0); u.player.play(); u.watch.ended_handled = false; }));
+        u.seek_to(0); u.player.play(); u.watch.ended_handled = false; }));
 
     let wt = w.global::<Watch>();
     wt.on_close_transcript(|| with(|u| { u.watch.menu.transcript = false; u.w.global::<Watch>().set_transcript_open(false); }));

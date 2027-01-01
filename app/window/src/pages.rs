@@ -1607,7 +1607,7 @@ impl Ui {
         p.set_picking(format!("dlg:{key}").into());
     }
 
-    fn pref_item(&mut self, a: &str) {
+    pub(crate) fn pref_item(&mut self, a: &str) {
         match a {
             // as the Kotlin app: no question, then Done
             "clear-music" => { let _ = engine::call_raw("clearMusic", json!({})); self.refresh_store(true); self.toast(&trs("Done")); }
@@ -1731,8 +1731,9 @@ impl Ui {
     pub fn update_mini(&mut self) {
         let m_win = self.w.clone_strong(); let m = m_win.global::<Mini>();
         let page = self.w.global::<Nav>().get_page();
-        let playing = self.player.stream().is_some() && !self.player.state().ended;
         let song = self.music.now.is_some() && self.music.playing_song;
+        // (a song is there also while it is waited for)
+        let playing = song || self.player.stream().is_some() && !self.player.state().ended;
         self.w.global::<Nav>().set_playing_song(song);
         let shown = playing && page != "watch" && page != "shorts" && !(song && page == "now-playing");
         if shown && !m.get_shown() { m.set_off_x(0.0); m.set_off_y(0.0); }
@@ -1756,9 +1757,8 @@ impl Ui {
     }
 
     pub fn close_mini(&mut self) {
-        self.left_watch();
+        if self.music.playing_song { self.leave_song(); self.forget_queue(); } else { self.left_watch(); }
         self.player.stop();
-        self.music.playing_song = false;
         self.music.now = None;
         self.w.global::<Music>().set_has_now(false);
         self.watch.video = Video::default();

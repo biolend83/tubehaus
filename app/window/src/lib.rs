@@ -8,8 +8,11 @@ slint::include_modules!();
 
 mod awake;
 mod bridge;
+mod conductor;
+mod discord;
 pub mod engine;
 mod extra;
+mod frame;
 #[cfg(feature = "player")]
 mod gpu;
 mod icons;
@@ -18,11 +21,15 @@ mod menu;
 mod models;
 mod more;
 mod music;
+mod musicmode;
 mod pages;
 mod player;
+mod playing;
 mod prefs;
+mod rich;
 mod screens;
 mod selftest;
+mod steady;
 mod text;
 mod thumbs;
 mod watch;
@@ -62,6 +69,11 @@ pub enum Screen {
     Music,
     MusicSearch,
     MusicLib,
+    MusicExplore,
+    /// a music playlist of yours
+    MusicPlaylist(String),
+    /// a playlist of YouTube Music's
+    MusicList { id: String, title: String },
     Album(String),
     Artist(String),
     NowPlaying,
@@ -79,6 +91,7 @@ impl Screen {
             Screen::Library => "library", Screen::ManageSubs => "manage-subs", Screen::Stats => "stats",
             Screen::Learned => "learned", Screen::Topic(_) => "topic", Screen::Settings(_) => "settings",
             Screen::Music => "music", Screen::MusicSearch => "music-search", Screen::MusicLib => "music-lib",
+            Screen::MusicExplore => "music-explore", Screen::MusicPlaylist(_) | Screen::MusicList { .. } => "music-list",
             Screen::Album(_) => "album", Screen::Artist(_) => "artist", Screen::NowPlaying => "now-playing",
             Screen::Downloads => "downloads",
         }
@@ -89,7 +102,8 @@ impl Screen {
             Screen::Local(k) if k == "wl" || k == "likes" => k.clone(),
             Screen::Local(_) | Screen::Playlist { .. } => "playlists".into(),
             Screen::Channel { id, .. } => id.clone(),
-            Screen::Album(_) | Screen::Artist(_) => "music".into(),
+            Screen::Album(_) | Screen::Artist(_) | Screen::MusicList { .. } => "music".into(),
+            Screen::MusicPlaylist(id) => id.clone(),
             Screen::Topic(_) | Screen::Search(_) | Screen::Watch(_) => String::new(),
             s => s.page().to_string(),
         }
@@ -184,6 +198,9 @@ pub struct Ui {
 
     // music
     pub music: music::MusicState,
+    pub mode: musicmode::Mode,
+    /// the song that plays goes on, whatever happens (steady.rs)
+    pub steady: steady::Steady,
     pub songs: Rc<VecModel<SongItem>>,
     pub cards: Rc<VecModel<CardItem>>,
     pub music_queue_model: Rc<VecModel<SongItem>>,
@@ -209,6 +226,12 @@ pub struct Ui {
     pub pg: screens::PageState,
     /// what only a computer's app has: saving, sending, rooms, the person's own server, the tray (extra.rs)
     pub ex: extra::Extra,
+    /// the frame round the pages (frame.rs)
+    pub fr: frame::Frame,
+    /// what Discord was told (discord.rs)
+    pub discord: discord::Discord,
+    /// the system's media controls (playing.rs)
+    pub playing: playing::Playing,
 }
 
 thread_local! {
@@ -388,7 +411,7 @@ impl Ui {
             let s = self.stack.last().cloned();
             // the short pages made of the library (a long list keeps where it was scrolled to)
             let same = matches!(s, Some(Screen::Library | Screen::Playlists)) && self.lib_sig() == self.pg.lib_sig;
-            if let Some(s @ (Screen::Library | Screen::Playlists | Screen::Stats | Screen::MusicLib)) = s { if !same { self.show(s); } }
+            if let Some(s @ (Screen::Library | Screen::Playlists | Screen::Stats | Screen::MusicLib | Screen::MusicPlaylist(_))) = s { if !same { self.show(s); } }
         }
     }
 
@@ -407,7 +430,6 @@ impl Ui {
         th.set_text_scale(self.num("textScale", 1.0) as f32);
         th.set_motion(match self.num("motion", 0.0) as i32 { 0 => 1.0, 1 => 0.5, _ => 0.0 });
         let nav_win = self.w.clone_strong(); let nav = nav_win.global::<Nav>();
-        nav.set_music_tab(!self.flag("hideMusicTab"));
         nav.set_guide_open(!self.flag("railCollapsed"));
         nav.set_home_off(self.flag("homeOff"));
         nav.set_no_shorts(self.flag("hideShorts") || self.flag("calm"));
@@ -478,8 +500,9 @@ impl Ui {
     // ------------------------------------------------------------------ going places
     pub fn go(&mut self, s: Screen) {
         // a page under the main tabs starts the way back over
-        if matches!(s, Screen::Home | Screen::Shorts | Screen::Subs | Screen::Music) { self.stack.clear(); }
+        if matches!(s, Screen::Home | Screen::Shorts | Screen::Subs) { self.stack.clear(); }
         if let (Some(Screen::Watch(_)), Screen::Watch(_)) = (self.stack.last(), &s) { self.stack.pop(); }
+        self.fr.forward.clear();
         if self.stack.last() != Some(&s) { self.stack.push(s.clone()); }
         if self.stack.len() > 50 { self.stack.remove(0); }
         self.show(s);
@@ -491,7 +514,7 @@ impl Ui {
             if self.stack.last() != Some(&Screen::Home) { self.stack = vec![Screen::Home]; self.show(Screen::Home); }
             return;
         }
-        self.stack.pop();
+        if let Some(left) = self.stack.pop() { self.fr.forward.push(left); }
         let s = self.stack.last().cloned().unwrap_or(Screen::Home);
         self.show(s);
     }
@@ -502,6 +525,12 @@ impl Ui {
         self.gen += 1;
         let nav_win = self.w.clone_strong(); let nav = nav_win.global::<Nav>();
         let leaving_watch = nav.get_page() == "watch" && !matches!(s, Screen::Watch(_));
+        // into music mode: a video stops being watched (a song plays on)
+        if s.in_mode() && !nav.get_music_mode() {
+            if nav.get_full_screen() { self.set_full(false); }
+            if !self.music.playing_song { self.player.pause(); }
+        }
+        nav.set_music_mode(s.in_mode());
         nav.set_page(s.page().into());
         nav.set_guide_over(false);
         nav.set_lit(s.lit().into());
@@ -512,12 +541,13 @@ impl Ui {
         // Subscriptions without its feed (Settings → Focus): the channels
         let s = if matches!(s, Screen::Subs) && self.flag("subsFeedOff") { nav.set_page("manage-subs".into()); Screen::ManageSubs } else { s };
         self.fill_guide();
+        if s.in_mode() { self.bring_queue(); }
         match s {
             Screen::Watch(id) => self.show_watch(&id),
             Screen::Shorts => self.show_shorts(),
             Screen::Settings(cat) => self.show_settings(&cat),
             Screen::Downloads => self.show_saves(),
-            Screen::Music | Screen::MusicSearch | Screen::MusicLib | Screen::Album(_) | Screen::Artist(_) | Screen::NowPlaying => self.show_music(s),
+            s if s.in_mode() => self.show_music(s),
             other => self.show_list(other),
         }
         self.update_mini();
@@ -589,6 +619,9 @@ impl Ui {
         if let Some(t) = self.toast_until { if Instant::now() > t { self.toast_until = None; self.pg.undo = None; self.w.global::<Nav>().set_toast("".into()); self.w.global::<Nav>().set_toast_action("".into()); } }
         self.refresh_store(false);
         self.extra_tick();
+        self.song_tick();
+        self.playing_tick();
+        self.discord_tick();
     }
 
     /// a guide entry or a page by its key
@@ -598,8 +631,9 @@ impl Ui {
             "history" => Screen::History, "playlists" => Screen::Playlists, "wl" => Screen::Local("wl".into()),
             "likes" => Screen::Local("likes".into()), "stats" => Screen::Stats, "manage-subs" => Screen::ManageSubs,
             "settings" => Screen::Settings(String::new()), "music" => Screen::Music, "music-search" => Screen::MusicSearch,
-            "music-lib" => Screen::MusicLib, "downloads" => Screen::Downloads, "now-playing" => Screen::NowPlaying, "learned" => Screen::Learned,
+            "music-lib" => Screen::MusicLib, "music-explore" => Screen::MusicExplore, "downloads" => Screen::Downloads, "now-playing" => Screen::NowPlaying, "learned" => Screen::Learned,
             // the slim menu's Resume: the video playing, or the last one watched where it was left
+            "resume" if self.music.playing_song => Screen::NowPlaying,
             "resume" => {
                 if self.player.stream().is_some() && !self.watch.video.id.is_empty() { Screen::Watch(self.watch.video.id.clone()) }
                 else if let Some(v) = self.local_list("hist").into_iter().next() { self.open_video(v, None); return; }
@@ -613,6 +647,7 @@ impl Ui {
     /// the keyboard, as YouTube's: k/space play, j/l 10 s, ←/→ 5 s, f full screen, t theater, m mute, c captions,
     /// n/p next and before, 0-9 a tenth of the way
     fn key(&mut self, k: &str, shift: bool, ctrl: bool) -> bool {
+        if let Some(done) = self.frame_key(k, shift, ctrl) { return done; }
         let page = self.w.global::<Nav>().get_page();
         match k {
             // the page again
@@ -621,12 +656,12 @@ impl Ui {
             "\u{f70e}" => { let on = !self.w.global::<Nav>().get_full_screen(); self.set_full(on); return true; }
             _ => {}
         }
-        if ctrl || self.player.stream().is_none() || !(page == "watch" || page == "shorts" || page == "now-playing") { return false; }
-        let st = self.player.state();
+        if ctrl || !self.something_on() || !(page == "watch" || page == "shorts" || self.w.global::<Nav>().get_music_mode()) { return false; }
+        let (at_ms, len_ms) = self.whereabouts();
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         let seek_by = |u: &mut Ui, sec: i64| {
-            let to = (st.pos_ms + sec * 1000).clamp(0, (st.len_ms - 500).max(0));
-            u.player.seek(to);
+            let to = (at_ms + sec * 1000).clamp(0, (len_ms - 500).max(0));
+            u.seek_to(to);
             let p = u.w.global::<Player>();
             p.set_jump_side(if sec < 0 { -1 } else { 1 });
             p.set_jump_secs(sec.abs() as i32);
@@ -654,14 +689,14 @@ impl Ui {
             "\u{f703}" => seek_by(self, 5),
             "\u{f700}" => volume_by(self, 0.05),
             "\u{f701}" => volume_by(self, -0.05),
-            "\u{f729}" | "0" => self.player.seek(0),
+            "\u{f729}" | "0" => self.seek_to(0),
             "f" => { let on = !self.w.global::<Nav>().get_full_screen(); self.set_full(on); }
             "t" => { let on = !p.get_theater(); p.set_theater(on); self.patch(json!({ "theater": on })); }
             "m" => self.toggle_mute(),
             "c" => self.toggle_captions(),
-            d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() && st.len_ms > 0 => {
+            d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() && len_ms > 0 => {
                 let n = (d.as_bytes()[0] - b'0') as i64;
-                self.player.seek(st.len_ms * n / 10);
+                self.seek_to(len_ms * n / 10);
             }
             _ => return false,
         }
@@ -783,7 +818,7 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
         guide_subs, guide_all: false,
         watch: Default::default(), related, queue_model, comments,
         shorts: Default::default(),
-        music: Default::default(), songs, cards, music_queue_model,
+        music: Default::default(), mode: Default::default(), steady: Default::default(), songs, cards, music_queue_model,
         pref_defs: vec![], devices: player::Player::audio_devices(),
         autostart: false, device_region: String::new(), today_min: 0,
         ai_block: Default::default(), ai_warn: Default::default(), ai_loading: false,
@@ -791,6 +826,9 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
         selftest,
         pg: Default::default(),
         ex: Default::default(),
+        fr: Default::default(),
+        discord: Default::default(),
+        playing: Default::default(),
     };
     UI.with(|c| *c.borrow_mut() = Some(ui));
 
@@ -801,6 +839,7 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
         u.refresh_store(true);
         // (the person's own server is asked first, when that one is used: the pages come from there)
         u.begin(asked);
+        u.welcome();
         if !player::Player::available() { u.toast("This build has no video player"); }
     });
 
@@ -821,7 +860,7 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     });
     if !hidden { w.show()?; }
     let ended = slint::run_event_loop_until_quit();
-    with(|u| { u.keep_place(); u.left_watch(); u.player.stop(); u.leave_room(false); u.ex.tray = None; });
+    with(|u| { u.keep_place(); u.keep_queue(); u.count_song(); u.left_watch(); u.player.stop(); u.leave_room(false); u.ex.tray = None; });
     engine::settle(Duration::from_secs(3));
     keep::flush();
     UI.with(|c| *c.borrow_mut() = None);
@@ -861,9 +900,13 @@ fn wire(w: &AppWindow) {
     // its width, pulled by the corner, kept for next time
     w.global::<Mini>().on_keep_width(|px| with(move |u| { let n = px.round() as i64; if u.settings["miniWidth"].as_i64() != Some(n) { u.patch(serde_json::json!({ "miniWidth": n })); } }));
 
+    w.global::<Watch>().on_follow(|link| { let link = link.to_string(); with(move |u| u.follow(&link)) });
+
+    frame::wire(w);
     extra::wire(w);
     pages::wire(w);
     screens::wire(w);
     watch::wire(w);
     music::wire(w);
+    musicmode::wire(w);
 }

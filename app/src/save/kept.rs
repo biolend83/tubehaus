@@ -24,6 +24,10 @@ const PASSING: [&str; 13] = [
 ];
 /// Beside a video: its details, its picture, its channel's picture.
 const BESIDE: [&str; 3] = ["json", "jpg", "ch.jpg"];
+/// A song of the music tab is kept under its id and this: the same id may be kept as a video too.
+const SONG: &str = ".song";
+
+fn name_of(id: &str, song: bool) -> String { if song { format!("{id}{SONG}") } else { id.to_owned() } }
 
 pub struct Kept { folder: PathBuf, index: Mutex<Map<String, Value>>, new: Notify, youtube: Arc<YouTube>, http: reqwest::Client }
 
@@ -32,6 +36,10 @@ fn found(folder: &Path) -> Map<String, Value> {
     let mut all = Map::new();
     for f in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = f.file_name().to_string_lossy().into_owned();
+        if let Some(id) = name.strip_suffix(".song.m4a").filter(|i| is_video(i)) {
+            all.insert(name_of(id, true), json!({ "id": id, "title": id, "artist": "", "song": true, "len": 0, "file": name, "size": f.metadata().map_or(0, |m| m.len()), "at": now() }));
+            continue;
+        }
         let Some((id, "mp4" | "webm")) = name.split_once('.') else { continue };
         let Some(m) = f.metadata().ok().filter(|_| is_video(id)) else { continue };
         let d = read(&folder.join(format!("{id}.json")));
@@ -66,18 +74,20 @@ impl Kept {
     /// A finished file stays: the same file under a second name where the disk can, else a copy.
     pub fn add(&self, id: &str, file: &Path, ext: &str, mut about: Value) -> Result<(), Bad> {
         std::fs::create_dir_all(&self.folder)?;
-        let (name, new) = (format!("{id}.{ext}"), self.beside(id, "part"));
+        let song = about["song"] == true;
+        let key = name_of(id, song);
+        let (name, new) = (format!("{key}.{ext}"), self.beside(&key, "part"));
         let _ = std::fs::remove_file(&new);
         if std::fs::hard_link(file, &new).is_err() { std::fs::copy(file, &new)?; }
         let mut index = self.index();
         std::fs::rename(&new, self.folder.join(&name))?;
-        let old = index.get(id).map(|v| str(&v["file"]).to_owned()).filter(|f| !f.is_empty() && *f != name);
+        let old = index.get(&key).map(|v| str(&v["file"]).to_owned()).filter(|f| !f.is_empty() && *f != name);
         if let Some(o) = old.as_deref().and_then(|f| Path::new(f).file_name()) { let _ = std::fs::remove_file(self.folder.join(o)); }
         about["id"] = id.into();
         about["file"] = name.clone().into();
         about["size"] = std::fs::metadata(self.folder.join(&name))?.len().into();
         about["at"] = now().into();
-        index.insert(id.to_owned(), about);
+        index.insert(key, about);
         self.put(&index)?;
         self.new.notify_one();
         Ok(())
@@ -85,14 +95,19 @@ impl Kept {
 
     pub fn all(&self) -> Value {
         let index = self.index();
-        let mut items: Vec<&Value> = index.values().collect();
-        items.sort_by_key(|v| -whole(&v["at"]));
-        let items: Vec<Value> = items.into_iter().map(|v| ["id", "title", "author", "authorId", "len", "height", "size", "at", "by", "file"].iter().map(|k| ((*k).to_owned(), v[*k].clone())).collect()).collect();
-        json!({ "items": items, "used": size_of(&index), "max": MOST })
+        // (a file deleted outside is no longer kept: it isn't shown, and the list forgets it at the next change)
+        let mut all: Vec<&Value> = index.values().filter(|v| Path::new(str(&v["file"])).file_name().is_some_and(|f| self.folder.join(f).is_file())).collect();
+        all.sort_by_key(|v| -whole(&v["at"]));
+        let of = |v: &Value, keys: &[&str]| -> Value { keys.iter().map(|k| ((*k).to_owned(), v[*k].clone())).collect::<Map<_, _>>().into() };
+        let (songs, videos): (Vec<&Value>, Vec<&Value>) = all.into_iter().partition(|v| v["song"] == true);
+        let items: Vec<Value> = videos.into_iter().map(|v| of(v, &["id", "title", "author", "authorId", "len", "height", "size", "at", "by", "file"])).collect();
+        let songs: Vec<Value> = songs.into_iter().map(|v| of(v, &["id", "title", "artist", "artistId", "album", "albumId", "art", "len", "size", "at"])).collect();
+        json!({ "items": items, "songs": songs, "used": size_of(&index), "max": MOST })
     }
 
-    pub fn remove(&self, id: &str) -> (u16, Value) {
+    pub fn remove(&self, id: &str, song: bool) -> (u16, Value) {
         if !is_video(id) { return (400, json!({ "error": "Bad request" })); }
+        let id = &name_of(id, song);
         let mut index = self.index();
         let Some((file, _)) = self.at(&index, id) else { return (404, json!({ "error": "Not kept on this computer" })) };
         if let Err(e) = std::fs::remove_file(&file) && file.is_file() { return (500, json!({ "error": format!("It couldn't be deleted: {e}") })); }
@@ -104,12 +119,15 @@ impl Kept {
 
     fn at(&self, index: &Map<String, Value>, id: &str) -> Option<(PathBuf, &'static str)> {
         let name = Path::new(str(&index.get(id)?["file"])).file_name()?.to_owned();
-        let kind = if name.to_string_lossy().ends_with(".webm") { "video/webm" } else { "video/mp4" };
+        let kind = match name.to_string_lossy().rsplit('.').next() { Some("webm") => "video/webm", Some("m4a") => "audio/mp4", _ => "video/mp4" };
         Some((self.folder.join(name), kind))
     }
 
     /// A kept video's file, and what kind it is.
     pub fn file(&self, id: &str) -> Option<(PathBuf, &'static str)> { let i = self.index(); self.at(&i, id).filter(|f| f.0.is_file()) }
+
+    /// A kept song's file.
+    pub fn song(&self, id: &str) -> Option<(PathBuf, &'static str)> { self.file(&name_of(id, true)) }
 
     /// Its picture (`face`: its channel's), when it is kept.
     pub fn picture(&self, id: &str, face: bool) -> Option<PathBuf> {
@@ -134,7 +152,7 @@ impl Kept {
         Some(out.to_string().into())
     }
 
-    async fn fetch(&self, url: &str) -> Option<Bytes> {
+    pub(super) async fn fetch(&self, url: &str) -> Option<Bytes> {
         let r = self.http.get(url).timeout(Duration::from_secs(20)).send().await.ok()?;
         if !r.status().is_success() { return None; }
         r.bytes().await.ok().filter(|b| !b.is_empty())
@@ -164,7 +182,8 @@ impl Kept {
         let mut tried = std::collections::HashMap::<String, Instant>::new();
         tokio::time::sleep(Duration::from_secs(60)).await;
         loop {
-            let ids: Vec<String> = self.index().keys().cloned().collect();
+            // (a song has its cover in its file, and its names in the list)
+            let ids: Vec<String> = self.index().keys().filter(|k| is_video(k)).cloned().collect();
             for id in ids {
                 if self.beside(&id, "json").is_file() || tried.get(&id).is_some_and(|t| t.elapsed() < Duration::from_secs(86_400)) { continue; }
                 if !self.describe(&id).await { log!("[saved] {id}: YouTube has no details for it"); }

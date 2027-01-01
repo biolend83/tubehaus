@@ -26,6 +26,7 @@ export struct VideoItem {
     square: bool,        // a song's or album's square cover
     selected: bool,      // the playing one in a queue
     dim: bool,           // watched to the end, and Settings fades those
+    seen: bool,          // watched to the end: the picture says so
 }
 
 /** a Material Symbol (Symbols.kt): its path in the 960 grid */
@@ -164,12 +165,35 @@ export component PillButton inherits Rectangle {
     ta := TouchArea { enabled: enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+/** a button that is only its words (Material's TextButton): Play all, View all */
+export component TextButton inherits Rectangle {
+    in property <string> label;
+    in property <string> d;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.accent;
+    callback clicked();
+    height: 36px;
+    width: tl.preferred-width;
+    border-radius: 18px;
+    opacity: enabled ? 1 : 0.4;
+    background: tta.has-hover ? Theme.hover : transparent;
+    tl := HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; spacing: 4px;
+        if d != "": Icon { d: d; size: 18px; color: tint; y: 9px; }
+        Text { text: label; font-size: Theme.label-large; font-weight: 600; color: tint; vertical-alignment: center; }
+    }
+    tta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 /** a red Subscribe, grey once subscribed (Cards.kt SubscribeButton) */
 export component SubscribeButton inherits Rectangle {
     in property <bool> subbed;
+    // once subscribed it opens a menu (notifications, groups, unsubscribe): its bell and an arrow say so
+    in property <bool> menu;
+    in property <bool> muted;
     callback clicked();
     height: 36px;
-    min-width: t.preferred-width + 32px;
+    min-width: t.preferred-width + (subbed && menu ? 88px : 32px);
     border-radius: Theme.r-pill == 0 ? 0 : 18px;
     background: subbed ? (ta.has-hover ? Theme.surface-highest : Theme.surface-variant) : (ta.has-hover ? Theme.on-surface.darker(10%) : Theme.on-surface);
     animate background { duration: 120ms * Theme.motion; }
@@ -179,6 +203,8 @@ export component SubscribeButton inherits Rectangle {
         font-size: 14px;
         font-weight: 600;
     }
+    if subbed && menu: Icon { x: 14px; d: muted ? Sym.notifications : Sym.notifications-fill; size: 20px; opacity: muted ? 0.5 : 1; }
+    if subbed && menu: Icon { x: parent.width - 30px; d: Sym.keyboard-arrow-down; size: 20px; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -303,6 +329,21 @@ export component Thumb inherits Rectangle {
         background: v.live ? #FF0033 : #000000B3;
         bt := Text { text: v.badge; color: white; font-size: 12px; font-weight: 600; }
     }
+    // watched to the end: a tick and the word (Thumbs.kt)
+    if v.seen && root.width >= 120px: Rectangle {
+        x: radius >= 12px ? 8px : 4px;
+        y: self.x;
+        width: wl.preferred-width + 12px;
+        height: 20px;
+        border-radius: 6px * Theme.corners;
+        background: #000000B3;
+        wl := HorizontalLayout {
+            x: 6px;
+            spacing: 3px;
+            Icon { d: Sym.check; size: 14px; color: white; y: 3px; }
+            Text { text: T.tr("Watched"); color: white; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+        }
+    }
     if v.progress >= 0: Rectangle {
         y: parent.height - 4px;
         height: 4px;
@@ -319,6 +360,16 @@ export component VideoCard inherits Rectangle {
     callback open-channel(VideoItem);
     callback menu(VideoItem, length, length);
     height: col.preferred-height;
+    // (under the rest: the channel's picture and the menu button have clicks of their own)
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(v); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(v, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     col := VerticalLayout {
         padding-bottom: 32px;
         if !hide-thumbs && !v.round: Thumb { v: v; }
@@ -371,15 +422,6 @@ export component VideoCard inherits Rectangle {
             }
         }
     }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.open(v); }
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(v, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
-            }
-        }
-    }
 }
 
 /** a row: a small picture on the left (related videos, playlists, history); big for search results on a computer */
@@ -393,8 +435,17 @@ export component VideoRow inherits Rectangle {
     callback menu(VideoItem, length, length);
     height: max(lay.preferred-height, 0px);
     border-radius: 16px * Theme.corners;
-    background: v.selected ? Theme.accent-soft : area.has-hover ? Theme.hover : transparent;
+    background: v.selected ? Theme.accent-soft : area.has-hover || dots.has-hover ? Theme.hover : transparent;
     animate background { duration: 120ms * Theme.motion; }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(v); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(v, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     lay := HorizontalLayout {
         x: 0; y: 0; width: root.width;
         padding-left: 12px; padding-right: 4px; padding-top: 6px; padding-bottom: 6px;
@@ -431,12 +482,33 @@ export component VideoRow inherits Rectangle {
                 max-height: 2 * 18px * Theme.text-scale;
             }
         }
-        IconButton {
+        dots := IconButton {
             d: Sym.more-vert; size: 32px; icon-size: 20px;
             opacity: area.has-hover || self.has-hover ? 1 : 0;
             animate opacity { duration: 120ms * Theme.motion; }
             clicked => { root.menu(v, self.absolute-position.x, self.absolute-position.y + self.height); }
         }
+    }
+}
+
+/** a Short in a row of them: standing up, the title under it (DeskUi.kt DeskShorts) */
+export component ShortCard inherits Rectangle {
+    in property <VideoItem> v;
+    in property <bool> hide-thumbs;
+    callback open(VideoItem);
+    callback menu(VideoItem, length, length);
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        spacing: 8px;
+        Rectangle {
+            height: self.width * 16 / 9;
+            border-radius: 12px * Theme.corners;
+            clip: true;
+            background: Theme.surface-variant;
+            if !hide-thumbs: Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
+        }
+        Text { text: v.title; font-size: Theme.title-small; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; max-height: 42px * Theme.text-scale; }
+        Text { text: v.details; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
     }
     area := TouchArea {
         mouse-cursor: pointer;
@@ -447,26 +519,152 @@ export component VideoRow inherits Rectangle {
             }
         }
     }
+    // over the picture's corner while the pointer is on the card
+    IconButton {
+        x: parent.width - self.width - 4px;
+        y: 4px;
+        d: Sym.more-vert; size: 32px; icon-size: 20px; color: white;
+        opacity: area.has-hover || self.has-hover ? 1 : 0;
+        animate opacity { duration: 120ms * Theme.motion; }
+        clicked => { root.menu(v, self.absolute-position.x, self.absolute-position.y + self.height); }
+    }
 }
 
-/** a Short in a row of them: standing up, the title under it (DeskUi.kt DeskShorts) */
-export component ShortCard inherits Rectangle {
-    in property <VideoItem> v;
-    callback open(VideoItem);
-    height: lay.preferred-height;
-    lay := VerticalLayout {
-        spacing: 8px;
-        Rectangle {
-            height: self.width * 16 / 9;
-            border-radius: 12px * Theme.corners;
-            clip: true;
-            background: Theme.surface-variant;
-            Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
+/** grey shapes where the cards or rows will be, brighter and darker by turns (Lists.kt Skeleton); they only come when the
+    answer takes a moment */
+export component Bones inherits Rectangle {
+    in property <bool> rows;
+    in property <int> cols: 1;
+    in property <length> cell;
+    in property <length> thumb: 168px;
+    property <bool> on;
+    property <float> wave: Theme.motion > 0 ? abs(mod(animation-tick() / 1ms, 1500) / 750 - 1) : 0.5;
+    property <color> bone: Theme.surface-variant.mix(Theme.surface-highest, wave);
+    init => { self.on = true; }
+    opacity: on ? 1 : 0;
+    animate opacity { delay: 160ms; duration: 220ms * Theme.motion; }
+    height: bl.preferred-height;
+    clip: true;
+    bl := VerticalLayout {
+        if rows: VerticalLayout {
+            for i in 8: HorizontalLayout {
+                padding-left: 12px; padding-top: 6px; padding-bottom: 6px;
+                spacing: 16px;
+                alignment: start;
+                Rectangle { width: thumb; height: thumb * 9 / 16; border-radius: 12px * Theme.corners; background: bone; }
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    padding-top: 2px;
+                    Rectangle { width: max(80px, (root.width - thumb) * 0.7); height: 16px; border-radius: 6px; background: bone; }
+                    HorizontalLayout { alignment: start; Rectangle { width: max(60px, (root.width - thumb) * 0.4); height: 12px; border-radius: 6px; background: bone; } }
+                }
+            }
         }
-        Text { text: v.title; font-size: Theme.title-small; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; max-height: 42px; }
-        Text { text: v.details; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
+        if !rows: VerticalLayout {
+            for r in 3: HorizontalLayout {
+                spacing: 16px;
+                padding-bottom: 32px;
+                alignment: start;
+                for c in cols: VerticalLayout {
+                    width: cell;
+                    spacing: 12px;
+                    Rectangle { height: cell * 9 / 16; border-radius: 16px * Theme.corners; background: bone; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        Rectangle { width: 36px; height: 36px; border-radius: 18px; background: bone; }
+                        VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Rectangle { width: max(40px, (cell - 60px) * 0.9); height: 16px; border-radius: 6px; background: bone; }
+                            HorizontalLayout { alignment: start; Rectangle { width: max(30px, (cell - 60px) * 0.6); height: 12px; border-radius: 6px; background: bone; } }
+                        }
+                    }
+                }
+            }
+        }
     }
-    TouchArea { mouse-cursor: pointer; clicked => { root.open(v); } }
+}
+
+/** a box to type a search in: its lens, and a cross once there is something in it (Layout.kt SearchField) */
+export component FindBox inherits Rectangle {
+    in-out property <string> text;
+    in property <string> hint;
+    in property <length> h: 40px;
+    in property <bool> eager;
+    callback edited(string);
+    callback accepted(string);
+    height: h;
+    border-radius: Theme.corners == 0 ? 0px : h / 2;
+    background: Theme.surface-variant;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 4px; spacing: 10px;
+        Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; y: (root.h - 20px) / 2; }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if fin.text == "": Text { x: 0; width: 100%; height: 100%; text: hint; font-size: Theme.body-medium; color: Theme.on-surface-variant; vertical-alignment: center; overflow: elide; }
+            fin := TextInput {
+                width: 100%; height: 100%;
+                text <=> root.text;
+                font-size: Theme.body-medium;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+                init => { if root.eager { self.focus(); } }
+            }
+        }
+        if root.text != "": IconButton { d: Sym.close; size: 32px; icon-size: 18px; y: (root.h - 32px) / 2; tip: T.tr("Clear"); clicked => { root.text = ""; root.edited(""); } }
+        if root.text == "": Rectangle { width: 6px; }
+    }
+}
+
+/** a square to tick */
+export component Tick inherits Rectangle {
+    in property <bool> on;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    border-width: on ? 0px : 2px;
+    border-color: Theme.on-surface-variant;
+    background: on ? Theme.accent : transparent;
+    if on: Icon { d: Sym.check; size: 18px; color: Theme.bg; }
+}
+
+/** a page with nothing on it, or one that couldn't be loaded: a picture, a line, what to do about it (Components.kt Empty,
+    Problem) */
+export component Nothing inherits VerticalLayout {
+    in property <string> d;
+    in property <string> title;
+    in property <string> text;
+    in property <string> button;
+    in property <string> button-icon;
+    in property <string> second;
+    in property <string> foot;
+    callback clicked();
+    callback second-clicked();
+    padding-top: 56px;
+    padding-bottom: 32px;
+    spacing: 10px;
+    alignment: start;
+    if d != "": HorizontalLayout { alignment: center; Icon { d: d; size: 72px; color: Theme.on-surface-variant; } }
+    if title != "": HorizontalLayout {
+        alignment: center;
+        Text { width: min(560px, root.width); text: title; font-size: Theme.title-large; font-weight: 700; color: Theme.on-surface; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    if root.text != "": HorizontalLayout {
+        alignment: center;
+        Text { width: min(560px, root.width); text: root.text; font-size: Theme.body-large; color: Theme.on-surface-variant; horizontal-alignment: center; wrap: word-wrap; }
+    }
+    if button != "": HorizontalLayout { alignment: center; padding-top: 10px; PillButton { label: button; d: button-icon; filled: true; h: 40px; clicked => { root.clicked(); } } }
+    if second != "": HorizontalLayout { alignment: center; PillButton { label: second; h: 40px; clicked => { root.second-clicked(); } } }
+    if foot != "": HorizontalLayout {
+        alignment: center;
+        Text { width: min(560px, root.width); text: foot; font-size: Theme.body-small; color: Theme.on-surface-variant; horizontal-alignment: center; wrap: word-wrap; }
+    }
 }
 
 // ---------------------------------------------------------------- lists of settings (Layout.kt)

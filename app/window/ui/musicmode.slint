@@ -1,0 +1,134 @@
+// Music mode: the whole window is music. A narrow side, the page (MusicPage), the queue or lyrics at the right,
+// a wide player bar at the bottom.
+
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { T, IconButton, GuideItem, GuideLine } from "parts.slint";
+import { Music, MusicPage, SidePanel } from "music.slint";
+import { Player } from "watch.slint";
+
+component ModeEntry inherits Rectangle {
+    in property <bool> wide;
+    in property <string> d;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 44px;
+    if root.wide: GuideItem { width: parent.width; d: root.d; label: root.label; selected: root.selected; clicked => { root.clicked(); } }
+    if !root.wide: Rectangle {
+        width: 40px; height: 40px; x: (parent.width - self.width) / 2;
+        border-radius: 20px;
+        background: root.selected ? Theme.accent-soft : transparent;
+        IconButton { d: root.d; tip: root.label; clicked => { root.clicked(); } }
+    }
+}
+
+component ModeSide inherits Rectangle {
+    in property <bool> wide;
+    width: wide ? 208px : 64px;
+    min-height: 0px;
+    Flickable {
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            padding: 8px;
+            spacing: 2px;
+            alignment: start;
+            ModeEntry { wide: root.wide; d: Sym.close; label: T.tr("Leave music mode"); clicked => { Music.toggle-mode(); } }
+            if Music.can-back: ModeEntry { wide: root.wide; d: Sym.material-back-fill; label: T.tr("Back"); clicked => { Music.back(); } }
+            GuideLine { }
+            ModeEntry { wide: root.wide; d: Sym.home; label: T.tr("Home"); selected: Music.lit == "music"; clicked => { Music.go("music"); } }
+            if !Music.no-explore: ModeEntry { wide: root.wide; d: Sym.explore; label: T.tr("Explore"); selected: Music.lit == "music-explore"; clicked => { Music.go("music-explore"); } }
+            ModeEntry { wide: root.wide; d: Sym.search; label: T.tr("Search"); selected: Music.lit == "music-search"; clicked => { Music.go("music-search"); } }
+            ModeEntry { wide: root.wide; d: Sym.queue-music; label: T.tr("Library"); selected: Music.lit == "music-lib"; clicked => { Music.go("music-lib"); } }
+            if root.wide && Music.lists.length > 0: GuideLine { }
+            if root.wide: VerticalLayout {
+                for l in Music.lists: GuideItem { d: Sym.playlist-play; label: l.title; selected: Music.lit == l.id; clicked => { Music.open-list(l.id); } }
+            }
+        }
+    }
+}
+
+/** a line to press or pull: how far the song is, how loud */
+component SeekLine inherits Rectangle {
+    in property <float> at;
+    callback picked(float);
+    height: 16px;
+    Rectangle {
+        height: 4px; y: 6px; border-radius: 2px; background: Theme.surface-variant;
+        Rectangle { x: 0; width: parent.width * clamp(root.at, 0, 1); background: Theme.accent; border-radius: 2px; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => { if e.kind == PointerEventKind.up && e.button == PointerEventButton.left { root.picked(clamp(self.mouse-x / self.width, 0, 1)); } }
+    }
+}
+
+component ModeBar inherits Rectangle {
+    property <bool> wide: root.width >= 760px;
+    height: 88px;
+    background: Theme.surface-container;
+    VerticalLayout {
+        if Music.has-now: SeekLine { at: Player.at; picked(f) => { Player.seek(f); } }
+        HorizontalLayout {
+            padding-left: 12px; padding-right: 12px; spacing: 8px;
+            vertical-stretch: 1;
+            if Music.has-now: Rectangle {
+                width: 52px; height: 52px; y: (parent.height - self.height) / 2; border-radius: 6px; clip: true; background: Theme.surface-variant;
+                Image { source: Music.now.cover; width: 100%; height: 100%; image-fit: cover; }
+                TouchArea { mouse-cursor: pointer; clicked => { Music.go("now-playing"); } }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 60px;
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    if Music.has-now: Text { text: Music.now.title; font-size: 14px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+                    Text {
+                        text: Music.waiting != "" ? Music.waiting : Music.has-now ? Music.now.line : "";
+                        font-size: 12px; color: Music.waiting != "" ? Theme.accent : Theme.on-surface-variant; overflow: elide;
+                    }
+                }
+                TouchArea { enabled: Music.has-now; mouse-cursor: pointer; clicked => { Music.go("now-playing"); } }
+            }
+            if Music.has-now: HorizontalLayout {
+                alignment: center; spacing: 2px;
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 2px;
+                        if root.wide: IconButton { d: Sym.shuffle; color: Music.shuffle ? Theme.accent : Theme.on-surface; tip: T.tr("Shuffle"); clicked => { Music.toggle-shuffle(); } }
+                        IconButton { d: Sym.skip-previous-fill; tip: T.tr("Previous"); clicked => { Player.previous(); } }
+                        IconButton { d: Player.playing ? Sym.pause-fill : Sym.play-arrow-fill; icon-size: 32px; tip: Player.playing ? T.tr("Pause") : T.tr("Play"); clicked => { Player.toggle(); } }
+                        IconButton { d: Sym.skip-next-fill; tip: T.tr("Next"); clicked => { Player.next(); } }
+                        if root.wide: IconButton { d: Music.repeat == 2 ? Sym.repeat-one : Sym.repeat; color: Music.repeat > 0 ? Theme.accent : Theme.on-surface; tip: T.tr("Repeat"); clicked => { Music.cycle-repeat(); } }
+                    }
+                }
+                if root.wide: Text { text: Player.time; font-size: 12px; color: Theme.on-surface-variant; vertical-alignment: center; }
+            }
+            if Music.has-now: IconButton { y: (parent.height - self.height) / 2; d: Music.now.liked ? Sym.favorite-fill : Sym.favorite; color: Music.now.liked ? #FF0033 : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { Music.like(-1); } }
+            if Music.has-now: IconButton { y: (parent.height - self.height) / 2; d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { Music.song-menu(-1, self.absolute-position.x, self.absolute-position.y); } }
+            if Music.has-now && root.wide: IconButton { y: (parent.height - self.height) / 2; d: Sym.volume-up; color: Player.muted ? Theme.on-surface-variant.with-alpha(0.4) : Theme.on-surface; tip: T.tr("Mute"); clicked => { Player.toggle-mute(); } }
+            if Music.has-now && root.wide: VerticalLayout {
+                alignment: center; width: 90px;
+                SeekLine { at: Player.muted ? 0 : Player.volume; picked(f) => { Player.volume-to(f); } }
+            }
+        }
+    }
+}
+
+export component MusicMode inherits Rectangle {
+    min-height: 0px;
+    vertical-stretch: 1;
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            ModeSide { wide: root.width >= 900px; }
+            MusicPage { horizontal-stretch: 1; }
+            if root.width >= 1100px && Music.page != "now": Rectangle {
+                width: 340px;
+                HorizontalLayout { padding: 12px; SidePanel { } }
+            }
+        }
+        if Music.has-now || Music.waiting != "": ModeBar { }
+    }
+}

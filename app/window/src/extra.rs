@@ -21,7 +21,7 @@ pub static AGAIN: AtomicBool = AtomicBool::new(false);
 
 /// What the sheet over the page is for.
 #[derive(Clone, Copy, PartialEq, Default)]
-enum On { #[default] Nothing, Save, SaveTrack, SaveWords, Screens, Server, Code, Room }
+enum On { #[default] Nothing, Save, SaveTrack, SaveWords, Screens, Server, Code, Room, Own }
 
 #[derive(Default)]
 struct Save { of: Value, track: usize, words: Option<usize>, keep: bool }
@@ -73,6 +73,8 @@ pub struct Extra {
     pub user: String,
     on: On,
     run: u64,
+    /// what a sheet of another part of the frame does with the row chosen (its buttons: "ok", "other")
+    own: Option<Rc<dyn Fn(&mut Ui, &str)>>,
     save: Save,
     screens: Vec<Value>,
     jobs: HashMap<String, String>,
@@ -108,11 +110,11 @@ fn str(v: &Value) -> &str { v.as_str().unwrap_or("") }
 fn int(v: &Value) -> i64 { v.as_i64().or_else(|| v.as_f64().map(|n| n as i64)).unwrap_or(0) }
 fn yes(v: &Value) -> bool { v.as_bool().unwrap_or(false) }
 fn list(v: &Value) -> &[Value] { v.as_array().map_or(&[], Vec::as_slice) }
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> { ModelRc::new(VecModel::from(v)) }
+pub(crate) fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> { ModelRc::new(VecModel::from(v)) }
 fn clock() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) }
 
-fn head(label: &str) -> SheetRow { SheetRow { label: tr(label), head: true, ..Default::default() } }
-fn row(key: &str, d: &str, label: &str, sub: &str, value: &str) -> SheetRow {
+pub(crate) fn head(label: &str) -> SheetRow { SheetRow { label: tr(label), head: true, ..Default::default() } }
+pub(crate) fn row(key: &str, d: &str, label: &str, sub: &str, value: &str) -> SheetRow {
     SheetRow { key: key.into(), d: if d.is_empty() { "".into() } else { icon(d).into() }, label: label.into(), sub: sub.into(), value: value.into(), ..Default::default() }
 }
 
@@ -126,7 +128,7 @@ fn my_id() -> String {
     keep::change("server", |s| s["screen"] = id.clone().into());
     id
 }
-fn computer() -> String { std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "TubeHaus".into()) }
+pub(crate) fn computer() -> String { std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "TubeHaus".into()) }
 
 /// A system's own box for files; its answer comes back to the window's thread.
 pub fn pick<T: 'static>(asked: impl std::future::Future<Output = Option<T>> + 'static, then: impl FnOnce(&mut Ui, T) + 'static) {
@@ -151,7 +153,7 @@ pub fn place_window(w: &AppWindow) {
 impl Ui {
     fn follow_place(&mut self) {
         let w = self.w.window();
-        if !w.is_visible() || w.is_minimized() || self.w.global::<Nav>().get_full_screen() { return; }
+        if !w.is_visible() || w.is_minimized() || self.w.global::<Nav>().get_full_screen() || self.is_small() { return; }
         self.ex.big = w.is_maximized();
         if !self.ex.big {
             let (p, s) = (w.position(), w.size());
@@ -180,6 +182,9 @@ impl Ui {
         if let Some(Some((x, y))) = to { self.w.window().set_position(slint::PhysicalPosition::new(x as i32, y as i32)); }
     }
 
+    /// Where it was before it filled the screen.
+    pub fn normal_place(&self) -> Option<[i64; 4]> { self.ex.place }
+
     pub fn keep_place(&mut self) {
         let Some([x, y, w, h]) = self.ex.place else { return };
         if let Err(e) = std::fs::write(place_file(), format!("{x} {y} {w} {h} {}", i32::from(self.ex.big))) { bridge::note(&format!("place: {e}")); }
@@ -195,6 +200,8 @@ impl Ui {
 
     /// Its close button: with the icon beside the clock it only goes out of sight, and what plays goes on.
     pub fn close_window(&mut self) {
+        // (the small window's close button closes only that)
+        if self.is_small() { self.small_window(false); return; }
         self.keep_place();
         if self.ex.tray.is_some() { let _ = self.w.hide(); } else { let _ = slint::quit_event_loop(); }
     }
@@ -248,6 +255,7 @@ impl Ui {
     fn first(&mut self, asked: Option<String>) {
         self.pg.home_mode = self.num("homeStart", 0.0).clamp(0.0, 2.0) as u8;
         if let Some(a) = asked { self.open_at(&a); }
+        if self.stack.is_empty() && self.flag("openInMusic") { self.go(Screen::Music); }
         if self.stack.is_empty() { self.go(if self.flag("homeOff") { Screen::Subs } else { Screen::Home }); }
     }
 
@@ -337,8 +345,8 @@ impl Ui {
                 t.set_next_label(tr("Up next"));
                 t.set_quit_label(tr("Quit"));
                 t.on_open(|| with(|u| u.come()));
-                t.on_play(|| with(|u| if u.player.stream().is_some() { u.player.toggle(); }));
-                t.on_next(|| with(|u| if u.player.stream().is_some() { u.next(); }));
+                t.on_play(|| with(|u| if u.something_on() { u.player.toggle(); }));
+                t.on_next(|| with(|u| if u.something_on() { u.next(); }));
                 t.on_quit(|| { let _ = slint::quit_event_loop(); });
                 if let Err(e) = t.show() { bridge::note(&format!("tray: {e}")); }
                 self.ex.tray = Some(t);
@@ -366,6 +374,7 @@ impl Ui {
     /// Five times a second.
     pub fn extra_tick(&mut self) {
         self.follow_place();
+        self.frame_tick();
         let every = if self.ex.busy { 1200 } else if self.w.global::<Nav>().get_page() == "downloads" { 4000 } else { 60_000 };
         if self.ex.looked.is_none_or(|t| t.elapsed() > Duration::from_millis(every)) { self.look_saves(); }
         self.chat_tick();
@@ -417,7 +426,20 @@ impl Ui {
         s.set_state(tr(text));
     }
 
+    /// A sheet for another part of the frame: `then` hears of the row chosen, and of its buttons as "ok" and "other".
+    pub fn own_sheet(&mut self, title: &str, text: &str, rows: Vec<SheetRow>, ok: &str, other: &str, then: impl Fn(&mut Ui, &str) + 'static) {
+        self.sheet(On::Own, title);
+        self.ex.run += 1;
+        self.ex.own = Some(Rc::new(then));
+        let s = self.w.global::<Sheet>();
+        if !text.is_empty() { s.set_text(tr(text)); }
+        if !ok.is_empty() { s.set_ok(tr(ok)); }
+        if !other.is_empty() { s.set_other(tr(other)); }
+        s.set_rows(model(rows));
+    }
+
     pub fn close_sheet(&mut self) {
+        self.ex.own = None;
         self.ex.on = On::Nothing;
         self.ex.run += 1;
         self.w.global::<Sheet>().set_open(false);
@@ -436,6 +458,7 @@ impl Ui {
                 "name" => { self.close_sheet(); self.ask(AskFor::RoomName, "Your name for watching together", "", true, "OK", false); self.w.global::<Ask>().set_input(self.room_name().into()); }
                 _ => {}
             },
+            On::Own => if let Some(f) = self.ex.own.clone() { f(self, k); },
             On::Code | On::Nothing => {}
         }
     }
@@ -1098,6 +1121,7 @@ impl Ui {
                 u.go(Screen::Home);
             }),
             "home" => {
+                self.leave_song();
                 self.left_watch();
                 self.player.stop();
                 engine::go_away(None);
@@ -1186,6 +1210,7 @@ impl Ui {
     }
 
     fn sheet_done(&mut self, other: bool) {
+        if self.ex.on == On::Own { self.sheet_chosen(if other { "other" } else { "ok" }); return; }
         if self.ex.on != On::Code { self.close_sheet(); return; }
         if self.ex.code.code.is_empty() || self.w.global::<Sheet>().get_code().is_empty() { self.new_code(); return; }
         let at = format!("{}/activate?c={}", self.ex.code.origin, self.ex.code.code);

@@ -40,6 +40,11 @@ pub const WEB: Client = Client { name: "WEB", version: VERSION, id: 1, agent: BR
 
 /// YouTube Music's page; it asks its own address.
 pub const REMIX: Client = Client { name: "WEB_REMIX", version: "1.20261104.00.00", id: 67, agent: BROWSER, device: &[], sdk: None };
+/// YouTube Music's app on a phone: only that one is told when each line of the lyrics is sung.
+pub const MUSIC_APP: Client = Client {
+    name: "ANDROID_MUSIC", version: "7.21.50", id: 21, agent: "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14) gzip",
+    device: &[("osName", "Android"), ("osVersion", "14")], sdk: Some(34),
+};
 const MUSIC: &str = "https://music.youtube.com";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -192,7 +197,7 @@ impl Ask {
         all.insert("context".into(), json!({ "client": client }));
         if let Value::Object(o) = body { all.extend(o.into_iter().filter(|(_, v)| !v.is_null())); }
         let all = Value::Object(all).to_string();
-        let home = if who.id == REMIX.id { MUSIC } else { HOME };
+        let home = if [REMIX.id, MUSIC_APP.id].contains(&who.id) { MUSIC } else { HOME };
         for tried in 0..3 {
             let mut r = self.http.post(format!("{home}/youtubei/v1/{what}?prettyPrint=false")).timeout(Duration::from_secs(20))
                 .header("Content-Type", "application/json").header("User-Agent", who.agent).header("X-YouTube-Client-Name", who.id.to_string())

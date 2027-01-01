@@ -264,7 +264,7 @@ mod tests {
         let sound = file("a", &made(&[(0, b"1", true), (20, b"2", true), (2010, b"3", true)]));
         let to = file("out", b"");
         let words = Words { cues: vec![(30, 50, "hi".into())], name: "English".into(), lang: "eng".into() };
-        join(Some(&picture), &sound, &Tags { sound: "kor".into(), words: Some(words) }, &to).unwrap();
+        join(Some(&picture), &sound, &Tags { sound: "kor".into(), words: Some(words), ..Default::default() }, &to).unwrap();
         let s = Source::read(&to).unwrap();
         let b = std::fs::read(&to).unwrap();
         let said: Vec<String> = s.blocks.iter().map(|x| format!("{} {}", x.ms, String::from_utf8_lossy(&b[x.at as usize..(x.at + x.size) as usize]))).collect();

@@ -8,13 +8,14 @@ import { Sym } from "icons.slint";
 import { T, VideoItem, Icon, IconButton, Logo, GuideItem, GuideHeading, GuideLine, Toast, MenuItem, DropItem, Avatar, PillButton } from "parts.slint";
 import { ListPage, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow } from "list.slint";
 import { WatchPage, KeysDialog, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW } from "watch.slint";
-import { MusicPage, Music, SongItem, CardItem, LyricLine, MusicSection } from "music.slint";
+import { Music, SongItem, CardItem, LyricLine, MusicSection, PlaylistLink } from "music.slint";
+import { MusicMode } from "musicmode.slint";
 import { SettingsPage, Prefs, PrefRow, PrefCat, PrefOption } from "settings.slint";
 import { ShortsPage, Shorts } from "shorts.slint";
 import { Sheet, SheetRow, SheetBox, Side, SideLine, Saves, SaveItem, SavesPage, SavePill, AppTray } from "extra.slint";
 
 export { Theme, Sym, T, VideoItem, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW, Music, SongItem, CardItem,
-         LyricLine, MusicSection, Prefs, PrefRow, PrefCat, PrefOption, Shorts, Sheet, SheetRow, Side, SideLine, Saves, SaveItem, AppTray }
+         LyricLine, MusicSection, PlaylistLink, Prefs, PrefRow, PrefCat, PrefOption, Shorts, Sheet, SheetRow, Side, SideLine, Saves, SaveItem, AppTray }
 
 export struct GuideSub { id: string, name: string, avatar: image, selected: bool }
 
@@ -77,7 +78,8 @@ export global Nav {
     in-out property <bool> subs-all;
     in-out property <int> subs-total;
     in-out property <string> subs-more;
-    in-out property <bool> music-tab: true;
+    // the window given over to music (musicmode.slint)
+    in-out property <bool> music-mode;
     in-out property <bool> playing-song;
     in-out property <bool> incognito;
     in-out property <string> version;
@@ -98,6 +100,13 @@ export global Nav {
     callback go(string);
     callback open-channel(string, string);
     callback back();
+    callback forward();
+    // the window made small, over the others, with nothing but the video
+    in-out property <bool> small;
+    callback small-window(bool);
+    in-out property <bool> bell;
+    in-out property <int> bell-count;
+    callback open-bell();
     callback search(string);
     callback typed(string);
     callback forget-search(string);
@@ -255,6 +264,17 @@ component SearchList inherits Rectangle {
  * The desktop's mini player: the playing video, small, in the bottom right corner over the page; a click goes
  * back to it, a drag moves it, the corner at the top left resizes it (MiniPlayers.kt FloatingPlayer)
  */
+/** all the small window shows: the video; a click plays or pauses, and the corner's button brings the window back */
+component SmallPicture inherits Rectangle {
+    background: black;
+    init => { Player.view-w = self.width; Player.view-h = self.height; }
+    changed width => { Player.view-w = self.width; }
+    changed height => { Player.view-h = self.height; }
+    Image { source: Player.picture; width: 100%; height: 100%; image-fit: contain; }
+    TouchArea { clicked => { Player.toggle(); } }
+    IconButton { x: parent.width - self.width - 8px; y: 8px; d: Sym.pip-fill; color: white; tip: T.tr("Back"); clicked => { Nav.small-window(false); } }
+}
+
 component FloatingPlayer inherits Rectangle {
     in property <length> area-w;
     in property <length> area-h;
@@ -478,7 +498,7 @@ component Rail inherits Rectangle {
             if !Nav.home-off: RailItem { d: Sym.home; d-on: Sym.home-fill; label: T.tr("Home"); selected: Nav.lit == "home"; clicked => { Nav.go("home"); } }
             if !Nav.no-shorts: RailItem { d: Sym.bolt; d-on: Sym.bolt-fill; label: T.tr("Shorts"); selected: Nav.lit == "shorts"; clicked => { Nav.go("shorts"); } }
             RailItem { d: Sym.subscriptions; d-on: Sym.subscriptions-fill; label: T.tr("Subscriptions"); selected: Nav.lit == "subs"; clicked => { Nav.go("subs"); } }
-            if Nav.music-tab: RailItem { d: Sym.music; d-on: Sym.music-fill; label: T.tr("Music"); selected: Nav.lit == "music" || Nav.lit == "music-search" || Nav.lit == "music-lib" || Nav.lit == "now-playing"; clicked => { Nav.go("music"); } }
+            RailItem { d: Sym.music; d-on: Sym.music-fill; label: T.tr("Music mode"); clicked => { Music.toggle-mode(); } }
             RailItem { d: Sym.video-library; d-on: Sym.video-library-fill; label: T.tr("Your page"); selected: Nav.lit == "library"; clicked => { Nav.go("library"); } }
             HorizontalLayout {
                 alignment: center;
@@ -523,12 +543,7 @@ component Guide inherits Rectangle {
             GuideItem { d: Nav.lit == "home" ? Sym.home-fill : Sym.home; label: T.tr("Home"); selected: Nav.lit == "home"; clicked => { Nav.go("home"); } }
             GuideItem { d: Nav.lit == "shorts" ? Sym.bolt-fill : Sym.bolt; label: T.tr("Shorts"); selected: Nav.lit == "shorts"; clicked => { Nav.go("shorts"); } }
             GuideItem { d: Nav.lit == "subs" ? Sym.subscriptions-fill : Sym.subscriptions; label: T.tr("Subscriptions"); selected: Nav.lit == "subs"; clicked => { Nav.go("subs"); } }
-            if Nav.music-tab: GuideLine { }
-            if Nav.music-tab: GuideHeading { label: T.tr("Music"); clicked => { Nav.go("music"); } }
-            if Nav.music-tab: GuideItem { d: Nav.lit == "music" ? Sym.home-fill : Sym.home; label: T.tr("Music home"); selected: Nav.lit == "music"; clicked => { Nav.go("music"); } }
-            if Nav.music-tab: GuideItem { d: Sym.search; label: T.tr("Search music"); selected: Nav.lit == "music-search"; clicked => { Nav.go("music-search"); } }
-            if Nav.music-tab: GuideItem { d: Nav.lit == "music-lib" ? Sym.queue-music-fill : Sym.queue-music; label: T.tr("Songs and playlists"); selected: Nav.lit == "music-lib"; clicked => { Nav.go("music-lib"); } }
-            if Nav.music-tab && Nav.playing-song: GuideItem { d: Sym.album; label: T.tr("Now playing"); selected: Nav.lit == "now-playing"; clicked => { Nav.go("now-playing"); } }
+            GuideItem { d: Sym.music; label: T.tr("Music mode"); clicked => { Music.toggle-mode(); } }
             GuideLine { }
             GuideHeading { label: T.tr("Your page"); selected: Nav.lit == "library"; clicked => { Nav.go("library"); } }
             GuideItem { d: Sym.history; label: T.tr("History"); selected: Nav.lit == "history"; clicked => { Nav.go("history"); } }
@@ -563,8 +578,8 @@ export component AppWindow inherits Window {
     icon: @image-url("../icon.png");
     preferred-width: 1440px;
     preferred-height: 900px;
-    min-width: 480px;
-    min-height: 360px;
+    min-width: Nav.small ? 200px : 480px;
+    min-height: Nav.small ? 120px : 360px;
     max-width: 100000px;
     max-height: 100000px;
     background: Theme.bg;
@@ -578,7 +593,7 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
     no-frame: false;
     full-screen: Nav.full-screen;
-    always-on-top: Nav.on-top;
+    always-on-top: Nav.on-top || Nav.small;
 
     callback ready();
     public function focus-search() { Nav.focus-search += 1; }
@@ -586,8 +601,13 @@ export component AppWindow inherits Window {
     forward-focus: keys;
     keys := FocusScope {
         key-pressed(e) => {
-            if e.text == "/" || (e.modifiers.control && e.text == "k") { Nav.focus-search += 1; return accept; }
+            if e.modifiers.control && e.modifiers.shift && (e.text == "m" || e.text == "M") { Music.toggle-mode(); return accept; }
+            if e.text == "/" || (e.modifiers.control && e.text == "k") {
+                if Nav.music-mode { Nav.go("music-search"); } else { Nav.focus-search += 1; }
+                return accept;
+            }
             if e.modifiers.alt && e.text == Key.LeftArrow { Nav.back(); return accept; }
+            if e.modifiers.alt && e.text == Key.RightArrow { Nav.forward(); return accept; }
             if e.text == Key.Escape && Sheet.open { Sheet.closed(); return accept; }
             if e.text == Key.Escape && Player.keys-open { Player.keys-open = false; return accept; }
             if e.text == Key.Escape && Player.ctx-open { Player.ctx-open = false; return accept; }
@@ -597,7 +617,7 @@ export component AppWindow inherits Window {
         }
         VerticalLayout {
             // ------------------------------------------------ the top bar (AppChrome.kt TopBar)
-            if !Nav.full-screen: Rectangle {
+            if !Nav.full-screen && !Nav.music-mode: Rectangle {
                 height: 56px;
                 HorizontalLayout {
                     padding-left: 12px;
@@ -626,10 +646,20 @@ export component AppWindow inherits Window {
                         d: Sym.incognito-fill; color: Theme.primary; y: 8px; tip: T.tr("Turn off incognito");
                         clicked => { Nav.leave-incognito(); }
                     }
+                    if Nav.bell: Rectangle {
+                        width: 40px;
+                        IconButton { y: 8px; d: Sym.notifications; tip: T.tr("Notifications"); clicked => { Nav.open-bell(); } }
+                        if Nav.bell-count > 0: Rectangle {
+                            x: 20px; y: 10px; height: 16px; width: max(16px, n.preferred-width + 8px);
+                            border-radius: 8px; background: Theme.error;
+                            n := Text { text: Nav.bell-count > 99 ? "99+" : Nav.bell-count; font-size: 10px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
                     if Nav.person != "": Avatar { name: Nav.person; size: 32px; y: 12px; }
                 }
             }
-            HorizontalLayout {
+            if Nav.music-mode: MusicMode { }
+            if !Nav.music-mode: HorizontalLayout {
                 if Nav.guide-open && !Nav.full-screen && Nav.page != "watch" && root.width >= 1100px: Guide { }
                 if !(Nav.guide-open && Nav.page != "watch" && root.width >= 1100px) && !Nav.full-screen: Rail { }
                 VerticalLayout {
@@ -641,13 +671,11 @@ export component AppWindow inherits Window {
                     height: 100%;
                     opacity: root.page-in ? 1 : 0;
                     animate opacity { duration: root.page-in ? 220ms * Theme.motion : 0ms; easing: ease-out; }
-                    if Nav.page == "watch": WatchPage { }
+                    if Nav.page == "watch" && !Nav.small: WatchPage { }
                     if Nav.page == "shorts": ShortsPage { }
-                    if Nav.page == "music" || Nav.page == "music-search" || Nav.page == "music-lib" || Nav.page == "album" || Nav.page == "artist" || Nav.page == "now-playing": MusicPage { }
                     if Nav.page == "settings": SettingsPage { }
                     if Nav.page == "downloads": SavesPage { }
-                    if Nav.page != "watch" && Nav.page != "downloads" && Nav.page != "shorts" && Nav.page != "settings" && Nav.page != "music" && Nav.page != "music-search"
-                        && Nav.page != "music-lib" && Nav.page != "album" && Nav.page != "artist" && Nav.page != "now-playing": ListPage { }
+                    if Nav.page != "watch" && Nav.page != "downloads" && Nav.page != "shorts" && Nav.page != "settings": ListPage { }
                     }
                     if Mini.shown && Nav.page != "watch" && !Nav.full-screen: FloatingPlayer { area-w: parent.width; area-h: parent.height; }
                   }
@@ -655,7 +683,7 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if SearchUi.open && SearchUi.focused && Nav.suggestions.length > 0 && !Nav.full-screen: SearchList { }
+    if SearchUi.open && SearchUi.focused && Nav.suggestions.length > 0 && !Nav.full-screen && !Nav.music-mode: SearchList { }
     // the long menu over the page (DeskUi.kt GuideOverlay): a dark veil, the guide from the left under its own menu button
     if Nav.guide-over && !Nav.full-screen: Rectangle {
         property <bool> on;
@@ -755,6 +783,7 @@ export component AppWindow inherits Window {
             }
         }
     }
+    if Nav.small: SmallPicture { }
     if Sheet.open: SheetBox { }
     if Player.keys-open: KeysDialog { }
     if Saves.pill != "" && Nav.page != "downloads" && !Nav.full-screen: SavePill { x: 16px; y: root.height - self.height - 16px; clicked => { Nav.go("downloads"); } }

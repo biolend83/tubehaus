@@ -15,6 +15,7 @@ export struct CommentItem {
     author: string,
     channel-id: string,
     text: string,
+    rich: styled-text,
     published: string,
     likes: string,
     replies: int,
@@ -137,6 +138,7 @@ export global Player {
     callback toggle-captions();
     callback toggle-full();
     callback toggle-theater();
+    callback small-window();
     callback replay();
 }
 
@@ -150,6 +152,9 @@ export global Watch {
     in-out property <bool> subbed;
     in-out property <string> views;       // "1.2M views  3 days ago"
     in-out property <string> description;
+    in-out property <styled-text> description-rich;
+    // a link, #tag or time in a text was pressed
+    callback follow(string);
     in-out property <bool> desc-open;
     in-out property <string> likes;
     in-out property <string> dislikes;
@@ -823,6 +828,7 @@ export component PlayerView inherits Rectangle {
                     clicked => { Player.toggle-captions(); }
                 }
                 CtlButton { d: Sym.settings-fill; y: 2px; tip: T.tr("Settings"); clicked => { Player.menu = Player.menu == "" ? "main" : ""; } }
+                if !Player.full: CtlButton { d: Sym.pip-fill; y: 2px; tip: T.tr("Mini player") + " (i)"; clicked => { Player.small-window(); } }
                 if !Player.full: CtlButton { d: Player.theater ? Sym.width-normal-fill : Sym.width-wide-fill; y: 2px; tip: (Player.theater ? T.tr("Default view") : T.tr("Theater mode")) + " (t)"; clicked => { Player.toggle-theater(); } }
                 CtlButton { d: Player.full ? Sym.fullscreen-exit-fill : Sym.fullscreen-fill; y: 2px; tip: (Player.full ? T.tr("Exit full screen") : T.tr("Full screen")) + " (f)"; clicked => { Player.toggle-full(); } }
             }
@@ -1059,7 +1065,7 @@ component CommentView inherits Rectangle {
                 }
                 if c.published != "": Text { text: c.published; font-size: 12px; color: Theme.on-surface-variant; vertical-alignment: center; }
             }
-            Text { text: c.text; font-size: 14px * Theme.text-scale; color: Theme.on-surface; wrap: word-wrap; }
+            StyledText { text: c.rich; default-font-size: 14px * Theme.text-scale; default-color: Theme.on-surface; link-color: Theme.primary; link-clicked(l) => { Watch.follow(l); } }
             // the likes right under the text
             if c.likes != "": HorizontalLayout {
                 padding-top: 6px;
@@ -1371,13 +1377,13 @@ export component WatchPage inherits Rectangle {
                             padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px;
                             spacing: 2px;
                             if Watch.views != "": Text { text: Watch.views; font-size: 14px * Theme.text-scale; font-weight: 700; color: Theme.on-surface; overflow: elide; }
-                            if Watch.description != "": Text {
-                                text: Watch.description;
-                                font-size: 14px * Theme.text-scale;
-                                color: Theme.on-surface;
-                                wrap: word-wrap;
-                                overflow: elide;
-                                max-height: Watch.desc-open ? 100000px : 60px * Theme.text-scale;
+                            if Watch.description != "": StyledText {
+                                text: Watch.description-rich;
+                                default-font-size: 14px * Theme.text-scale;
+                                default-color: Theme.on-surface;
+                                link-color: Theme.primary;
+                                max-lines: Watch.desc-open ? 0 : 3;
+                                link-clicked(l) => { Watch.follow(l); }
                             }
                             if !Watch.desc-open: Text { text: T.tr("...more"); font-size: 14px * Theme.text-scale; font-weight: 700; color: Theme.on-surface; }
                             // the chapters as cards in a row, as under YouTube's description

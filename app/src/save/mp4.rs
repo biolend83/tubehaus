@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use super::{Bad, Tags};
+use super::{Bad, Labels, Tags};
 
 /// A table of everything has to fit in memory; a header doesn't come near this.
 const HEAD: u64 = 64 << 20;
@@ -72,9 +72,14 @@ impl Track {
     fn ticks(&self) -> u64 { self.samples.iter().map(|s| u64::from(s.long)).sum() }
     fn ms(&self) -> u64 { self.ticks().saturating_sub(self.skip) * CLOCK / u64::from(self.scale) }
 
-    fn read(path: &Path) -> Result<Self, Bad> {
+    /// `part`: only what plays between two moments (ms); the rest of the file may not even be there.
+    fn read(path: &Path, part: Option<(u64, u64)>) -> Result<Self, Bad> {
         let mut f = BufReader::new(File::open(path)?);
-        let end = f.get_ref().metadata()?.len();
+        let mut end = f.get_ref().metadata()?.len();
+        let stretch = match part {
+            Some(p) => { let mut b = Vec::new(); (&mut f).take(super::PIECE).read_to_end(&mut b)?; stretch(&b, p) }
+            None => None,
+        };
         let (mut place, mut track, mut usual) = (0u64, None::<Self>, [0u32; 3]);
         while place + 8 <= end {
             f.seek(SeekFrom::Start(place))?;
@@ -92,6 +97,8 @@ impl Track {
                 if name == b"moov" {
                     if let Some(t) = inside(&b, &[b"mvex", b"trex"]) { usual = [12, 16, 20].map(|i| at(t, i, 4).unwrap_or(0) as u32); }
                     track = Some(Self::head(&b).ok_or("a header that can't be read")?);
+                    // (past the pieces that aren't wanted, to the first that is)
+                    if let Some(s) = &stretch && s.from >= place + size { (place, end) = (s.from, end.min(s.to)); continue; }
                 } else {
                     pieces(&b, place, usual, &mut track.as_mut().ok_or("no header")?.samples).ok_or("a piece that can't be read")?;
                 }
@@ -101,8 +108,27 @@ impl Track {
         let mut t = track.ok_or("no header")?;
         if t.samples.is_empty() { return Err("nothing in it".into()); }
         if t.samples.iter().any(|s| s.at + u64::from(s.size) > end) { return Err("the file is cut short".into()); }
+        if let Some((a, b)) = part {
+            t.cut(stretch.map_or(0, |s| s.ms), a, b);
+            if t.samples.is_empty() { return Err("the video isn't that long".into()); }
+        }
         t.file = Some(f.into_inner());
         Ok(t)
+    }
+
+    /// Leaves what plays from `a` to `b` (ms). `begin`: when its first sample plays. A picture can only begin with a whole frame:
+    /// the last one before `a` stays, and the way from there to `a` is left out when it plays.
+    fn cut(&mut self, begin: u64, a: u64, b: u64) {
+        let ticks = |ms: u64| ms * u64::from(self.scale) / CLOCK;
+        let (mut now, a, b) = (ticks(begin), ticks(a) + self.skip, ticks(b) + self.skip);
+        let (mut first, mut first_at, mut end) = (0, now, self.samples.len());
+        for (i, s) in self.samples.iter().enumerate() {
+            if now >= b { end = i; break; }
+            if s.key && now.saturating_add_signed(i64::from(s.late)) <= a { (first, first_at) = (i, now); }
+            now += u64::from(s.long);
+        }
+        self.samples = self.samples[first.min(end)..end].to_vec();
+        self.skip = a.saturating_sub(first_at);
     }
 
     fn head(moov: &[u8]) -> Option<Self> {
@@ -187,6 +213,34 @@ impl Track {
     }
 }
 
+/// Where in a file a part of the video is: from the first byte of its first piece to the end of its last one, and when that
+/// first piece plays (ms).
+pub struct Stretch { pub from: u64, pub to: u64, ms: u64 }
+
+/// `head`: the file's first bytes, with its index in them. None: it has none that can be read, so all of it is needed.
+pub fn stretch(head: &[u8], (a, b): (u64, u64)) -> Option<Stretch> {
+    let all = crate::index::points(head)?;
+    let when = |p: &crate::index::Point| u64::try_from(p.ms).unwrap_or(0);
+    let first = all.iter().rev().find(|p| when(p) <= a).or(all.first())?;
+    let last = all.iter().find(|p| when(p) >= b && p.at > first.at).or(all.last())?;
+    (last.at > first.at).then(|| Stretch { from: first.at, to: last.at, ms: when(first) })
+}
+
+/// What a music player shows of a file.
+fn labels(l: &Labels) -> Vec<u8> {
+    let data = |kind: u32, b: &[u8]| named(b"data", &[&kind.to_be_bytes(), &[0; 4], b]);
+    let mut all = Vec::new();
+    for (name, text) in [(b"\xa9nam", &l.title), (b"\xa9ART", &l.artist), (b"\xa9alb", &l.album)] {
+        if !text.is_empty() { all.extend(named(name, &[&data(1, text.as_bytes())])); }
+    }
+    // (13: JPEG, 14: PNG; no other kind can stand here)
+    let kind = match l.cover.get(..4) { Some([0xff, 0xd8, ..]) => 13, Some([0x89, b'P', b'N', b'G']) => 14, _ => 0 };
+    if kind > 0 { all.extend(named(b"covr", &[&data(kind, &l.cover)])); }
+    if all.is_empty() { return all; }
+    let hdlr = named(b"hdlr", &[&[0; 8], b"mdirappl", &[0; 9]]);
+    named(b"udta", &[&named(b"meta", &[&[0; 4], &hdlr, &named(b"ilst", &[&all])])])
+}
+
 /// The samples of one piece: `moof` starts at `place`; `usual`: how long, how big and what kind they are unless it says so.
 fn pieces(moof: &[u8], place: u64, usual: [u32; 3], out: &mut Vec<Sample>) -> Option<()> {
     let traf = inside(moof, &[b"traf"])?;
@@ -240,7 +294,7 @@ fn chunks(tracks: &[Track]) -> Vec<Chunk> {
 }
 
 /// The start of the file: all but the frames themselves, the first of which is at `first`.
-fn head(tracks: &[Track], order: &[Chunk], first: u64) -> Vec<u8> {
+fn head(tracks: &[Track], order: &[Chunk], first: u64, labels: &[u8]) -> Vec<u8> {
     let mut places: Vec<Vec<(u32, u64)>> = tracks.iter().map(|_| Vec::new()).collect();
     let mut here = first;
     for c in order {
@@ -251,30 +305,30 @@ fn head(tracks: &[Track], order: &[Chunk], first: u64) -> Vec<u8> {
     let matrix = list32([0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x4000_0000]);
     let mvhd = named(b"mvhd", &[&[0; 12], &list32([CLOCK as u32, longest, 0x1_0000]), &[1, 0], &[0; 10], &matrix, &[0; 24], &(tracks.len() as u32 + 1).to_be_bytes()]);
     let traks: Vec<Vec<u8>> = tracks.iter().zip(&places).zip(1..).map(|((t, p), id)| t.table(id, p)).collect();
-    named(b"moov", &std::iter::once(&mvhd).chain(&traks).map(Vec::as_slice).collect::<Vec<_>>())
+    named(b"moov", &std::iter::once(&mvhd).chain(&traks).map(Vec::as_slice).chain(std::iter::once(labels)).collect::<Vec<_>>())
 }
 
 /// Writes `picture` (none: only the sound) and `sound` as one file, with what `tags` says of them.
 pub fn join(picture: Option<&Path>, sound: &Path, tags: &Tags, to: &Path) -> Result<(), Bad> {
-    let mut tracks = picture.map(Track::read).transpose()?.into_iter().collect::<Vec<_>>();
-    let mut s = Track::read(sound)?;
+    let mut tracks = picture.map(|p| Track::read(p, tags.part)).transpose()?.into_iter().collect::<Vec<_>>();
+    let mut s = Track::read(sound, tags.part)?;
     if !tags.sound.is_empty() { s.lang.clone_from(&tags.sound); }
     tracks.push(s);
     if let Some(w) = &tags.words {
         let w = Track::words(&w.cues, &w.name, if w.lang.is_empty() { "und" } else { &w.lang });
         if !w.samples.is_empty() { tracks.push(w); }
     }
-    write(tracks, picture.is_some(), BufWriter::with_capacity(1 << 20, File::create(to)?))
+    write(tracks, picture.is_some(), &tags.labels.as_ref().map(labels).unwrap_or_default(), BufWriter::with_capacity(1 << 20, File::create(to)?))
 }
 
-fn write(mut tracks: Vec<Track>, picture: bool, mut out: impl Write) -> Result<(), Bad> {
+fn write(mut tracks: Vec<Track>, picture: bool, labels: &[u8], mut out: impl Write) -> Result<(), Bad> {
     let order = chunks(&tracks);
     let kind = if picture { named(b"ftyp", &[b"isom", &[0, 0, 2, 0], b"isomiso2mp41"]) } else { named(b"ftyp", &[b"M4A ", &[0, 0, 2, 0], b"M4A isommp42"]) };
     // (where the frames start doesn't change how long the table is)
-    let first = (kind.len() + head(&tracks, &order, 0).len() + 16) as u64;
+    let first = (kind.len() + head(&tracks, &order, 0, labels).len() + 16) as u64;
     let bytes: u64 = tracks.iter().flat_map(|t| &t.samples).map(|s| u64::from(s.size)).sum();
     out.write_all(&kind)?;
-    out.write_all(&head(&tracks, &order, first))?;
+    out.write_all(&head(&tracks, &order, first, labels))?;
     out.write_all(&[&[0, 0, 0, 1][..], b"mdat", &(bytes + 16).to_be_bytes()].concat())?;
     for c in &order {
         let t = &mut tracks[c.track];
@@ -325,7 +379,7 @@ mod tests {
         let picture = file("v", &made(b"vmhd", 10, &[(b"KEY", 5), (b"ab", 5), (b"c", 5)]));
         let sound = file("a", &made(b"smhd", 100, &[(b"1", 50), (b"2", 50), (b"3", 50)]));
         let to = file("out", b"");
-        join(Some(&picture), &sound, &Tags { sound: "kor".into(), words: None }, &to).unwrap();
+        join(Some(&picture), &sound, &Tags { sound: "kor".into(), ..Default::default() }, &to).unwrap();
         let b = std::fs::read(&to).unwrap();
         // half a second of each in turn
         assert!(b.ends_with(b"KEY1ab2c3"));
@@ -347,10 +401,35 @@ mod tests {
     }
 
     #[test]
+    fn only_a_part() {
+        let mut t = Track::words(&[(0, 1000, "a".into()), (1000, 2000, "b".into()), (2000, 3000, "c".into())], "", "und");
+        t.samples[1].key = false;
+        // from the middle of the second, which needs the first: that much is left out when it plays
+        t.cut(0, 1500, 2000);
+        assert_eq!((t.samples.len(), t.skip, t.ms()), (2, 1500, 500));
+        let mut t = Track::words(&[(0, 1000, "a".into()), (1000, 2000, "b".into())], "", "und");
+        t.cut(10_000, 11_200, 12_000);
+        assert_eq!((t.samples.len(), t.skip), (1, 200));
+        let h = crate::index::tests::mp4(&[(100, 5000), (70, 4500), (30, 1000)]);
+        let s = stretch(&h, (6000, 7000)).unwrap();
+        assert_eq!((s.from - h.len() as u64, s.to - h.len() as u64, s.ms), (100, 170, 5000));
+        assert!(stretch(b"no", (0, 1)).is_none());
+    }
+
+    #[test]
+    fn what_a_song_is_called() {
+        let b = labels(&Labels { title: "T".into(), artist: "A".into(), album: String::new(), cover: vec![0xff, 0xd8, 0xff, 0xe0, 1] });
+        let ilst = inside(&b[8..], &[b"meta"]).and_then(|m| child(&m[4..], b"ilst")).unwrap();
+        let names: Vec<Name> = boxes(&ilst[8..]).map(|x| x.0).collect();
+        assert_eq!(names, [*b"\xa9nam", *b"\xa9ART", *b"covr"]);
+        assert!(labels(&Labels::default()).is_empty());
+    }
+
+    #[test]
     fn a_file_cut_short() {
         let b = made(b"vmhd", 10, &[(b"KEY", 5)]);
         let at = file("cut", &b[..b.len() - 1]);
-        assert!(Track::read(&at).is_err());
+        assert!(Track::read(&at, None).is_err());
         let _ = std::fs::remove_file(at);
     }
 }

@@ -155,6 +155,8 @@ pub struct Session {
     pub abort: Arc<AtomicBool>,
     gen: AtomicU64,
     want: Mutex<(u64, f64)>,
+    /// a place asked for while the video still opens: it starts there
+    wish: Mutex<Option<f64>>,
     /// one seek at a time: the app's thread asks for them, the watching thread (a loop) and the decoder too
     seeking: Mutex<()>,
     /// why the bytes don't come, while they don't: said once what was read ahead has been played
@@ -216,8 +218,10 @@ impl Session {
 
     /// to [rel] seconds from the start
     pub fn seek(&self, rel: f64) {
+        let mut wish = self.wish.lock().unwrap();
         let info = self.info.lock().unwrap().clone();
-        if !info.opened { return; }
+        if !info.opened { *wish = Some(rel); self.clock.set(rel.max(0.0), false); return; }
+        drop(wish);
         let mut t = rel.max(0.0);
         if info.duration > 0.0 { t = t.min((info.duration - 0.05).max(0.0)); }
         let t = t + info.t0;
@@ -325,10 +329,15 @@ fn open(s: Arc<Session>, req: LoadReq) {
         ((*p).width, (*p).height, if (*p).height > 0 { (*p).width as f32 * s / (*p).height as f32 } else { 16.0 / 9.0 })
     }).unwrap_or((0, 0, 0.0));
     let has_audio = main_ai.is_some() || sep_ai.is_some();
-    let target = if req.live { t0 } else { req.start.max(0.0) + t0 };
+    // held until it counts as open: a seek waits here, then goes the usual way
+    let mut wish = s.wish.lock().unwrap();
+    let start = wish.take().unwrap_or(req.start).max(0.0);
+    let start = if duration > 0.0 { start.min((duration - 0.05).max(0.0)) } else { start };
+    let target = if req.live { t0 } else { start + t0 };
     let g = s.gen();
     *s.want.lock().unwrap() = (g, target);
     *s.info.lock().unwrap() = Info { opened: true, duration, t0, width: w, height: h, dar, has_video: vi.is_some(), has_audio, live: req.live };
+    drop(wish);
     s.vq.starts_at(target);
     s.aq.starts_at(target);
     s.clock.set(target, false);
@@ -369,12 +378,13 @@ fn open(s: Arc<Session>, req: LoadReq) {
 /// keeps time when the sound doesn't, notices the end, and wakes the screen when a picture is due
 fn watch(s: Arc<Session>) {
     let mut dry_since: Option<Instant> = None;
-    let mut woke_for = f64::NAN;
+    // the picture the screen was woken for, and in which seek: the same picture after another seek (a repeated part) is due again
+    let mut woke_for = (0u64, f64::NAN);
     while !s.aborted() {
         // until the next picture is due, and seldom while nothing moves
         let next = s.frames.next_pts();
         let nap = match next.and_then(|t| s.clock.until(t)) {
-            Some(d) if next != Some(woke_for) => d.clamp(0.0005, 0.008),
+            Some(d) if next != Some(woke_for.1) || woke_for.0 != s.gen() => d.clamp(0.0005, 0.008),
             _ if s.need_first.load(Ordering::Relaxed) => 0.004,
             _ if s.paused.load(Ordering::Relaxed) => 0.025,
             _ => 0.008,
@@ -423,7 +433,7 @@ fn watch(s: Arc<Session>) {
         }
         if let Some(t) = s.frames.next_pts() {
             if t <= s.clock.now() + 0.002 || s.need_first.load(Ordering::Relaxed) {
-                if t != woke_for { woke_for = t; s.wake(); }
+                if (g, t) != woke_for { woke_for = (g, t); s.wake(); }
             }
         }
     }
@@ -484,6 +494,7 @@ impl Player {
             abort: abort.clone(),
             gen: AtomicU64::new(g),
             want: Mutex::new((g, 0.0)),
+            wish: Mutex::new(None),
             seeking: Mutex::new(()),
             trouble: Mutex::new(None),
             vq: Arc::new(PacketQueue::new(g, abort.clone())),
@@ -593,7 +604,8 @@ impl Player {
         let mut r = self.render.lock().unwrap();
         let first = s.need_first.load(Ordering::Relaxed);
         let Some(f) = s.frames.take(self.clock.now(), first) else { return false };
-        s.need_first.store(false, Ordering::Relaxed);
+        // a seek in this very moment wants its own first picture
+        if f.gen == s.gen() { s.need_first.store(false, Ordering::Relaxed); }
         s.first_frame.store(true, Ordering::Relaxed);
         r.cur = Some(f);
         r.count += 1;
@@ -612,7 +624,7 @@ impl Player {
 
     fn draw(&self, r: &mut Render, dst: *mut u8, w: i32, h: i32, stride: i32) -> bool {
         let light = self.shared.light.load(Ordering::Relaxed);
-        let Render { scaler, picture, cur } = r;
+        let Render { scaler, picture, cur, .. } = r;
         let Some(f) = cur.as_ref() else { return false };
         if !unsafe { scaler.scale(f.f.0, dst, w, h, stride, light) } { return false; }
         let buf = unsafe { std::slice::from_raw_parts_mut(dst, stride as usize * h as usize) };

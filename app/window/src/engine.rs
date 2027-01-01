@@ -130,19 +130,38 @@ fn ask(p: &Place, method: &str, path: &str, body: Option<&Value>, wait: Duration
     let answer = match body { Some(b) => r.set("Content-Type", "application/json").send_string(&b.to_string()), None => r.call() };
     let a = match answer {
         Ok(a) | Err(ureq::Error::Status(_, a)) => a,
-        Err(e) => return Err(EngineError::new(e.to_string(), "NETWORK")),
+        Err(e) => return Err(silent(p, &e.to_string())),
     };
     let (status, set) = (a.status(), a.all("set-cookie").into_iter().map(str::to_owned).collect());
     let name = a.header("content-disposition").and_then(|h| h.split_once("filename=\"")).and_then(|x| x.1.split_once('"')).map_or_else(String::new, |x| x.0.to_owned());
     let mut out = Vec::new();
-    a.into_reader().take(MOST).read_to_end(&mut out).map_err(|e| EngineError::new(e.to_string(), "NETWORK"))?;
+    a.into_reader().take(MOST).read_to_end(&mut out).map_err(|e| silent(p, &e.to_string()))?;
     Ok((status, out, set, name))
+}
+
+/// Nobody answered: what that means, in words. The reason as the computer gives it goes to the error log.
+fn silent(p: &Place, why: &str) -> EngineError {
+    let own = p.origin == started().origin;
+    crate::bridge::note(&format!("no answer from {}: {why}", if own { "this computer" } else { "the server" }));
+    let late = why.contains("timed out") || why.contains("os error 10060");
+    EngineError::new(tr(match (own, late) { (true, true) => "YouTube took too long to answer. Try again.", (true, false) => "TubeHaus isn't answering. Close it and open it again.", _ => "Couldn't reach the server" }), "NETWORK")
+}
+
+/// An answer without a word about what is wrong.
+fn by_status(status: u16) -> &'static str {
+    match status {
+        401 | 403 => "The server asks you to sign in again",
+        404 | 410 => "Couldn't find that page",
+        429 => "Too much was asked at once. Wait a moment and try again.",
+        502..=504 => "YouTube didn't answer. Try again.",
+        _ => "Couldn't load this",
+    }
 }
 
 fn read(status: u16, b: &[u8]) -> Got<Value> {
     let v: Value = serde_json::from_slice(b).unwrap_or(Value::Null);
     if (200..300).contains(&status) { return Ok(v); }
-    let says = v["error"].as_str().filter(|s| !s.is_empty()).map_or_else(|| format!("HTTP {status}"), str::to_owned);
+    let says = v["error"].as_str().filter(|s| !s.is_empty()).map_or_else(|| tr(by_status(status)), tr);
     Err(EngineError::new(says, match status { 404 | 410 => "UNAVAILABLE", 409 => "OFF", 401 | 403 => "SIGN_IN", _ => "OTHER" }))
 }
 
@@ -168,10 +187,10 @@ pub fn text_from(p: &Place, path: &str, wait: Duration) -> Got<(String, String)>
 pub fn marked(p: &Place, path: &str, header: &str, wait: Duration) -> Got<(String, String)> {
     let mut r = agent_for(&p.origin).get(&format!("{}{path}", p.origin)).timeout(wait);
     if !p.cookie.is_empty() { r = r.set("Cookie", &p.cookie); }
-    let a = match r.call() { Ok(a) | Err(ureq::Error::Status(_, a)) => a, Err(e) => return Err(EngineError::new(e.to_string(), "NETWORK")) };
+    let a = match r.call() { Ok(a) | Err(ureq::Error::Status(_, a)) => a, Err(e) => return Err(silent(p, &e.to_string())) };
     let (status, said) = (a.status(), a.header(header).unwrap_or("").to_owned());
     let mut b = Vec::new();
-    a.into_reader().take(MOST).read_to_end(&mut b).map_err(|e| EngineError::new(e.to_string(), "NETWORK"))?;
+    a.into_reader().take(MOST).read_to_end(&mut b).map_err(|e| silent(p, &e.to_string()))?;
     if status != 200 { read(status, &b)?; }
     Ok((String::from_utf8_lossy(&b).into_owned(), said))
 }
@@ -197,7 +216,7 @@ pub fn headers(url: &str) -> String {
 pub fn call_raw(method: &str, args: Value) -> Got<Value> { crate::bridge::call(method, &args) }
 
 pub fn call<T: DeserializeOwned>(method: &str, args: Value) -> Got<T> {
-    serde_json::from_value(call_raw(method, args)?).map_err(|e| EngineError::new(format!("{method}: {e}"), "OTHER"))
+    serde_json::from_value(call_raw(method, args)?).map_err(|e| { crate::bridge::note(&format!("{method}: {e}")); EngineError::new(tr("Couldn't load this"), "OTHER") })
 }
 
 /// A word in the app's language.
@@ -234,6 +253,13 @@ mod tests {
     fn a_query() {
         assert_eq!(query(&[("q", "a b&ㄱ"), ("no", ""), ("n", "2")]), "q=a%20b%26%E3%84%B1&n=2");
         assert_eq!(unescape("a%20b%26%E3%84%B1+c%2"), "a b&ㄱ c%2");
+    }
+
+    #[test]
+    fn errors_are_words() {
+        assert_eq!(read(200, b"{\"a\":1}").unwrap(), json!({ "a": 1 }));
+        assert_eq!(read(404, b"").unwrap_err().kind, "UNAVAILABLE");
+        for s in [400, 401, 404, 429, 500, 502] { assert!(!by_status(s).contains("HTTP") && !by_status(s).is_empty()); }
     }
 
     #[test]

@@ -22,6 +22,7 @@
  "haptics": true,
  "rotateFull": true,
  "hideMusicTab": false,
+ "openInMusic": false,
  "hideCastButton": false,
  "castReceive": false,
  "trTitles": false,

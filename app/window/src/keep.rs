@@ -46,7 +46,8 @@ pub fn open(data: &Path, before: &Path) {
 /// The first start of this app.
 pub fn is_new() -> bool { kept().new }
 
-fn write(at: &Path, b: &[u8]) -> std::io::Result<()> {
+/// Whole or not at all: beside it first, then in its place.
+pub(crate) fn write(at: &Path, b: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(d) = at.parent() { std::fs::create_dir_all(d)?; }
     let new = at.with_extension("new");

@@ -1,7 +1,7 @@
 //! The player, after the Kotlin desktop's ThPlayer.kt: thplay plays YouTube's separate picture and sound together;
 //! each picture due is drawn by the graphics card as the window is drawn (gpu.rs), or, where that can't be, by the
 //! processor on a thread of its own at the size it is shown (at most 1920x1080, 1280x720 with Lower processor use), which
-//! hands it to the window. That thread sleeps until thplay rings. Another reads the state five times a second.
+//! hands it to the window. That thread sleeps until thplay rings. Another reads the state ten times a second.
 //! A video standing still while it should play is opened again where it stopped (three times at most); a sound
 //! that didn't load is tried once more.
 //!
@@ -26,7 +26,17 @@ pub struct State {
     pub first_frame: bool,
     pub sound_issue: Option<String>,
     pub hw: bool,
+    /// pictures dropped since it was opened: decoded too late, or passed over when drawing
+    pub late: i64,
+    pub passed: i64,
 }
+
+/// what is done to the sound: how much louder or quieter, the equalizer's ten bands (dB), the width of the two sides
+/// (0 one, 100 as recorded), the balance (-100 left, 100 right), and the quiet parts brought up at night
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sound { pub gain_db: f64, pub bands: [f32; 10], pub width: i32, pub balance: i32, pub night: bool }
+
+impl Default for Sound { fn default() -> Self { Sound { gain_db: 0.0, bands: [0.0; 10], width: 100, balance: 0, night: false } } }
 
 /// a picture, ready for the window
 pub type Frame = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
@@ -128,7 +138,7 @@ struct Current {
 
 impl Player {
     /// [frame] gets each new picture the processor drew (on the render thread); [redraw] asks for the window to be drawn,
-    /// with the picture the card draws; [state] gets the state five times a second (on the state thread)
+    /// with the picture the card draws; [state] gets the state ten times a second (on the state thread)
     pub fn new(frame: impl Fn(Frame, u32) + Send + 'static, redraw: impl Fn() + Send + 'static, state: impl Fn(State) + Send + 'static) -> Player {
         let sh = Arc::new(Shared {
             view_w: AtomicI32::new(0), view_h: AtomicI32::new(0), fit: AtomicU8::new(0), draws: AtomicU8::new(PROCESSOR), odd: AtomicU32::new(0),
@@ -214,7 +224,14 @@ impl Player {
         self.imp.play();
     }
     pub fn pause(&self) { self.sh.paused.store(true, Ordering::Relaxed); self.imp.pause(); }
-    pub fn toggle(&self) { if self.state().playing { self.pause() } else { self.play() } }
+    /// Whether it is meant to play: also while it loads, and while nothing is open yet.
+    pub fn wants(&self) -> bool { !self.sh.paused.load(Ordering::Relaxed) }
+    pub fn set_wants(&self, on: bool) { self.sh.paused.store(!on, Ordering::Relaxed); }
+    /// (by what it is meant to do, not by what it does: a press while it loads counts too)
+    pub fn toggle(&self) {
+        let s = self.state();
+        if self.wants() && !s.ended && s.error.is_none() { self.pause() } else { self.play() }
+    }
     pub fn seek(&self, ms: i64) {
         {
             let mut c = self.cur.lock().unwrap();
@@ -248,7 +265,9 @@ impl Player {
     pub fn set_picture(&self, fx: [i32; 5]) { self.imp.set_picture(fx); self.sh.draw_again(); }
     pub fn set_muted(&self, on: bool) { self.imp.set_muted(on); }
     pub fn set_loop(&self, on: bool) { self.cur.lock().unwrap().open.looping = on; self.imp.set_loop(on); }
-    pub fn set_sound(&self, gain_db: f64) { self.imp.set_sound(gain_db); }
+    pub fn set_sound(&self, s: &Sound) { self.imp.set_sound(s); }
+    /// higher or lower by so many half tones, at the same speed
+    pub fn set_pitch(&self, semitones: i32) { self.imp.set_pitch(semitones as f64); }
     pub fn set_buffer(&self, long: bool) { self.imp.set_buffer(long); }
     pub fn set_audio_device(&self, name: &str) { self.imp.set_audio_device(name); }
     pub fn audio_devices() -> Vec<String> { imp::audio_devices() }
@@ -281,6 +300,15 @@ impl Player {
         if !self.imp.snapshot(&mut buf, w, h) { return None; }
         for a in buf.iter_mut().skip(3).step_by(4) { *a = 255; }
         Some(Frame::clone_from_slice(&buf, w as u32, h as u32))
+    }
+
+    /// the picture on screen now, [w]x[h] small, handed to [then] on a thread of its own (the light round the player)
+    pub fn tiny(&self, w: i32, h: i32, then: impl FnOnce(Vec<u8>) + Send + 'static) {
+        let imp = self.imp.clone();
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; (w.max(1) * h.max(1) * 4) as usize];
+            if imp.snapshot(&mut buf, w.max(1), h.max(1)) { then(buf); }
+        });
     }
 
     fn reopener(&self) -> Reopen { Reopen { sh: self.sh.clone(), imp: self.imp.clone(), cur: self.cur.clone() } }
@@ -453,7 +481,7 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
     // the screen stays on while a video plays (this thread asks for it, and lives as long as the player)
     let mut awake = crate::awake::Awake::default();
     while !sh.closing.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(100));
         if !sh.loaded.load(Ordering::Relaxed) { awake.set(false); continue; }
         let serial = sh.serial.load(Ordering::Relaxed);
         let x = imp.state();
@@ -480,7 +508,7 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
                 let problem = if x.has_audio && x.audio_failed {
                     Some("No sound: the speaker or headphones wouldn't open. Pick one in Settings → Player & playback → Sound output.".to_string())
                 } else if !x.has_audio && c.audio_url.is_some() {
-                    if !c.audio_retried && c.sound_bad >= 5 {
+                    if !c.audio_retried && c.sound_bad >= 10 {
                         c.audio_retried = true;
                         c.sound_bad = 0;
                         again = Some((x.pos_ms, true));
@@ -489,7 +517,7 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
                 } else { None };
                 match problem {
                     None => { c.sound_bad = 0; None }
-                    Some(p) => { c.sound_bad += 1; if c.sound_bad >= 5 { Some(p) } else { c.state.sound_issue.clone() } }
+                    Some(p) => { c.sound_bad += 1; if c.sound_bad >= 10 { Some(p) } else { c.state.sound_issue.clone() } }
                 }
             };
             if x.first_frame && reported != s.id {
@@ -507,6 +535,8 @@ fn poll(sh: Arc<Shared>, imp: Arc<imp::Thp>, cur: Arc<Mutex<Current>>, state: im
                 first_frame: x.first_frame,
                 sound_issue: sound,
                 hw: x.hw,
+                late: x.late,
+                passed: x.passed,
             };
             c.state.clone()
         };
@@ -533,6 +563,8 @@ struct Raw {
     audio_failed: bool,
     first_frame: bool,
     hw: bool,
+    late: i64,
+    passed: i64,
 }
 
 static BOOST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000);
@@ -595,7 +627,8 @@ mod imp {
         pub fn set_muted(&self, on: bool) { unsafe { api::thp_set_muted(self.0, on as i32) } }
         pub fn set_loop(&self, on: bool) { unsafe { api::thp_set_loop(self.0, on as i32) } }
         pub fn set_light(&self, on: bool) { unsafe { api::thp_set_light(self.0, on as i32) } }
-        pub fn set_sound(&self, gain_db: f64) { unsafe { api::thp_set_sound(self.0, gain_db, std::ptr::null(), 100, 0, 0) } }
+        pub fn set_sound(&self, s: &super::Sound) { unsafe { api::thp_set_sound(self.0, s.gain_db, s.bands.as_ptr(), s.width, s.balance, s.night as i32) } }
+        pub fn set_pitch(&self, semitones: f64) { unsafe { api::thp_set_pitch(self.0, semitones) } }
         pub fn set_picture(&self, f: [i32; 5]) { unsafe { api::thp_set_picture(self.0, f[0], f[1], f[2], f[3], f[4]) } }
         pub fn set_buffer(&self, long: bool) {
             let (secs, bytes) = if long { (1200.0, 2048i64 << 20) } else { (300.0, 150i64 << 20) };
@@ -612,7 +645,7 @@ mod imp {
                 pos_ms: s.pos_ms, dur_ms: s.dur_ms, buffered_ms: s.buffered_ms,
                 playing: s.playing != 0, paused: s.paused != 0, buffering: s.buffering != 0, ended: s.ended != 0,
                 error: s.error != 0, has_audio: s.has_audio != 0, audio_failed: s.audio_failed != 0,
-                first_frame: s.first_frame != 0, hw: s.hw_decoding != 0,
+                first_frame: s.first_frame != 0, hw: s.hw_decoding != 0, late: s.late_frames, passed: s.passed_frames,
             }
         }
         pub fn error(&self) -> String { text(unsafe { api::thp_error(self.0) }) }
@@ -658,7 +691,8 @@ mod imp {
         pub fn set_muted(&self, _: bool) {}
         pub fn set_loop(&self, _: bool) {}
         pub fn set_light(&self, _: bool) {}
-        pub fn set_sound(&self, _: f64) {}
+        pub fn set_sound(&self, _: &super::Sound) {}
+        pub fn set_pitch(&self, _: f64) {}
         pub fn set_picture(&self, _: [i32; 5]) {}
         pub fn set_buffer(&self, _: bool) {}
         pub fn set_audio_device(&self, _: &str) {}

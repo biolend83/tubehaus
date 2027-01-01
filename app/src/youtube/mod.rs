@@ -260,6 +260,11 @@ impl YouTube {
         self.lists.ask.call_as(what, body, &Place { hl: hl.into(), gl: gl.into() }, &ask::REMIX).await.map_err(|e| log!("[music] {what}: {}", e.says)).ok()
     }
 
+    /// The same, as YouTube Music's app on a phone asks it (the times of the lyrics' lines).
+    pub async fn music_app(&self, what: &str, body: Value, hl: &str, gl: &str) -> Option<Value> {
+        self.lists.ask.call_as(what, body, &Place { hl: hl.into(), gl: gl.into() }, &ask::MUSIC_APP).await.map_err(|e| log!("[music] {what}: {}", e.says)).ok()
+    }
+
     /// The songs of a mix or a playlist, as next to `video`.
     pub async fn beside(&self, list: &str, video: &str, hl: &str, gl: &str) -> Option<Vec<Value>> {
         let body = json!({ "playlistId": list, "videoId": (!video.is_empty()).then_some(video) });

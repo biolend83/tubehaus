@@ -68,18 +68,75 @@ pub fn forget() { stale(); }
 
 fn library() -> Value {
     if let Some((_, l)) = &*LIBRARY.lock().unwrap_or_else(PoisonError::into_inner) { return l.clone(); }
-    match get_in("/api/p/yt/lib", &[], SHORT) {
+    match whole() {
         Ok(l) => { *LIBRARY.lock().unwrap_or_else(PoisonError::into_inner) = Some((engine::changes(), l.clone())); l }
         Err(e) => { note(&format!("lib: {e}")); json!({}) }
     }
 }
 
+/// The library with everything the pages are drawn from: the history, the places in the videos, the playlists' videos and
+/// the music tab's memory. This computer's own engine sends it at once; a server sends its parts one by one.
+fn whole() -> Got<Value> {
+    let l = get_in("/api/p/yt/lib", &[("all", "1")], SHORT)?;
+    Ok(if l["hist"].is_array() || !l.is_object() { l } else { gathered(l) })
+}
+
+/// A playlist of a server's as it was last read, with when it was changed and how long it was.
+static LISTS: LazyLock<Mutex<HashMap<String, (Value, Value)>>> = LazyLock::new(Mutex::default);
+
+fn gathered(mut l: Value) -> Value {
+    let part = |what: &'static str, q: Vec<(&'static str, String)>| {
+        let q: Vec<(&str, &str)> = q.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        get_in(&format!("/api/p/yt/{what}"), &q, SHORT).unwrap_or(Value::Null)
+    };
+    let mark = |p: &Value| json!([p["updated"], p["count"], p["title"]]);
+    let lists: Vec<(String, Value)> = l["playlists"].as_object().into_iter().flatten().map(|(k, p)| (k.clone(), mark(p))).collect();
+    let changed: Vec<(String, Value)> = {
+        let had = LISTS.lock().unwrap_or_else(PoisonError::into_inner);
+        lists.iter().filter(|(k, m)| had.get(k).is_none_or(|h| h.0 != *m)).cloned().collect()
+    };
+    let (music, hist, new) = std::thread::scope(|s| {
+        let music = s.spawn(|| part("mstate", vec![]));
+        let hist: Vec<_> = (0..5).map(|i| s.spawn(move || part("hist", vec![("n", "200".into()), ("o", (i * 200).to_string())]))).collect();
+        // (not more than eight at a time: it is one small server)
+        let mut new: Vec<(String, Value, Value)> = Vec::new();
+        for some in changed.chunks(8) {
+            let all: Vec<_> = some.iter().map(|(k, m)| (k, m, s.spawn(move || part("pl", vec![("id", k.clone())])))).collect();
+            new.extend(all.into_iter().map(|(k, m, h)| (k.clone(), m.clone(), h.join().unwrap_or(Value::Null))));
+        }
+        let hist: Vec<Value> = hist.into_iter().flat_map(|h| h.join().map(|v| list(&v["items"]).to_vec()).unwrap_or_default()).collect();
+        (music.join().unwrap_or(Value::Null), hist, new)
+    });
+    let ids: Vec<&str> = hist.iter().map(|v| str(&v["id"])).filter(|i| is_video(i)).collect();
+    let pos: Vec<Value> = std::thread::scope(|s| {
+        let all: Vec<_> = ids.chunks(200).map(|c| { let c = c.join(","); s.spawn(move || part("pos", vec![("ids", c)])) }).collect();
+        all.into_iter().map(|h| h.join().unwrap_or(Value::Null)).collect()
+    });
+    let places: Map<String, Value> = pos.into_iter().filter_map(|p| if let Value::Object(p) = p { Some(p) } else { None }).flatten().collect();
+    let mut had = LISTS.lock().unwrap_or_else(PoisonError::into_inner);
+    for (k, m, p) in new { if p.is_object() { had.insert(k, (m, p)); } }
+    had.retain(|k, _| lists.iter().any(|l| l.0 == *k));
+    for (k, _) in &lists { if let Some((_, p)) = had.get(k) { l["playlists"][k.as_str()] = p.clone(); } }
+    drop(had);
+    l["hist"] = hist.into();
+    l["pos"] = places.into();
+    l["music"] = music;
+    l
+}
+
+/// The same library: when a place in a video was written doesn't count (the copy here writes its own time).
+fn same_library(a: &Value, b: &Value) -> bool {
+    let (Some(x), Some(y)) = (a.as_object(), b.as_object()) else { return a == b };
+    let places = |v: &Value| v.as_object().into_iter().flatten().map(|(k, p)| (k.clone(), (int(&p[0]), int(&p[1])))).collect::<HashMap<_, _>>();
+    x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| if k == "pos" { places(v) == places(w) } else { v == w }))
+}
+
 /// Now and then: what the engine changed by itself (a channel's picture, the titles after an import, another device on the
 /// person's server) is seen by reading it anew. Never on the window's own thread.
 pub fn look_again() {
-    let Ok(new) = get_in("/api/p/yt/lib", &[], SHORT) else { return };
+    let Ok(new) = whole() else { return };
     let mut l = LIBRARY.lock().unwrap_or_else(PoisonError::into_inner);
-    let same = l.as_ref().is_some_and(|(_, old)| *old == new);
+    let same = l.as_ref().is_some_and(|(_, old)| same_library(old, &new));
     if !same { *l = Some((engine::changes(), new)); }
     drop(l);
     if !same { engine::changed(); }
@@ -155,9 +212,53 @@ fn format(f: &Value) -> Value {
     })
 }
 
+fn captions_of(v: &Value) -> Vec<Value> {
+    list(&v["captions"]).iter().map(|c| {
+        let (name, u) = (str(&c["label"]), address(str(&c["url"])));
+        json!({ "lang": str(either(&c["language_code"], &c["languageCode"])), "name": name, "auto": name.to_lowercase().contains("auto-generated"),
+            "url": format!("{u}{}fmt=vtt", if u.contains('?') { '&' } else { '?' }) })
+    }).collect()
+}
+
+fn board_of(v: &Value) -> Option<String> { list(&v["storyboards"]).iter().max_by_key(|b| int(&b["width"])).map(Value::to_string) }
+
+/// The videos and songs saved on this computer: {items, songs, …}.
+fn saved() -> Value { engine::get_from(&engine::here(), "/api/p/yt/saved", SHORT).unwrap_or(Value::Null) }
+
+fn kept_here(id: &str) -> Option<Value> { list(&saved()["items"]).iter().find(|k| str(&k["id"]) == id).cloned() }
+
+/// A saved video, as a stream: one file with picture and sound, and what `v` (YouTube's answer, or nothing) knows besides.
+fn from_file(id: &str, k: &Value, v: &Value) -> Value {
+    let file = format!("{}/api/p/yt/saved/file?id={id}", engine::here().origin);
+    let h = if int(&k["height"]) > 0 { int(&k["height"]) } else { 1080 };
+    let webm = str(&k["file"]).ends_with(".webm");
+    json!({
+        "id": id, "title": str(either(&k["title"], &v["title"])), "author": str(either(&k["author"], &v["author"])), "channelId": str(either(&k["authorId"], &v["authorId"])),
+        "lengthSec": int(if int(&k["len"]) > 0 { &k["len"] } else { &v["lengthSeconds"] }), "client": "file", "description": str(&v["description"]), "live": false,
+        "video": [{ "url": file, "height": h, "width": (h * 16 + 8) / 9, "mime": if webm { "video/webm" } else { "video/mp4" }, "qualityLabel": if int(&k["height"]) > 0 { format!("{h}p") } else { String::new() } }],
+        "audio": [], "captions": captions_of(v), "storyboard": board_of(v), "loudnessDb": v["loudnessDb"].as_f64(), "keywords": list(&v["keywords"]), "views": int(&v["viewCount"]),
+    })
+}
+
+/// A saved song, as a stream: its sound only.
+fn song_file(id: &str) -> Option<Value> {
+    let all = saved();
+    let k = list(&all["songs"]).iter().find(|k| str(&k["id"]) == id)?;
+    Some(json!({
+        "id": id, "title": str(&k["title"]), "author": str(&k["artist"]), "channelId": str(&k["artistId"]), "lengthSec": int(&k["len"]), "client": "file", "video": [],
+        "audio": [{ "url": format!("{}/api/p/yt/saved/song?id={id}", engine::here().origin), "mime": "audio/mp4", "codecs": "mp4a.40.2", "bitrate": 128_000, "audioDefault": true }], "captions": [],
+    }))
+}
+
 fn stream(id: &str) -> Got<Value> {
     if !is_video(id) { return Err(EngineError::new(tr("Couldn't find that page"), "UNAVAILABLE")); }
-    let v = ask(&format!("/api/v1/videos/{id}"), &[("quick", "1")])?;
+    let v = if let Some(k) = kept_here(id) {
+        // saved on this computer: its file plays, whatever the connection does; what else YouTube says of it (captions, the
+        // pictures over the bar) comes along when it answers soon
+        let (hl, gl) = (keep::language(), keep::region());
+        let v = get_in(&format!("/api/v1/videos/{id}"), &[("quick", "1"), ("hl", &hl), ("region", &gl)], Duration::from_secs(4)).unwrap_or(Value::Null);
+        return Ok(from_file(id, &k, &v));
+    } else { ask(&format!("/api/v1/videos/{id}"), &[("quick", "1")])? };
     let live = yes(&v["liveNow"]);
     // YouTube has it no more, and this place kept it: its file
     if yes(&v["keptOnly"]) {
@@ -175,12 +276,7 @@ fn stream(id: &str) -> Got<Value> {
         let begins = int(&v["premiereTimestamp"]);
         return Err(EngineError::new(if yes(&v["isUpcoming"]) && begins > now() { tr("Starts in {t}").replace("{t}", &until(begins)) } else { tr("Nothing to play") }, if yes(&v["isUpcoming"]) && begins > now() { "SOON" } else { "UNAVAILABLE" }));
     }
-    let captions: Vec<Value> = list(&v["captions"]).iter().map(|c| {
-        let (name, u) = (str(&c["label"]), address(str(&c["url"])));
-        json!({ "lang": str(either(&c["language_code"], &c["languageCode"])), "name": name, "auto": name.to_lowercase().contains("auto-generated"),
-            "url": format!("{u}{}fmt=vtt", if u.contains('?') { '&' } else { '?' }) })
-    }).collect();
-    let board = list(&v["storyboards"]).iter().max_by_key(|b| int(&b["width"])).map(Value::to_string);
+    let (captions, board) = (captions_of(&v), board_of(&v));
     Ok(json!({
         "id": id, "title": str(&v["title"]), "author": str(&v["author"]), "channelId": str(&v["authorId"]), "lengthSec": int(&v["lengthSeconds"]),
         "description": str(&v["description"]), "live": live, "hls": hls, "video": picture, "audio": sound, "captions": captions, "client": str(&v["client"]),
@@ -540,7 +636,7 @@ fn kept_song(s: &Value) -> Value { let mut s = song(s); s["len"] = s["lengthSec"
 fn music() -> Value {
     let m = library()["music"].clone();
     json!({ "recent": list(&m["recent"]), "liked": list(&m["likes"]), "opened": cards(&m["opened"]), "searches": list(&m["searches"]).iter().map(|q| q["id"].clone()).collect::<Vec<_>>(),
-        "saved": list(&keep::part("songs")["saved"]) })
+        "saved": list(&saved()["songs"]), "queue": keep::part("songs")["queue"] })
 }
 
 fn radio(id: &str) -> Got<Value> {
@@ -554,19 +650,66 @@ fn lyrics(s: &Value) -> Got<Value> {
     let len = int(&s["lengthSec"]).to_string();
     let v = ask("/api/p/yt/music/lyrics", &[("v", str(&s["id"])), ("title", str(&s["title"])), ("artist", str(&s["artist"])), ("len", &len)])?;
     let lines: Vec<Value> = list(&v["lines"]).iter().map(|l| json!({ "ms": int(&l[0]), "text": str(&l[1]) })).collect();
-    Ok(if lines.is_empty() { Value::Null } else { json!({ "synced": yes(&v["synced"]), "lines": lines }) })
+    Ok(if lines.is_empty() { Value::Null } else { json!({ "synced": yes(&v["synced"]), "lines": lines, "youtube": yes(&v["youtube"]) }) })
 }
 
-/// The music video of a song: the first result by the same artist that isn't the song itself.
+/// The parts of a page of the music mode, as the screens read them: songs may also say their place in a list ("place"), how
+/// often they were played ("plays"), and whether they are explicit; the rest of the page stays as it came.
+fn music_parts(v: &mut Value) {
+    for k in ["songs", "cards"] {
+        if !v[k].is_array() { continue; }
+        let as_came = |x: &Value, mut o: Value| { for k in ["place", "plays", "explicit"] { if !x[k].is_null() { o[k] = x[k].clone(); } } o };
+        let all: Vec<Value> = list(&v[k]).iter().filter(|x| k == "cards" || is_video(str(&x["id"]))).map(|x| as_came(x, if k == "songs" { song(x) } else { card(x) })).collect();
+        v[k] = all.into();
+    }
+    for k in ["shelves", "mixes"] { for part in v[k].as_array_mut().into_iter().flatten() { music_parts(part); } }
+}
+
+/// What the music mode is made of: /api/p/yt/music/<what>. A server from before the mode says UNAVAILABLE.
+fn music_page(what: &str, q: &[(&str, &str)]) -> Got<Value> {
+    let mut v = ask(&format!("/api/p/yt/music/{what}"), q)?;
+    if v.is_object() { music_parts(&mut v); }
+    Ok(v)
+}
+
+/// The music video YouTube Music pairs with a song, or null: then the song has only its cover.
 fn video_of(id: &str) -> Got<Value> {
-    let v = ask(&format!("/api/v1/videos/{id}"), &[("quick", "1")])?;
-    let by = str(&v["author"]).trim_end_matches(" - Topic").to_owned();
-    let found = ask("/api/v1/search", &[("q", &format!("{by} {} official video", str(&v["title"]))), ("type", "video")])?;
-    let low = by.to_lowercase();
-    Ok(list(&found).iter().find(|x| str(&x["videoId"]) != id && !str(&x["author"]).ends_with(" - Topic") && {
-        let a = str(&x["author"]).to_lowercase();
-        !low.is_empty() && (a.contains(&low) || low.contains(&a) || str(&x["title"]).to_lowercase().contains(&low))
-    }).map_or(Value::Null, |x| x["videoId"].clone()))
+    Ok(match ask("/api/p/yt/music/video", &[("v", id)]) {
+        Ok(v) if is_video(str(&v["video"])) => v["video"].clone(),
+        Ok(_) => Value::Null,
+        // (a server from before this question)
+        Err(e) if e.kind == "UNAVAILABLE" => Value::Null,
+        Err(e) => return Err(e),
+    })
+}
+
+/// The song a video under Music is of, as it is on its album; the video itself when no album has it.
+fn song_of(v: &Value) -> Value {
+    let len = int(either(&v["lengthSec"], &v["len"])).to_string();
+    let found = ask("/api/p/yt/music/song", &[("v", str(&v["id"])), ("title", str(&v["title"])), ("artist", str(either(&v["artist"], &v["author"]))), ("len", &len)]).unwrap_or(Value::Null);
+    if is_video(str(&found["song"]["id"])) { song(&found["song"]) } else { song(v) }
+}
+
+/// A playlist's songs for one of the music tab's own: up to a thousand, without live streams, each once.
+fn bring_playlist(id: &str) -> Got<Value> {
+    let v = answer("playlist", &json!({ "id": id }))?;
+    let (mut all, mut seen, mut next) = (Vec::<Value>::new(), HashSet::new(), v["items"].clone());
+    loop {
+        all.extend(list(&next["items"]).iter().filter(|x| !yes(&x["live"]) && seen.insert(str(&x["id"]).to_owned())).cloned());
+        let Some(more) = next["next"].as_str().map(str::to_owned) else { break };
+        if all.len() >= 1000 { break; }
+        // (what came so far is worth having when a later page doesn't)
+        match page(&more) { Ok(n) if !list(&n["items"]).is_empty() => next = n, _ => break }
+    }
+    all.truncate(1000);
+    if all.is_empty() { return Err(EngineError::new(tr("This playlist is empty or private"), "UNAVAILABLE")); }
+    let title = Some(str(&v["title"])).filter(|t| !t.is_empty()).map_or_else(|| tr("Imported playlist"), str::to_owned);
+    let made = engine::post_to(&engine::place(), "/api/p/yt/pl/new", &json!({ "title": title, "music": true, "items": all.iter().map(meta).collect::<Vec<_>>() }), LONG)?;
+    let to = str(&made["id"]).to_owned();
+    // (a server from before this takes them one by one)
+    for x in all.iter().skip(int(&made["playlist"]["count"]).max(0) as usize) { engine::post_to(&engine::place(), "/api/p/yt/list", &json!({ "list": to, "video": meta(x), "on": true }), SHORT)?; }
+    stale();
+    Ok(json!({ "id": to, "title": title, "n": all.len() }))
 }
 
 // ---------------------------------------------------------------------------------------------------- minutes watched
@@ -828,7 +971,8 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
             if what == "subsCached" { return Ok(videos(&get_in("/api/p/yt/feed", &[], SHORT)?["items"]).into()); }
             feed().map(Value::from)
         }
-        "stream" => stream(s("id")),
+        // (a song saved here plays from its file; with its picture it is a video like any other)
+        "stream" => match yes(&a["song"]).then(|| song_file(s("id"))).flatten() { Some(f) => Ok(f), None => stream(s("id")) },
         "details" => details(s("id")),
         "channel" => channel(s("id"), match &a["params"] { Value::String(t) if !t.is_empty() => Some(t.as_str()), Value::Null if a.get("params").is_none() => Some("videos"), _ => None }),
         "channelAbout" => ask(&format!("/api/v1/channels/{}/about", escape(s("token"))), &[]),
@@ -875,9 +1019,28 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
         }
         "musicRadio" => radio(s("id")),
         "musicVideoOf" => video_of(s("id")),
+        "songOf" => Ok(song_of(&a["video"])),
+        // (each answers {open, shelves: [{title, sub, kind, songs, cards, more: {id, params}|null}], …}: engine, music/shelves.rs)
+        "musicFront" => music_page("front", &[("mood", s("mood")), ("next", s("next"))]),
+        "musicExplore" => music_page("explore", &[]),
+        "musicCharts" => music_page("charts", &[]),
+        "musicMoods" => music_page("moods", &[]),
+        "musicMood" => music_page("mood", &[("id", s("id")), ("params", s("params"))]),
+        "musicFresh" => music_page("fresh", &[]),
+        "musicSuggest" => music_page("suggest", &[("q", s("q"))]),
+        "musicFind" => music_page("find", &[("q", s("q")), ("only", s("only")), ("next", s("next"))]),
+        "musicRelated" => music_page("related", &[("v", s("id"))]),
+        "musicList" => music_page("list", &[("id", s("id")), ("next", s("next"))]),
+        "musicMixes" => music_page("mixes", &[]),
+        "musicOnward" => {
+            let not = list(&a["not"]).iter().map(str).filter(|i| is_video(i)).take(100).collect::<Vec<_>>().join(",");
+            music_page("onward", &[("v", s("id")), ("tune", s("tune")), ("not", &not)])
+        }
+        "bringPlaylist" => bring_playlist(s("id")),
+        "keepQueue" => { let q = a["queue"].clone(); keep::change("songs", |v| v["queue"] = q); ok() }
         "album" => {
             let v = ask("/api/p/yt/music/album", &[("id", s("id"))])?;
-            Ok(json!({ "title": str(&v["title"]), "subtitle": str(&v["sub"]), "info": str(&v["info"]), "art": str(&v["art"]), "songs": songs(&v["songs"]) }))
+            Ok(json!({ "title": str(&v["title"]), "subtitle": str(&v["sub"]), "info": str(&v["info"]), "art": str(&v["art"]), "artist": str(&v["artist"]), "artistId": str(&v["artistId"]), "songs": songs(&v["songs"]) }))
         }
         "artist" => {
             let v = ask("/api/p/yt/music/artist", &[("id", s("id"))])?;
@@ -888,14 +1051,23 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
         "lyrics" => lyrics(&a["song"]),
         "rememberSong" => if keep::quiet() { ok() } else { later_tell("mstate", json!({ "k": "recent", "item": kept_song(&a["song"]) })) },
         "likeSong" => tell("mstate", if on { json!({ "k": "likes", "item": kept_song(&a["song"]) }) } else { json!({ "k": "likes", "drop": a["song"]["id"] }) }),
+        // (saved as a file of its own, apart from the videos: {song, on, kbps})
         "saveSong" => {
-            let x = kept_song(&a["song"]);
-            keep::change("songs", |v| {
-                let mut all: Vec<Value> = list(&v["saved"]).iter().filter(|o| o["id"] != x["id"]).cloned().collect();
-                if on { all.insert(0, x); }
-                v["saved"] = all.into();
-            });
-            ok()
+            let x = song(&a["song"]);
+            let id = str(&x["id"]);
+            if on {
+                let name = crate::more::file_name(&[str(&x["artist"]), str(&x["title"])].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" - "));
+                let about = json!({ "title": x["title"], "author": x["artist"], "authorId": x["artistId"], "artist": x["artist"], "artistId": x["artistId"], "album": x["album"], "albumId": x["albumId"], "art": x["art"], "len": x["lengthSec"] });
+                return engine::post_to(&engine::here(), "/api/p/yt/dl", &json!({ "id": id, "max": 0, "kbps": a["kbps"], "ext": "m4a", "name": name, "keep": true, "song": true, "meta": about }), LONG);
+            }
+            // one still on its way is stopped, one that is here is deleted
+            let going = engine::get_from(&engine::here(), "/api/p/yt/dl/all", SHORT).unwrap_or(Value::Null);
+            for j in list(&going["items"]).iter().filter(|j| yes(&j["song"]) && j["id"] == x["id"] && j["status"] != "done") {
+                let _ = engine::post_to(&engine::here(), "/api/p/yt/dl/remove", &json!({ "job": j["job"] }), SHORT);
+            }
+            let r = engine::post_to(&engine::here(), "/api/p/yt/saved/del", &json!({ "id": id, "song": true }), LONG);
+            engine::changed();
+            r.or_else(|e| if e.kind == "UNAVAILABLE" { Ok(json!(true)) } else { Err(e) })
         }
         "rememberCard" => {
             let mut c = card(&a["card"]);
@@ -903,6 +1075,7 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
             if keep::quiet() { ok() } else { later_tell("mstate", json!({ "k": "opened", "item": c })) }
         }
         "rememberMusicSearch" => { let q = s("q").trim(); if q.is_empty() || keep::quiet() { ok() } else { later_tell("mstate", json!({ "k": "searches", "item": { "id": q } })) } }
+        "forgetMusicSearch" => tell("mstate", json!({ "k": "searches", "drop": s("q") })),
         "clearMusic" => forget_music(&library(), &["recent", "opened", "searches"]),
 
         // -------------------------------------------------- files
@@ -969,6 +1142,33 @@ mod tests {
         let b = board(&spec, 62_000, 120_000);
         assert_eq!((str(&b["url"]), int(&b["col"]), int(&b["row"])), ("https://i.ytimg.com/sb/x/M1.jpg?sigh=a", 1, 1));
         assert!(board("x", 0, 0).is_null());
+    }
+
+    #[test]
+    fn a_saved_video_is_one_file() {
+        let k = json!({ "id": "dQw4w9WgXcQ", "title": "T", "author": "A", "len": 60, "height": 720, "file": "dQw4w9WgXcQ.mp4" });
+        let s = from_file("dQw4w9WgXcQ", &k, &Value::Null);
+        assert_eq!((int(&s["video"][0]["height"]), str(&s["title"]), int(&s["lengthSec"]), list(&s["captions"]).len()), (720, "T", 60, 0));
+        assert!(str(&s["video"][0]["url"]).ends_with("/api/p/yt/saved/file?id=dQw4w9WgXcQ"));
+    }
+
+    #[test]
+    fn a_page_of_the_music_mode() {
+        let mut v = json!({ "open": true, "next": "1.x", "shelves": [{ "title": "Trending", "kind": "songs", "cards": [], "more": null,
+            "songs": [{ "id": "dQw4w9WgXcQ", "title": "T", "len": 5, "place": 1, "plays": "2M views" }, { "id": "no" }] }] });
+        music_parts(&mut v);
+        let s = &v["shelves"][0];
+        assert_eq!((list(&s["songs"]).len(), int(&s["songs"][0]["lengthSec"]), int(&s["songs"][0]["place"]), str(&s["title"]), str(&v["next"])), (1, 5, 1, "Trending", "1.x"));
+        let mut v = json!({ "mixes": [{ "id": "super", "songs": [{ "id": "dQw4w9WgXcQ", "len": 7 }] }] });
+        music_parts(&mut v);
+        assert_eq!(int(&v["mixes"][0]["songs"][0]["lengthSec"]), 7);
+    }
+
+    #[test]
+    fn a_later_time_is_no_change() {
+        let l = |t: i64, sec: i64| json!({ "hist": [1], "pos": { "a": [sec, 9, t] } });
+        assert!(same_library(&l(1, 5), &l(2, 5)));
+        assert!(!same_library(&l(1, 5), &l(1, 6)) && !same_library(&l(1, 5), &json!({ "hist": [1] })));
     }
 
     #[test]

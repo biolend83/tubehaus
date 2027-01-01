@@ -1,0 +1,303 @@
+//! The window's frame around its pages, after the desktop app's Main.kt and Activity.kt: the way forward, the keys that
+//! belong to no page, the title bar in the page's own colour, the small window that stays over the others, the bell.
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+use slint::{ComponentHandle, PhysicalPosition, PhysicalSize};
+
+use crate::models::Video;
+use crate::{bg, engine, keep, now_secs, trs, with, AppWindow, Ask, Nav, Popup, Screen, SearchUi, SheetRow, Theme, Ui};
+
+/// How the window was before it became the small one.
+struct Before { size: PhysicalSize, at: PhysicalPosition, big: bool }
+
+#[derive(Default)]
+pub struct Frame {
+    /// the pages Back came from
+    pub forward: Vec<Screen>,
+    before: Option<Before>,
+    /// the title bar's colour as it was last told
+    bar: Option<(u32, bool, i32)>,
+    /// the subscriptions' newest, for the bell
+    news: Vec<Video>,
+    news_due: Option<Instant>,
+    /// a scroll by keys under way: how much is left of it
+    gliding: f32,
+    /// the first start's questions were asked, in this run
+    welcomed: bool,
+}
+
+const SMALL: (u32, u32) = (480, 300);
+/// The bell looks this far back.
+const TWO_WEEKS: i64 = 14 * 86_400;
+
+impl Ui {
+    // ------------------------------------------------------------------ going forward
+    /// Where Back came from.
+    pub fn forward(&mut self) {
+        let Some(s) = self.fr.forward.pop() else { return };
+        // (one video in the place of another, as `go` does it)
+        if let (Some(Screen::Watch(_)), Screen::Watch(_)) = (self.stack.last(), &s) { self.stack.pop(); }
+        self.stack.push(s.clone());
+        self.show(s);
+    }
+
+    // ------------------------------------------------------------------ the keys of no page
+    /// None: not one of these.
+    pub fn frame_key(&mut self, k: &str, shift: bool, ctrl: bool) -> Option<bool> {
+        let page = self.w.global::<Nav>().get_page();
+        let plays = matches!(page.as_str(), "watch" | "shorts" | "now-playing");
+        match k {
+            "\u{1b}" => { self.escape(); return Some(true); }
+            "q" | "Q" if ctrl => { let _ = slint::quit_event_loop(); return Some(true); }
+            "\u{f702}" | "\u{f703}" if ctrl => {
+                if plays && self.player.stream().is_some() { self.chapter_step(if k == "\u{f702}" { -1 } else { 1 }); }
+                return Some(true);
+            }
+            "i" | "I" if !ctrl && page == "watch" && self.player.stream().is_some() => { self.small_window(true); return Some(true); }
+            _ => {}
+        }
+        if ctrl || plays { return None; }
+        let high = self.w.window().size().height as f32 / self.w.window().scale_factor().max(0.1) - 56.0;
+        let by = match k {
+            "\u{f72c}" => -0.9 * high,
+            "\u{f72d}" => 0.9 * high,
+            " " => if shift { -0.9 * high } else { 0.9 * high },
+            "\u{f700}" => -48.0,
+            "\u{f701}" => 48.0,
+            // (further than any page is long)
+            "\u{f729}" => -4e6,
+            "\u{f72b}" => 4e6,
+            _ => return None,
+        };
+        self.glide(by);
+        Some(true)
+    }
+
+    /// Esc: what is open closes, the innermost first; then the page before.
+    fn escape(&mut self) {
+        let nav = self.w.global::<Nav>();
+        if self.w.global::<Ask>().get_open() { self.ask_done(false); return; }
+        if self.w.global::<Popup>().get_open() { self.w.global::<Popup>().set_open(false); self.popup_for = None; return; }
+        if self.w.global::<SearchUi>().get_open() { self.w.global::<SearchUi>().set_open(false); return; }
+        if nav.get_guide_over() { nav.set_guide_over(false); return; }
+        if self.fr.before.is_some() { self.small_window(false); return; }
+        self.back();
+    }
+
+    /// The chapter before or after; without chapters, the start or nothing.
+    fn chapter_step(&mut self, by: i32) {
+        let pos = self.player.state().pos_ms;
+        let to = if by > 0 { self.watch.chapters.iter().map(|c| c.start_ms).find(|m| *m > pos + 500) } else {
+            // (in its first seconds, the one before)
+            self.watch.chapters.iter().rev().map(|c| c.start_ms).find(|m| *m < pos - 3000)
+        };
+        if let Some(to) = to {
+            self.player.seek(to);
+            if let Some(c) = self.watch.chapters.iter().find(|c| c.start_ms == to) { let t = c.title.clone(); self.toast(&t); }
+        }
+    }
+
+    /// Moves the page by `by` as the wheel would, in a short glide.
+    fn glide(&mut self, by: f32) {
+        let running = self.fr.gliding != 0.0;
+        // the other way: what was left of the first is forgotten
+        if self.fr.gliding * by < 0.0 { self.fr.gliding = 0.0; }
+        self.fr.gliding += by;
+        if self.w.global::<Theme>().get_motion() <= 0.0 { let all = std::mem::take(&mut self.fr.gliding); self.wheel(all); return; }
+        if !running { glide_on(); }
+    }
+
+    /// The wheel over the page. (Later: this may be a key's callback, and the page's own come out of it.)
+    fn wheel(&self, by: f32) {
+        let w = self.w.clone_strong();
+        let s = w.window().size().to_logical(w.window().scale_factor());
+        let at = slint::LogicalPosition::new(s.width * 0.6, s.height * 0.6);
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let _ = w.window().try_dispatch_event(slint::platform::WindowEvent::PointerScrolled { position: at, delta_x: 0.0, delta_y: -by });
+        });
+    }
+
+    // ------------------------------------------------------------------ the title bar
+    /// The window's own bar (its name, its three buttons) in the page's colour, so it lines up with the top bar under it.
+    fn paint_bar(&mut self) {
+        let (colour, dark, mode) = {
+            let th = self.w.global::<Theme>();
+            (th.get_bg(), th.get_dark(), th.get_mode())
+        };
+        let now = (colour.as_argb_encoded(), dark, mode);
+        if self.fr.bar == Some(now) || !self.w.window().is_visible() { return; }
+        let told = self.w.window().with_winit_window(|w| {
+            // (following the system it is left to it, or the system's change would never be heard of)
+            w.set_theme(if mode == 0 { None } else if dark { Some(winit::window::Theme::Dark) } else { Some(winit::window::Theme::Light) });
+            #[cfg(windows)]
+            {
+                use winit::platform::windows::{Color, WindowExtWindows};
+                w.set_title_background_color(Some(Color::from_rgb(colour.red(), colour.green(), colour.blue())));
+                w.set_title_text_color(if dark { Color::from_rgb(0xf1, 0xf1, 0xf1) } else { Color::from_rgb(0x0f, 0x0f, 0x0f) });
+            }
+        });
+        if told.is_some() { self.fr.bar = Some(now); }
+    }
+
+    // ------------------------------------------------------------------ the small window
+    pub fn is_small(&self) -> bool { self.fr.before.is_some() }
+
+    /// Picture in picture: this window made small, over the others, with nothing but the video; and back again.
+    pub fn small_window(&mut self, on: bool) {
+        if on == self.is_small() { return; }
+        if on {
+            if self.player.stream().is_none() || self.music.playing_song { return; }
+            if self.w.global::<Nav>().get_full_screen() { self.set_full(false); }
+            let win = self.w.window();
+            let big = win.is_maximized();
+            if big { win.set_maximized(false); }
+            // (still as large as the screen at this moment: its own size is the one it had before that)
+            let own = if big { self.normal_place() } else { None };
+            let before = match own { Some([x, y, w, h]) => Before { size: PhysicalSize::new(w as u32, h as u32), at: PhysicalPosition::new(x as i32, y as i32), big }, None => Before { size: win.size(), at: win.position(), big } };
+            let kept = keep::part("small");
+            let n = |k: &str| kept[k].as_i64();
+            let scale = win.scale_factor();
+            let size = match (n("w"), n("h")) { (Some(w), Some(h)) if w > 150 && h > 100 => PhysicalSize::new(w as u32, h as u32), _ => PhysicalSize::new((SMALL.0 as f32 * scale) as u32, (SMALL.1 as f32 * scale) as u32) };
+            let screen = win.with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size()))).flatten();
+            let corner = screen.map(|(p, s)| PhysicalPosition::new(p.x + s.width as i32 - size.width as i32 - (24.0 * scale) as i32, p.y + s.height as i32 - size.height as i32 - (72.0 * scale) as i32));
+            // where it was put last time, if that is still on this screen
+            let had = match (n("x"), n("y"), screen) {
+                (Some(x), Some(y), Some((p, s))) if x + 40 > p.x as i64 && y + 40 > p.y as i64 && x + 40 < p.x as i64 + s.width as i64 && y + 40 < p.y as i64 + s.height as i64 => Some(PhysicalPosition::new(x as i32, y as i32)),
+                _ => None,
+            };
+            self.fr.before = Some(before);
+            self.w.global::<Nav>().set_small(true);
+            self.w.window().set_size(size);
+            if let Some(at) = had.or(corner) { self.w.window().set_position(at); }
+            return;
+        }
+        let Some(b) = self.fr.before.take() else { return };
+        let win = self.w.window();
+        let (at, s) = (win.position(), win.size());
+        keep::change("small", |k| *k = json!({ "x": at.x, "y": at.y, "w": s.width, "h": s.height }));
+        self.w.global::<Nav>().set_small(false);
+        // (a moment later, once its smallest size is the large window's again)
+        let w = self.w.clone_strong();
+        slint::Timer::single_shot(Duration::from_millis(30), move || {
+            w.window().set_size(b.size);
+            w.window().set_position(b.at);
+            if b.big { w.window().set_maximized(true); }
+        });
+    }
+
+    // ------------------------------------------------------------------ the bell
+    fn bell_shown(&self) -> bool { !self.flag("bellOff") && !self.flag("subsFeedOff") && self.lib["subs"].as_object().is_some_and(|s| !s.is_empty()) }
+
+    /// The newest of what the subscriptions uploaded, without the channels the bell was told to leave out.
+    fn bell_items(&self) -> Vec<Video> {
+        let from = now_secs() - TWO_WEEKS;
+        self.fr.news.iter().filter(|v| v.published_at > from && !(v.short && (self.flag("hideShorts") || self.flag("calm"))) && self.lib["subs"][&v.channel_id].is_object()
+            && !self.in_setting("bellMuted", &v.channel_id)).take(150).cloned().collect()
+    }
+
+    /// When it was last opened; the first time, two days ago.
+    fn bell_seen(&self) -> i64 { match self.num("notifSeen", 0.0) as i64 { 0 => now_secs() - 2 * 86_400, n => n } }
+
+    fn look_news(&mut self) {
+        if self.fr.news_due.is_some_and(|t| Instant::now() < t) { return; }
+        // (not in the way of the first page)
+        let first = self.fr.news_due.is_none();
+        self.fr.news_due = Some(Instant::now() + Duration::from_secs(if first { 8 } else { 180 }));
+        if first { return; }
+        if !self.bell_shown() { self.w.global::<Nav>().set_bell(false); return; }
+        bg(|| engine::call::<Vec<Video>>("subsCached", json!({})), |u, r| {
+            let Ok(all) = r else { return };
+            u.fr.news = all;
+            u.fill_bell();
+        });
+    }
+
+    pub fn fill_bell(&mut self) {
+        let (shown, seen) = (self.bell_shown(), self.bell_seen());
+        let n = if shown { self.bell_items().iter().filter(|v| v.published_at > seen).count() } else { 0 };
+        let nav = self.w.global::<Nav>();
+        nav.set_bell(shown);
+        nav.set_bell_count(n as i32);
+    }
+
+    /// The bell opened: what is new, then the rest of two weeks. From then on all of it was seen.
+    fn open_bell(&mut self) {
+        let (all, seen) = (self.bell_items(), self.bell_seen());
+        let (new, old): (Vec<&Video>, Vec<&Video>) = all.iter().partition(|v| v.published_at > seen);
+        let mut rows: Vec<SheetRow> = Vec::new();
+        for (title, part) in [("New", &new), ("Earlier", &old)] {
+            if part.is_empty() { continue; }
+            rows.push(crate::extra::head(title));
+            for v in part.iter().take(60) {
+                let sub = format!("{} · {}", v.author, crate::text::ago(v.published_at));
+                rows.push(crate::extra::row(&v.id, if v.live { "live-tv" } else { "play-circle" }, &self.title_of(v), &sub, &if v.length_sec > 0 { crate::dur(v.length_sec) } else { String::new() }));
+            }
+        }
+        let text = if rows.is_empty() { "New videos from channels you subscribe to show up here" } else { "" };
+        self.own_sheet("Notifications", text, rows, "", "", |u, k| {
+            u.close_sheet();
+            if let Some(v) = u.fr.news.iter().find(|v| v.id == k).cloned() { u.open_video(v, None); }
+        });
+        self.patch(json!({ "notifSeen": now_secs() }));
+        self.fill_bell();
+    }
+
+    // ------------------------------------------------------------------ the clock
+    /// Five times a second.
+    pub fn frame_tick(&mut self) {
+        self.paint_bar();
+        self.look_news();
+        // nothing plays any more: the small window has nothing to show
+        if self.is_small() && self.player.stream().is_none() { self.small_window(false); }
+    }
+
+    /// The first start: the subscriptions of another app, if there are some.
+    pub fn welcome(&mut self) {
+        if self.fr.welcomed || self.flag("welcomed") || !keep::is_new() { return; }
+        self.fr.welcomed = true;
+        self.patch(json!({ "welcomed": true }));
+        if self.lib["subs"].as_object().is_some_and(|s| !s.is_empty()) { return; }
+        let rows = vec![
+            crate::extra::row("import", "download", &trs("Import"), &trs("Subscriptions, history and playlists from YouTube (Google Takeout), NewPipe, FreeTube, Invidious, TubeHaus, OPML or a list of video links"), ""),
+            crate::extra::row("takeout", "subscriptions", &trs("Import from Google Takeout"), &trs("Pick which file it is, so it works in any language"), ""),
+        ];
+        self.own_sheet("Welcome to TubeHaus", "", rows, "Start fresh", "", |u, k| {
+            u.close_sheet();
+            if k == "import" || k == "takeout" { u.go(Screen::Settings("data".into())); u.pref_item(k); }
+        });
+    }
+}
+
+/// One step of a glide, and the next in a moment: about a sixth of a second for all of it.
+fn glide_on() {
+    slint::Timer::single_shot(Duration::from_millis(16), || with(|u| {
+        let left = u.fr.gliding;
+        if left == 0.0 { return; }
+        let step = if left.abs() < 2.0 { left } else { left * 0.35 };
+        u.fr.gliding = left - step;
+        u.wheel(step);
+        if u.fr.gliding != 0.0 { glide_on(); }
+    }));
+}
+
+pub fn wire(w: &AppWindow) {
+    let nav = w.global::<Nav>();
+    nav.on_forward(|| with(|u| u.forward()));
+    nav.on_open_bell(|| with(|u| u.open_bell()));
+    nav.on_small_window(|on| with(move |u| u.small_window(on)));
+    w.global::<crate::Player>().on_small_window(|| with(|u| u.small_window(true)));
+    // the mouse's own buttons for back and forward
+    w.window().on_winit_window_event(|_, e| {
+        use winit::event::{ElementState, MouseButton, WindowEvent};
+        if let WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } = e {
+            match button {
+                MouseButton::Back => { with(|u| u.back()); return EventResult::PreventDefault; }
+                MouseButton::Forward => { with(|u| u.forward()); return EventResult::PreventDefault; }
+                _ => {}
+            }
+        }
+        EventResult::Propagate
+    });
+}

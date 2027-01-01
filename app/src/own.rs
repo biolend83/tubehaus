@@ -17,6 +17,7 @@ use crate::library::feed::Feed;
 use crate::library::{Library, complete, meta, out, write, yes};
 use crate::log::log;
 use crate::music::Music;
+use crate::music::hold::Hold;
 use crate::pictures::{Picture, Pictures};
 use crate::pipe::{Pipe, at_home};
 use crate::place::Place;
@@ -39,6 +40,7 @@ pub struct Own {
     feed: Arc<Feed>,
     taste: Arc<Taste>,
     music: Arc<Music>,
+    hold: Arc<Hold>,
     say: Arc<Say>,
     saver: Arc<Saver>,
     rooms: Rooms,
@@ -86,11 +88,13 @@ impl Own {
         let library = Arc::new(Library::open(&folder));
         let feed = Feed::new(&folder, library.clone(), youtube.clone(), http.clone(), desk.clone());
         let kept = Kept::new(folder.join("saved"), youtube.clone(), http.clone());
+        let saver = Saver::new(place.data.join("saves"), kept, youtube.clone(), pipe.clone(), deliver.clone(), desk.clone());
         Arc::new(Self {
+            hold: Hold::new(place.data.join("songs"), youtube.clone(), saver.clone()),
             taste: Taste::new(&folder, library.clone(), feed.clone(), youtube.clone()),
             music: Music::new(youtube.clone(), http.clone()),
             say: Say::new(&folder, http.clone(), youtube.clone()),
-            saver: Saver::new(place.data.join("saves"), kept, youtube.clone(), pipe.clone(), deliver.clone(), desk.clone()),
+            saver,
             rooms: Rooms::default(),
             pictures: Pictures::new(http),
             folder, library, feed, youtube, pipe, deliver, desk,
@@ -103,6 +107,7 @@ impl Own {
         tokio::spawn(self.desk.clone().run(self.youtube.clone()));
         // what the last run didn't get done
         self.saver.next();
+        tokio::spawn(self.hold.clone().run());
         tokio::spawn(self.saver.clone().sweep());
         tokio::spawn(self.saver.kept.clone().run());
         self.feed.clone().run().await;
@@ -121,7 +126,10 @@ impl Own {
         if what == "/latest_version" { return Some(self.stream(&q, range).await); }
         let what = what.strip_prefix("/api/p/")?;
         if let Some(what) = what.strip_prefix("yt/") { return self.library_get(what, &q, range).await; }
+        if let Some(id) = what.strip_prefix("song/") { return Some(self.hold.send(id, asked(&q, "q"), range).await); }
         Some(match what {
+            "songs/held" => value((200, self.hold.held())),
+            "songs/ready" => value((200, self.hold.ready(asked(&q, "id"), asked(&q, "q")).await)),
             "health" => value((200, health())),
             "desk" => value((200, self.desk.said())),
             "auth/me" => value((200, json!({
@@ -141,13 +149,14 @@ impl Own {
     async fn library_get(self: &Arc<Self>, what: &str, q: &Asked, range: Option<&str>) -> Option<Answer> {
         if let Some(a) = self.rooms.get(what, q).await { return Some(value(a)); }
         if let Some(what) = what.strip_prefix("music/") {
+            if matches!(what, "front" | "explore" | "suggest" | "related" | "mixes") { return Some(value(self.music.shelves(what, q, &self.library).await)); }
             if what != "img" { return Some(value(self.music.answer(what, q).await)); }
             return Some(picture(self.music.picture(asked(q, "u")).await.ok_or(404), WEEK));
         }
         let kept = &self.saver.kept;
         Some(match what {
             "feed" => value((200, self.feed.page())),
-            "lib" => { let mut all = self.library.all(); all["rec"] = self.taste.switches(); value((200, all)) }
+            "lib" => { let mut all = if asked(q, "all") == "1" { self.library.whole() } else { self.library.all() }; all["rec"] = self.taste.switches(); value((200, all)) }
             "home" => value(self.taste.home(q).await),
             "shorts/next" => value(self.taste.next_shorts(q).await),
             "rec" => value(self.taste.said()),
@@ -157,6 +166,7 @@ impl Own {
             "export" => self.export(asked(q, "format"), None),
             "saved" => value((200, kept.all())),
             "saved/file" => match kept.file(asked(q, "id")) { Some((at, kind)) => sent(&at, kind, range).await, None => no(404, "Not kept on this computer") },
+            "saved/song" => match kept.song(asked(q, "id")) { Some((at, kind)) => sent(&at, kind, range).await, None => no(404, "Not kept on this computer") },
             "saved/avatar" => match kept.picture(asked(q, "id"), true) { Some(at) => sent(&at, "image/jpeg", None).await, None => plain(StatusCode::NOT_FOUND) },
             "dl" => value((200, self.saver.status(asked(q, "job")))),
             "dl/all" => value((200, self.saver.all())),
@@ -267,6 +277,11 @@ impl Own {
         if let Some(d) = what.strip_prefix("/api/p/").filter(|w| *w == "desk" || w.starts_with("desk/")) {
             return self.desk.post(d, &b, &self.youtube).await.map_or_else(|| no(404, "not found"), value);
         }
+        match what {
+            "/api/p/songs/ahead" => return value((200, self.hold.ahead(&b).await)),
+            "/api/p/songs/again" => return value((200, self.hold.again(str(&b["id"])))),
+            _ => {}
+        }
         let Some(what) = what.strip_prefix("/api/p/yt/") else { return no(404, "not found") };
         if let Some(a) = self.rooms.post(what, &b) { return value(a); }
         if let Some(a) = self.saver.told(what, &b) { return value(a); }
@@ -278,7 +293,7 @@ impl Own {
             "export" => { let lib = b["lib"].is_object().then(|| b["lib"].take()); return self.export(str(&b["format"]), lib); }
             "import" => self.import(b).await,
             "dl" => self.saver.start(&b),
-            "saved/del" => self.saver.kept.remove(str(&b["id"])),
+            "saved/del" => self.saver.kept.remove(str(&b["id"]), yes(&b["song"])),
             "shorts/sig" => self.taste.short(&b),
             "rec" => self.taste.switch(&b),
             "rec/sig" => self.taste.signal(&b),

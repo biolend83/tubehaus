@@ -1,4 +1,5 @@
-//! Lyrics from LRCLIB, which is free and open: at most three searches a song, and only once they are opened.
+//! A song's words: YouTube Music's own first, asked for by the video's id, so they can't be another song's; then LRCLIB,
+//! which is free and open (at most three searches a song). Only once they are opened.
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -7,7 +8,8 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 use super::titles::{clean, flat, searches};
-use crate::youtube::tree::{list, str};
+use crate::youtube::YouTube;
+use crate::youtube::tree::{all, first, list, num, str};
 
 const WHO: &str = "TubeHaus (https://github.com/biolend83/tubehaus)";
 
@@ -73,8 +75,43 @@ fn choose(found: &[Value], words: &str, len: i64) -> Option<Value> {
     Some(json!({ "synced": false, "lines": lines }))
 }
 
+/// More than a mark for "no singing here".
+fn sung(t: &str) -> bool { t.chars().any(|c| c != '♪' && !c.is_whitespace()) }
+
+/// The lines and their times in what YouTube Music's app is sent. A "♪" stays: it says where a pause begins.
+fn app_lines(d: &Value) -> Option<Value> {
+    let lines: Lines = list(first(d, "timedLyricsData")).iter().filter_map(|l| Some((num(&l["cueRange"]["startTimeMilliseconds"])?, str(&l["lyricLine"]).trim().to_owned()))).collect();
+    (lines.iter().filter(|l| sung(&l.1)).count() >= 2).then(|| json!({ "synced": true, "lines": lines, "youtube": true }))
+}
+
+/// The same words without times, as the web page is sent them.
+fn page_lines(d: &Value) -> Option<Value> {
+    let text: String = list(&first(d, "musicDescriptionShelfRenderer")["description"]["runs"]).iter().map(|r| str(&r["text"])).collect();
+    if text.trim().is_empty() { return None; }
+    let lines: Vec<(i64, &str)> = text.lines().map(|l| (0, l.trim())).collect();
+    Some(json!({ "synced": false, "lines": lines, "youtube": true }))
+}
+
+/// YouTube Music's own words for `video`. None: it has none, or isn't there in this country.
+async fn own(youtube: &YouTube, video: &str, hl: &str, gl: &str) -> Option<Value> {
+    let next = youtube.music("next", json!({ "videoId": video }), hl, gl).await?;
+    let tab = all(&next, "browseEndpoint").into_iter().find(|b| str(&b["browseId"]).starts_with("MPLY"))?;
+    let body = json!({ "browseId": tab["browseId"], "params": tab["params"] });
+    if let Some(l) = youtube.music_app("browse", body.clone(), hl, gl).await.as_ref().and_then(app_lines) { return Some(l); }
+    page_lines(&youtube.music("browse", body, hl, gl).await?)
+}
+
+/// {synced, lines, len, youtube}: timed words from either place, else plain ones. None: nobody answered.
+pub async fn find(youtube: &YouTube, http: &reqwest::Client, video: &str, title: &str, artist: &str, len: i64, hl: &str, gl: &str) -> Option<Value> {
+    let ours = own(youtube, video, hl, gl).await;
+    if ours.as_ref().is_some_and(|l| l["synced"] == true) { return ours; }
+    let theirs = lrclib(http, title, artist, len).await;
+    if theirs.as_ref().is_some_and(|l| l["synced"] == true) || ours.is_none() { return theirs; }
+    ours
+}
+
 /// {synced, lines, len}. `len` is the length of the recording the times are for. None: LRCLIB didn't answer.
-pub async fn find(http: &reqwest::Client, title: &str, artist: &str, len: i64) -> Option<Value> {
+async fn lrclib(http: &reqwest::Client, title: &str, artist: &str, len: i64) -> Option<Value> {
     for words in searches(title, artist).into_iter().take(3) {
         let q: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
         let r = http.get(format!("https://lrclib.net/api/search?q={q}")).header("User-Agent", WHO).timeout(Duration::from_secs(12)).send().await.ok()?;
@@ -104,6 +141,17 @@ mod tests {
         assert_eq!(choose(&found, "Palette IU", 240).unwrap()["lines"], json!([[9000, "hello"]]));
         assert_eq!(choose(&found, "Palette IU", 270).unwrap()["synced"], true);
         assert!(choose(&found, "Palette IU", 600).is_none() && choose(&found, "Other", 300).is_none());
+    }
+
+    #[test]
+    fn youtube_musics_own() {
+        let l = |ms: &str, t: &str| json!({ "lyricLine": t, "cueRange": { "startTimeMilliseconds": ms } });
+        let d = |all: Value| json!({ "a": [{ "timedLyricsModel": { "lyricsData": { "timedLyricsData": all } } }] });
+        assert_eq!(app_lines(&d(json!([l("0", "♪"), l("1200", " one "), l("3400", "two")]))).unwrap()["lines"], json!([[0, "♪"], [1200, "one"], [3400, "two"]]));
+        assert!(app_lines(&d(json!([l("0", "♪"), l("1200", "one")]))).is_none());
+        let p = json!({ "x": { "musicDescriptionShelfRenderer": { "description": { "runs": [{ "text": "a\r\nb" }] } } } });
+        assert_eq!(page_lines(&p).unwrap()["lines"], json!([[0, "a"], [0, "b"]]));
+        assert!(page_lines(&json!({})).is_none());
     }
 
     #[test]

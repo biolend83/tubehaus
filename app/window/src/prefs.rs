@@ -192,7 +192,7 @@ pub fn all(s: &Value, c: &Ctx) -> Vec<Def> {
     r.push(toggle("display", "miniDetails", "Title under the mini player", "Off: the video alone, its buttons on it when tapped"));
     r.push(choice("display", "sideTab", "Beside the video", vec![o(json!("next"), "Up next"), o(json!("comments"), "Comments")]));
     r.push(toggle_not("display", "noNeon", "Neon frame", "Lights running round the video playing, in its list"));
-    r.push(toggle_not("display", "hideMusicTab", "Music tab", "Music in the tabs"));
+    r.push(toggle("display", "openInMusic", "Open in music mode", "The app starts on music (Ctrl+Shift+M goes in and out)"));
     for (k, label) in RAIL_EXTRAS {
         r.push(in_list("display", "railExtra", k, true, t(label), t("Show in the side menu, below the tabs")));
     }
@@ -372,6 +372,8 @@ pub fn all(s: &Value, c: &Ctx) -> Vec<Def> {
     r.push(act("tray", "Keep running when the window is closed", "An icon by the clock; Quit in its menu closes TubeHaus"));
     r.push(act("news", "New video notifications", "While TubeHaus runs, a notification when a channel you follow uploads"));
     r.push(toggle("system", "onTop", "Always on top", "The TubeHaus window stays over the other windows"));
+    r.push(toggle_not("system", "bellOff", "Notification bell", "New videos from your subscriptions, on the bell beside the search box"));
+    r.push(toggle("system", "discordRpc", "Discord Rich Presence", "Shows what you watch or listen to in your Discord profile"));
     r.push(def("system", "folder", t("Folder for saved files"), c.desk["folder"].as_str().unwrap_or("").to_owned(), Kind::Item { action: "folder" }));
     r.push(group("system", "my-server-head", t("My server")));
     r.push(def("system", "my-server", t("My server"), if c.away.is_empty() { t("Use this app with a TubeHaus server of your own") } else if c.user.is_empty() { c.away.clone() } else { format!("{} · {}", c.away, c.user) }, Kind::Item { action: "my-server" }));

@@ -5,16 +5,17 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, Icon, IconButton, PillButton, Spinner, ShelfTitle } from "parts.slint";
+import { T, Icon, IconButton, PillButton, Spinner, Chip } from "parts.slint";
 
 export struct SongItem { id: string, title: string, line: string, cover: image, liked: bool, playing: bool, number: int }
 export struct CardItem { id: string, title: string, subtitle: string, art: image, kind: string, round: bool }
 export struct LyricLine { text: string, ms: int }
-// kind: "songs", "cards", "quick" (the grid of Quick picks), "searches", "text"
+// kind: "songs", "cards", "quick" (the grid of Quick picks), "searches", "words" (suggestions), "text"
+export struct PlaylistLink { id: string, title: string }
 export struct MusicSection { kind: string, title: string, note: string, start: int, count: int, actions: string }
 
 export global Music {
-    in-out property <string> page;        // "home", "search", "library", "album", "artist", "now"
+    in-out property <string> page;        // "home", "explore", "search", "library", "list", "album", "artist", "now"
     in-out property <string> greeting;
     in-out property <string> title;
     in-out property <string> subtitle;
@@ -54,11 +55,28 @@ export global Music {
     callback watch-video();
     callback retry();
     callback forget-search(string);
+    // music mode (musicmode.slint)
+    in-out property <string> waiting;          // why the song isn't playing yet
+    in-out property <string> lit;
+    in-out property <bool> can-back;
+    in-out property <bool> no-explore;
+    in-out property <[PlaylistLink]> lists;
+    in-out property <[string]> moods;
+    in-out property <int> mood-at: -1;
+    in-out property <[string]> words;
+    callback toggle-mode();
+    callback go(string);
+    callback back();
+    callback open-list(string);
+    callback typed(string);
+    callback pick-mood(int);
 }
 
 /** a song: cover, title, artist • album • length, the heart and ⋮ (MusicScreens.kt SongRow) */
 export component SongRow inherits Rectangle {
     in property <SongItem> s;
+    // without the heart and ⋮ (the queue)
+    in property <bool> bare;
     callback clicked();
     callback like();
     callback menu(length, length);
@@ -78,8 +96,8 @@ export component SongRow inherits Rectangle {
             Text { text: s.title; font-size: 15px; font-weight: 600; color: s.playing ? Theme.accent : Theme.on-surface; overflow: elide; }
             Text { text: s.line; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
         }
-        IconButton { y: 10px; d: s.liked ? Sym.favorite-fill : Sym.favorite; color: s.liked ? #FF0033 : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { root.like(); } }
-        mb := IconButton { y: 10px; d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
+        if !root.bare: IconButton { y: 10px; d: s.liked ? Sym.favorite-fill : Sym.favorite; color: s.liked ? #FF0033 : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { root.like(); } }
+        if !root.bare: IconButton { y: 10px; d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
     }
 }
 
@@ -171,7 +189,75 @@ component Sections inherits VerticalLayout {
                 }
             }
         }
+        if sec.kind == "words": VerticalLayout {
+            for q in Music.words: Rectangle {
+                height: 40px;
+                border-radius: 10px;
+                background: wta.has-hover ? Theme.hover : transparent;
+                wta := TouchArea { mouse-cursor: pointer; clicked => { Music.query = q; Music.search(q); } }
+                HorizontalLayout {
+                    padding-left: 12px; spacing: 14px;
+                    Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; y: 10px; }
+                    Text { text: q; font-size: 15px; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                }
+            }
+        }
         if sec.kind == "text": Text { text: sec.note; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; }
+    }
+}
+
+/** what is queued, or the lyrics running with the song */
+export component SidePanel inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        height: 44px;
+        Rectangle {
+            width: lt.preferred-width + 32px; height: 36px; border-radius: 18px;
+            background: Music.side == "lyrics" ? Theme.on-surface : Theme.surface-variant;
+            lt := Text { text: T.tr("Lyrics"); color: Music.side == "lyrics" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
+            TouchArea { mouse-cursor: pointer; clicked => { Music.side = "lyrics"; } }
+        }
+        Rectangle {
+            width: qt.preferred-width + 32px; height: 36px; border-radius: 18px;
+            background: Music.side == "queue" ? Theme.on-surface : Theme.surface-variant;
+            qt := Text { text: T.tr("Up next"); color: Music.side == "queue" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
+            TouchArea { mouse-cursor: pointer; clicked => { Music.side = "queue"; } }
+        }
+    }
+    if Music.side == "lyrics" && Music.lyrics.length == 0: Text {
+        text: Music.lyrics-note; color: Theme.on-surface-variant; font-size: 16px; wrap: word-wrap;
+    }
+    if Music.side == "lyrics" && Music.lyrics.length > 0: lyr := Flickable {
+        content-height: lcol.preferred-height;
+        // keeps the line being sung where Settings has it
+        property <int> at: Music.lyric-at;
+        init => { self.content-y = min(0, -(self.at * 52px) + self.height * Music.lyrics-at); }
+        changed at => { self.content-y = min(0, -(self.at * 52px) + self.height * Music.lyrics-at); }
+        animate content-y { duration: 300ms * Theme.motion; easing: ease-out; }
+        lcol := VerticalLayout {
+            padding-bottom: 300px;
+            for l[i] in Music.lyrics: Rectangle {
+                height: max(52px, lt2.preferred-height + 16px);
+                lt2 := Text {
+                    width: parent.width;
+                    text: l.text;
+                    wrap: word-wrap;
+                    font-size: 26px;
+                    font-weight: 800;
+                    color: i == Music.lyric-at ? Theme.on-surface : i < Music.lyric-at ? Theme.on-surface-variant.with-alpha(0.6) : Theme.on-surface-variant;
+                    animate color { duration: 200ms * Theme.motion; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { Music.seek-lyric(i); } }
+            }
+        }
+    }
+    if Music.side == "queue": Flickable {
+        content-height: qcol.preferred-height;
+        qcol := VerticalLayout {
+            for s[i] in Music.queue: SongRow { s: s; bare: true; clicked => { Music.play-queue(i); } }
+        }
     }
 }
 
@@ -205,59 +291,7 @@ component NowPlaying inherits Rectangle {
                 IconButton { d: Music.repeat == 2 ? Sym.repeat-one : Sym.repeat; color: Music.repeat > 0 ? Theme.accent : Theme.on-surface; tip: T.tr("Repeat"); clicked => { Music.cycle-repeat(); } }
             }
         }
-        if root.wide: VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 12px;
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                height: 44px;
-                Rectangle {
-                    width: lt.preferred-width + 32px; height: 36px; border-radius: 18px;
-                    background: Music.side == "lyrics" ? Theme.on-surface : Theme.surface-variant;
-                    lt := Text { text: T.tr("Lyrics"); color: Music.side == "lyrics" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
-                    TouchArea { mouse-cursor: pointer; clicked => { Music.side = "lyrics"; } }
-                }
-                Rectangle {
-                    width: qt.preferred-width + 32px; height: 36px; border-radius: 18px;
-                    background: Music.side == "queue" ? Theme.on-surface : Theme.surface-variant;
-                    qt := Text { text: T.tr("Up next"); color: Music.side == "queue" ? Theme.bg : Theme.on-surface; font-size: 14px; font-weight: 600; }
-                    TouchArea { mouse-cursor: pointer; clicked => { Music.side = "queue"; } }
-                }
-            }
-            if Music.side == "lyrics" && Music.lyrics.length == 0: Text {
-                text: Music.lyrics-note; color: Theme.on-surface-variant; font-size: 16px; wrap: word-wrap;
-            }
-            if Music.side == "lyrics" && Music.lyrics.length > 0: lyr := Flickable {
-                content-height: lcol.preferred-height;
-                // keeps the line being sung where Settings has it
-                property <int> at: Music.lyric-at;
-                changed at => { self.content-y = min(0, -(self.at * 52px) + self.height * Music.lyrics-at); }
-                animate content-y { duration: 300ms * Theme.motion; easing: ease-out; }
-                lcol := VerticalLayout {
-                    padding-bottom: 300px;
-                    for l[i] in Music.lyrics: Rectangle {
-                        height: max(52px, lt2.preferred-height + 16px);
-                        lt2 := Text {
-                            width: parent.width;
-                            text: l.text;
-                            wrap: word-wrap;
-                            font-size: 26px;
-                            font-weight: 800;
-                            color: i == Music.lyric-at ? Theme.on-surface : i < Music.lyric-at ? Theme.on-surface-variant.with-alpha(0.6) : Theme.on-surface-variant;
-                            animate color { duration: 200ms * Theme.motion; }
-                        }
-                        TouchArea { mouse-cursor: pointer; clicked => { Music.seek-lyric(i); } }
-                    }
-                }
-            }
-            if Music.side == "queue": Flickable {
-                content-height: qcol.preferred-height;
-                qcol := VerticalLayout {
-                    for s[i] in Music.queue: SongRow { s: s; clicked => { Music.play-queue(i); } like => { } menu(x, y) => { } }
-                }
-            }
-        }
+        if root.wide: SidePanel { horizontal-stretch: 1; }
     }
 }
 
@@ -282,6 +316,15 @@ export component MusicPage inherits Rectangle {
                 Text { text: T.tr("Music"); color: Theme.accent; font-weight: 800; font-size: 13px; letter-spacing: 0.4px; }
                 Text { text: Music.greeting; color: Theme.on-surface; font-weight: 800; font-size: 32px; }
             }
+            if Music.page == "home" && Music.moods.length > 0: Flickable {
+                height: 32px;
+                content-width: chips.preferred-width;
+                chips := HorizontalLayout {
+                    alignment: start; spacing: 8px;
+                    for name[i] in Music.moods: Chip { label: name; selected: Music.mood-at == i; clicked => { Music.pick-mood(i); } }
+                }
+            }
+            if Music.page == "explore": Text { text: T.tr("Explore"); font-size: 28px; font-weight: 800; color: Theme.on-surface; }
             if Music.page == "search": Rectangle {
                 height: 48px;
                 border-radius: 24px;
@@ -299,6 +342,7 @@ export component MusicPage inherits Rectangle {
                             vertical-alignment: center;
                             single-line: true;
                             accepted => { Music.search(self.text); }
+                            edited => { Music.typed(self.text); }
                             init => { self.focus(); }
                         }
                     }
@@ -306,7 +350,7 @@ export component MusicPage inherits Rectangle {
                 }
             }
             // an album's or an artist's head
-            if Music.page == "album" || Music.page == "artist": HorizontalLayout {
+            if Music.page == "album" || Music.page == "artist" || Music.page == "list": HorizontalLayout {
                 spacing: 28px;
                 Rectangle {
                     width: 220px; height: 220px; border-radius: Music.round-cover ? 110px : 12px; clip: true; background: Theme.surface-variant;
@@ -320,7 +364,7 @@ export component MusicPage inherits Rectangle {
                     HorizontalLayout {
                         alignment: start; spacing: 8px;
                         PillButton { label: Music.page == "artist" ? T.tr("Shuffle") : T.tr("Play"); d: Music.page == "artist" ? Sym.shuffle-fill : Sym.play-arrow-fill; filled: true; clicked => { Music.play-section(0, Music.page == "artist"); } }
-                        if Music.page == "album": PillButton { label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.play-section(0, true); } }
+                        if Music.page != "artist": PillButton { label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.play-section(0, true); } }
                         if Music.page == "artist": PillButton { label: T.tr("Radio"); d: Sym.explore; clicked => { Music.section-action(0, "radio"); } }
                     }
                 }
