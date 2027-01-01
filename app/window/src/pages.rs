@@ -1608,7 +1608,7 @@ impl Ui {
     pub(crate) fn pref_item(&mut self, a: &str) {
         match a {
             // as the Kotlin app: no question, then Done
-            "clear-music" => { let _ = engine::call_raw("clearMusic", json!({})); self.refresh_store(true); self.toast(&trs("Done")); }
+            "clear-music" => { self.music.heard.forget(); let _ = engine::call_raw("clearMusic", json!({})); self.refresh_store(true); self.toast(&trs("Done")); }
             "equalizer" => self.w.global::<crate::Tone>().set_open(true),
             "music-window" => self.music_open(None),
             "music-shortcut" => bg(crate::shortcut::make, |u, r| match r {

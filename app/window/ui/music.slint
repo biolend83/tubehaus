@@ -5,16 +5,19 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, Icon, IconButton, PillButton, TextButton, Spinner, Chip } from "parts.slint";
+import { T, Icon, IconButton, PillButton, TextButton, Spinner, Chip, Switch } from "parts.slint";
 
-export struct SongItem { id: string, title: string, line: string, length: string, cover: image, liked: bool, playing: bool, number: int }
+export struct SongItem { id: string, title: string, line: string, length: string, cover: image, liked: bool, playing: bool, number: int,
+    kept: int }   // on this computer: 0 no, 1 on its way, 2 yes
 export struct CardItem { id: string, title: string, subtitle: string, art: image, kind: string, round: bool }
 export struct LyricLine { text: string, ms: int }
 export struct PlaylistLink { id: string, title: string }
 
 // kind: "hello" (the greeting), "big" (a page's own title), "moods", "filters", "head" (an album's, an artist's or a
 // playlist's), "title" (a shelf's), "song", "quick" (songs four high), "cards" (a shelf that goes sideways), "grid" (one
-// row of cards, on a page full of them), "words" (one thing searched before), "text", "busy", "wrong", "gap"
+// row of cards, on a page full of them), "words" (one thing searched before), "text", "busy", "wrong", "gap",
+// "tools" (find in a list, sort it), "onward" (more comes when it is in sight), "doors" (the library's other pages),
+// "spans" and "numbers" (your listening), "bring", "bringlist", "bringgo" and "lost" (playlists from other apps)
 export struct MusicRow {
     kind: string, title: string, note: string,
     // the shelf it belongs to, and the first of its songs or cards among all those of the page
@@ -22,6 +25,8 @@ export struct MusicRow {
     song: SongItem, songs: [SongItem], cards: [CardItem],
     // the buttons at its end: "play", "shuffle", "more", "new"
     play: bool, shuffle: bool, more: bool, new: bool,
+    // a switch, and how far something is (0 to 1)
+    on: bool, far: float,
 }
 
 /** what the page shows, and what is pressed on it */
@@ -49,10 +54,28 @@ export global Music {
     in-out property <color> tint: #00000000;  // from that picture
     in-out property <bool> mine;              // a playlist of the person's own
     in-out property <bool> followed;
+    in-out property <bool> keepable;          // a public playlist: it can be made one of yours
+    in-out property <int> head-kept;          // all its songs on this computer: 0 no, 1 on their way, 2 yes
+    // a list of songs: what is looked for in it, how it is sorted, whether its songs can be pulled about
+    in-out property <string> list-find;
+    in-out property <string> sort-name;
+    in-out property <int> list-count;
+    in-out property <bool> can-pull;
+    in-out property <int> pull-from: -1;
+    in-out property <int> pull-to: -1;
+    callback list-typed();
+    callback sort-menu(length, length);
+    callback move-song(int, int);
+    callback onward();
+    callback pick-span(int);
+    // playlists from other apps
+    in-out property <string> bring-link;
+    in-out property <string> bring-note;      // at the side, while it goes on
+    callback bring(string, int);              // "read", "files", "take", "begin", "stop", "clear", "open"; which list
     // the moods over Home, what Search looks for
     in-out property <[string]> moods;
     in-out property <int> mood-at: -1;
-    in-out property <string> filter;          // "", "songs", "albums", "artists"
+    in-out property <string> filter;          // "", "songs", "videos", "albums", "artists", "playlists"
     // the search box
     in-out property <string> query;
     in-out property <int> focus-search;
@@ -96,7 +119,7 @@ export global Music {
     callback play(int);                       // a song of the page, by where it is among all its songs
     callback play-shelf(int, bool);           // all of a shelf; shuffled
     callback more-of(int);
-    callback head-action(string);             // "play", "shuffle", "radio", "follow"
+    callback head-action(string);             // "play", "shuffle", "radio", "follow", "keep", "offline"
     callback head-menu(length, length);
     callback open-card(CardItem);
     callback play-card(CardItem);
@@ -230,12 +253,15 @@ component Bars inherits Rectangle {
 export component SongRow inherits Rectangle {
     in property <SongItem> s;
     in property <bool> tight;
+    in property <string> note;      // a word before its length
+    in property <int> at: -1;       // its place in a list whose songs can be pulled about
     callback clicked();
     callback like();
     callback menu(length, length);
     property <bool> over: ta.has-hover || heart.over || dots.over;
     height: 60px;
     border-radius: 10px * Theme.corners;
+    opacity: at >= 0 && Music.pull-from == at ? 0.45 : 1;
     background: s.playing ? Theme.accent-soft : over ? Theme.hover : transparent;
     animate background { duration: 100ms * Theme.motion; }
     ta := TouchArea {
@@ -265,10 +291,76 @@ export component SongRow inherits Rectangle {
             Text { text: s.title; font-size: 15px * Theme.text-scale; font-weight: 600; color: s.playing ? Theme.accent : Theme.on-surface; overflow: elide; }
             Text { text: s.line; font-size: 13px * Theme.text-scale; color: Theme.on-surface-variant; overflow: elide; }
         }
+        if s.kept > 0: Rectangle { width: 20px; Icon { d: s.kept == 2 ? Sym.download-done : Sym.download; size: 16px; color: s.kept == 2 ? Theme.accent : Theme.on-surface-variant; } }
+        if root.note != "" && !root.tight: Text { text: root.note; font-size: 13px; color: Theme.on-surface-variant; vertical-alignment: center; }
         heart := Small { shown: root.over || s.liked; d: s.liked ? Sym.favorite-fill : Sym.favorite; color: s.liked ? Theme.red : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { root.like(); } }
         if !root.tight: Text { width: 44px; text: s.length; font-size: 13px; color: Theme.on-surface-variant; horizontal-alignment: right; vertical-alignment: center; }
         dots := Small { shown: root.over; d: Sym.more-vert-fill; color: Theme.on-surface-variant; tip: T.tr("More"); clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
+        if root.at >= 0: Rectangle {
+            width: 28px;
+            Icon { d: Sym.drag-handle; size: 20px; color: Theme.on-surface-variant; }
+            TouchArea {
+                mouse-cursor: ns-resize;
+                moved => {
+                    if self.pressed {
+                        Music.pull-from = root.at;
+                        Music.pull-to = clamp(root.at + round((self.mouse-y - self.pressed-y) / 60px), 0, Music.list-count - 1);
+                    }
+                }
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.up && Music.pull-from == root.at {
+                        if Music.pull-to >= 0 && Music.pull-to != root.at { Music.move-song(root.at, Music.pull-to); }
+                        Music.pull-from = -1; Music.pull-to = -1;
+                    }
+                    if e.kind == PointerEventKind.cancel { Music.pull-from = -1; Music.pull-to = -1; }
+                }
+            }
+        }
     }
+    if root.at >= 0 && Music.pull-to == root.at && Music.pull-from >= 0 && Music.pull-from != root.at: Rectangle { height: 2px; y: Music.pull-from > root.at ? 0px : parent.height - 2px; background: Theme.accent; }
+}
+
+/** a field to type in, with a word in it while it is empty */
+component Field inherits Rectangle {
+    in property <string> hint;
+    in property <string> d;
+    in-out property <string> text <=> input.text;
+    callback typed();
+    callback entered();
+    height: 40px;
+    border-radius: Theme.corners == 0 ? 0px : 20px;
+    background: Theme.surface-variant;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : transparent;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 4px; spacing: 10px;
+        Icon { d: root.d; size: 20px; y: 10px; color: Theme.on-surface-variant; }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if input.text == "": Text { x: 0; width: 100%; height: 100%; text: root.hint; color: Theme.on-surface-variant; font-size: 14px; vertical-alignment: center; overflow: elide; }
+            input := TextInput {
+                width: 100%; height: 100%;
+                font-size: 14px; color: Theme.on-surface; vertical-alignment: center; single-line: true;
+                selection-background-color: Theme.accent-soft;
+                edited => { root.typed(); }
+                accepted => { root.entered(); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape { self.text = ""; root.typed(); self.clear-focus(); return accept; }
+                    reject
+                }
+            }
+        }
+        if input.text != "": IconButton { y: 2px; size: 36px; icon-size: 18px; d: Sym.close; tip: T.tr("Clear"); clicked => { input.text = ""; root.typed(); input.focus(); } }
+    }
+}
+
+/** how far something is */
+component Far inherits Rectangle {
+    in property <float> far;
+    height: 4px; border-radius: 2px; clip: true;
+    background: Theme.on-surface.with-alpha(0.18);
+    Rectangle { x: 0; width: parent.width * clamp(root.far, 0, 1); background: Theme.accent; animate width { duration: 250ms * Theme.motion; } }
 }
 
 /** a button at a row's end, only there while the mouse is on the row */
@@ -387,6 +479,13 @@ component Head inherits Rectangle {
                 if !root.artist: PillButton { h: 40px; label: T.tr("Shuffle"); d: Sym.shuffle-fill; clicked => { Music.head-action("shuffle"); } }
                 if root.artist || !Music.mine: PillButton { h: 40px; label: T.tr("Radio"); d: Sym.sparkle; clicked => { Music.head-action("radio"); } }
                 if root.artist && root.wide: PillButton { h: 40px; label: Music.followed ? T.tr("Subscribed") : T.tr("Subscribe"); d: Music.followed ? Sym.check : Sym.add; clicked => { Music.head-action("follow"); } }
+                if Music.keepable: PillButton { h: 40px; label: root.wide ? T.tr("Save to library") : ""; d: Sym.library-add; clicked => { Music.head-action("keep"); } }
+                if !root.artist: IconButton {
+                    d: Music.head-kept == 2 ? Sym.download-done : Sym.download;
+                    color: Music.head-kept > 0 ? Theme.accent : Theme.on-surface;
+                    tip: Music.head-kept == 2 ? T.tr("Remove from this computer") : T.tr("Save on this computer");
+                    clicked => { Music.head-action("offline"); }
+                }
                 dots := IconButton { d: Sym.more-vert-fill; tip: T.tr("More"); clicked => { Music.head-menu(dots.absolute-position.x, dots.absolute-position.y + dots.height); } }
             }
         }
@@ -436,12 +535,104 @@ component PageRow inherits VerticalLayout {
         }
     }
     if r.kind == "filters": HorizontalLayout {
-        padding-left: root.side; padding-right: root.side; padding-top: 16px; padding-bottom: 8px; spacing: 8px; alignment: start;
+        padding-left: root.side; padding-right: root.side; padding-top: 16px; padding-bottom: 8px;
+        Sideways {
+        height: 40px; content: kinds.preferred-width; step: 120px; arrows-y: 20px;
+        kinds := HorizontalLayout {
+        x: 0; width: self.preferred-width; alignment: start; spacing: 8px;
         Chip { label: T.tr("All"); selected: Music.filter == ""; clicked => { Music.pick-filter(""); } }
         Chip { label: T.tr("Songs"); selected: Music.filter == "songs"; clicked => { Music.pick-filter("songs"); } }
+        Chip { label: T.tr("Videos"); selected: Music.filter == "videos"; clicked => { Music.pick-filter("videos"); } }
         Chip { label: T.tr("Albums"); selected: Music.filter == "albums"; clicked => { Music.pick-filter("albums"); } }
         Chip { label: T.tr("Artists"); selected: Music.filter == "artists"; clicked => { Music.pick-filter("artists"); } }
+        Chip { label: T.tr("Playlists"); selected: Music.filter == "playlists"; clicked => { Music.pick-filter("playlists"); } }
+        }
+        }
     }
+    if r.kind == "tools": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-bottom: 12px; spacing: 8px;
+        Field { horizontal-stretch: 1; max-width: 420px; d: Sym.search; hint: T.tr("Find in this list"); text <=> Music.list-find; typed => { Music.list-typed(); } }
+        Rectangle { horizontal-stretch: 1; }
+        sort := PillButton { h: 40px; label: Music.sort-name; d: Sym.swap-vert; clicked => { Music.sort-menu(sort.absolute-position.x, sort.absolute-position.y + sort.height + 4px); } }
+    }
+    if r.kind == "doors": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-bottom: 8px;
+        Sideways {
+            height: 40px; content: doors.preferred-width; step: 160px; arrows-y: 20px;
+            doors := HorizontalLayout {
+                x: 0; width: self.preferred-width; alignment: start; spacing: 8px;
+                Chip { d: Sym.link; label: T.tr("Bring in playlists"); clicked => { Music.go("bring"); } }
+                Chip { d: Sym.bar-chart; label: T.tr("Your listening"); clicked => { Music.go("stats"); } }
+                Chip { d: Sym.favorite; label: T.tr("Liked songs"); clicked => { Music.go("liked"); } }
+                Chip { d: Sym.download-done; label: T.tr("Saved songs"); clicked => { Music.go("saved"); } }
+            }
+        }
+    }
+    if r.kind == "spans": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-bottom: 16px; spacing: 8px; alignment: start;
+        Chip { label: T.tr("Last 4 weeks"); selected: r.at == 0; clicked => { Music.pick-span(0); } }
+        Chip { label: T.tr("Last year"); selected: r.at == 1; clicked => { Music.pick-span(1); } }
+        Chip { label: T.tr("All time"); selected: r.at == 2; clicked => { Music.pick-span(2); } }
+    }
+    if r.kind == "numbers": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-bottom: 8px; spacing: 12px;
+        for c in r.cards: Rectangle {
+            horizontal-stretch: 1; height: 96px;
+            border-radius: 12px * Theme.corners; background: Theme.surface-variant;
+            VerticalLayout {
+                padding: 14px; spacing: 2px; alignment: center;
+                Text { text: c.title; font-size: 28px * Theme.text-scale; font-weight: 800; color: Theme.on-surface; overflow: elide; }
+                Text { text: c.subtitle; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
+            }
+        }
+    }
+    if r.kind == "bring": VerticalLayout {
+        padding-left: root.side; padding-right: root.side; padding-bottom: 16px; spacing: 12px;
+        Text { text: T.tr("Paste the link of a public playlist from Spotify, Apple Music, Deezer or YouTube Music"); font-size: 15px; color: Theme.on-surface-variant; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 8px;
+            Field { horizontal-stretch: 1; d: Sym.link; hint: "https://open.spotify.com/playlist/…"; text <=> Music.bring-link; entered => { Music.bring("read", 0); } }
+            PillButton { h: 40px; label: T.tr("Read"); filled: true; enabled: !r.on && Music.bring-link != ""; clicked => { Music.bring("read", 0); } }
+        }
+        if r.on: Rectangle { height: 40px; Spinner { } }
+        if r.note != "": Text { text: r.note; font-size: 14px; color: Theme.red; wrap: word-wrap; }
+        Text { text: T.tr("Or open a file: what Spotify sends when you ask for your data, or a table from Exportify, TuneMyMusic or Soundiiz. Private playlists and Liked songs come that way"); font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap; }
+        HorizontalLayout { alignment: start; PillButton { h: 40px; label: T.tr("Open files"); d: Sym.library-add; clicked => { Music.bring("files", 0); } } }
+    }
+    if r.kind == "bringlist": HorizontalLayout {
+        padding-left: root.side; padding-right: root.side; padding-bottom: 8px;
+        Rectangle {
+            height: 76px; border-radius: 12px * Theme.corners; background: Theme.surface-variant;
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 16px; spacing: 16px;
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1; spacing: 4px;
+                    Text { text: r.title; font-size: 15px; font-weight: 600; color: Theme.on-surface; overflow: elide; }
+                    Text { text: r.note; font-size: 13px; color: Theme.on-surface-variant; overflow: elide; }
+                    if r.on && !r.new && r.far > 0: Far { far: r.far; }
+                }
+                if r.new && r.more: VerticalLayout { alignment: center; PillButton { label: T.tr("Open"); d: Sym.check; clicked => { Music.bring("open", r.at); } } }
+                if !r.new: VerticalLayout { alignment: center; Switch { checked: r.on; enabled: !r.shuffle || !r.on; toggled => { Music.bring("take", r.at); } } }
+            }
+        }
+    }
+    if r.kind == "bringgo": VerticalLayout {
+        padding-left: root.side; padding-right: root.side; padding-top: 8px; padding-bottom: 8px; spacing: 12px;
+        if r.on: Far { far: r.far; }
+        HorizontalLayout {
+            spacing: 8px;
+            if r.play && !r.on: PillButton { h: 40px; label: T.tr("Bring in"); d: Sym.check; filled: true; clicked => { Music.bring("begin", 0); } }
+            if r.on: PillButton { h: 40px; label: T.tr("Pause"); d: Sym.pause-fill; clicked => { Music.bring("stop", 0); } }
+            PillButton { h: 40px; label: T.tr("Clear"); d: Sym.close; clicked => { Music.bring("clear", 0); } }
+            Text { text: r.title; horizontal-stretch: 1; font-size: 14px; color: Theme.on-surface-variant; vertical-alignment: center; overflow: elide; }
+        }
+        if r.on: Text { text: T.tr("Each song is looked for on YouTube, which takes a while. Music plays on meanwhile, and it goes on after a restart"); font-size: 13px; color: Theme.on-surface-variant; wrap: word-wrap; }
+    }
+    if r.kind == "lost": HorizontalLayout {
+        padding-left: root.side - 8px; padding-right: root.side - 8px;
+        WordRow { text: r.title; }
+    }
+    if r.kind == "onward": Rectangle { height: 96px; init => { Music.onward(); } Spinner { } }
     if r.kind == "title": HorizontalLayout {
         padding-left: root.side; padding-right: root.side; padding-top: 20px; padding-bottom: 8px; spacing: 8px;
         VerticalLayout {
@@ -458,6 +649,8 @@ component PageRow inherits VerticalLayout {
         padding-left: root.side - 8px; padding-right: root.side - 8px;
         SongRow {
             s: r.song;
+            note: r.note;
+            at: Music.can-pull ? r.at : -1;
             tight: root.inner < 480px;
             clicked => { Music.play(r.at); }
             like => { Music.like(r.at); }

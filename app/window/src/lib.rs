@@ -8,6 +8,7 @@ slint::include_modules!();
 
 mod awake;
 mod bridge;
+mod carry;
 mod conductor;
 mod discord;
 pub mod engine;
@@ -15,13 +16,16 @@ mod extra;
 mod frame;
 #[cfg(feature = "player")]
 mod gpu;
+mod heard;
 mod icons;
 mod keep;
+mod listing;
 mod menu;
 mod models;
 mod more;
 mod music;
 mod musicwin;
+mod offline;
 mod pages;
 mod player;
 mod playing;
@@ -378,7 +382,7 @@ impl Ui {
         let old_lang = self.settings["lang"].clone();
         if let Ok(s) = engine::call_raw("settings", json!({})) { self.settings = s; }
         if let Ok(l) = engine::call_raw("lib", json!({})) { self.lib = l; }
-        if let Ok(m) = engine::call_raw("music", json!({})) { self.music_data = m; }
+        if let Ok(m) = engine::call_raw("music", json!({})) { self.music_data = m; self.music_ids(); }
         self.apply_settings();
         self.fill_guide();
         let other_words = old_lang != self.settings["lang"];
@@ -809,6 +813,9 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
         playing: Default::default(),
     };
     UI.with(|c| *c.borrow_mut() = Some(ui));
+    // what was being brought in, or saved, when it was closed
+    carry::go_on();
+    offline::go_on();
 
     wire(&w);
     with(|u| musicwin::wire(&u.music.w));

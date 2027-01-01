@@ -32,6 +32,8 @@ enum Menu {
     Head,
     Window,
     Sleep,
+    /// how a list is sorted
+    Sort,
     /// the artists that aren't played
     Blocked,
 }
@@ -206,6 +208,7 @@ impl Ui {
     /// Five times a second.
     pub(crate) fn music_tick(&mut self) {
         self.tone_tick(false);
+        self.bring_glance(false);
         if self.music.win.toast_until.is_some_and(|t| Instant::now() > t) { self.hush(); }
         if !self.music_shown() { return; }
         let win = self.music.w.window();
@@ -263,7 +266,7 @@ impl Ui {
     }
 
     /// The same with a button.
-    fn say_do(&mut self, text: &str, label: &str, f: impl FnOnce(&mut Ui) + 'static) {
+    pub(crate) fn say_do(&mut self, text: &str, label: &str, f: impl FnOnce(&mut Ui) + 'static) {
         self.say(text);
         if !self.music_shown() { return; }
         self.music.win.undo = Some(Box::new(f));
@@ -339,10 +342,9 @@ impl Ui {
 
     // ------------------------------------------------------------------ playlists
     /// A playlist with these in it.
-    fn make_list(&mut self, title: String, songs: Vec<Song>) {
+    pub(crate) fn make_list(&mut self, title: String, songs: Vec<Song>) {
         bg(move || {
-            let videos: Vec<Video> = songs.iter().map(Song::video).collect();
-            (engine::call_raw("newMusicList", json!({ "title": title, "videos": videos })), title, videos.is_empty())
+            (engine::call_raw("newMusicList", json!({ "title": title, "songs": songs })), title, songs.is_empty())
         }, |u, (r, title, empty)| match r {
             Ok(id) => {
                 u.refresh_store(true);
@@ -362,8 +364,7 @@ impl Ui {
         let name = self.local_title(&list);
         if new.is_empty() { self.say(&trs("Already in {name}").replace("{name}", &name)); return; }
         bg(move || {
-            for s in &new { engine::call_raw("setInList", json!({ "list": list, "video": s.video(), "on": true }))?; }
-            Ok::<_, engine::EngineError>(list)
+            engine::call_raw("putSongs", json!({ "id": list, "songs": new })).map(|_| list)
         }, move |u, r| {
             u.refresh_store(true);
             u.music_store_changed();
@@ -424,12 +425,19 @@ impl Ui {
         i.push(opt("add", &trs("Save to playlist"), "library-add"));
         if !s.album_id.is_empty() { i.push(opt("album", &trs("Go to album"), "album")); }
         if !s.artist_id.is_empty() { i.push(opt("artist", &trs("Go to artist"), "person")); }
+        i.push(match self.kept_here(&s.id) {
+            2 => opt("unsave", &trs("Remove from this computer"), "download-done"),
+            1 => opt("unsave", &trs("Stop saving"), "close"),
+            _ => opt("save", &trs("Save on this computer"), "download"),
+        });
         i.push(opt("video", &trs("Watch video"), "music-video"));
         i.push(opt("share", &trs("Copy link"), "share"));
         match at {
             At::Page(n) => if let Some((Page::Mine(_), _)) = self.music.stack.last() {
-                if n > 0 { i.push(opt("up", &trs("Move up"), "keyboard-arrow-up")); }
-                if n + 1 < self.music.songs.len() { i.push(opt("down", &trs("Move down"), "keyboard-arrow-down")); }
+                if self.music.w.global::<Music>().get_can_pull() {
+                    if n > 0 { i.push(opt("top", &trs("Move to the top"), "keyboard-arrow-up")); }
+                    if n + 1 < self.music.songs.len() { i.push(opt("end", &trs("Move to the end"), "keyboard-arrow-down")); }
+                }
                 i.push(opt("out", &trs("Remove from playlist"), "delete"));
             },
             At::Queue(_) => i.push(opt("drop", &trs("Remove from queue"), "close")),
@@ -455,12 +463,11 @@ impl Ui {
             "artist" => self.music_go(Page::Artist(s.artist_id)),
             "video" => self.watch_video_of(s),
             "share" => self.share("song", &s.id),
-            "up" | "down" | "out" => {
-                let (Some((Page::Mine(list), _)), At::Page(n)) = (self.music.stack.last().cloned(), at) else { return };
-                let r = if k == "out" { engine::call_raw("setInList", json!({ "list": list, "video": s.video(), "on": false })) }
-                    else { engine::call_raw("movePlaylistItem", json!({ "id": list, "from": n, "to": if k == "up" { n.saturating_sub(1) } else { n + 1 } })) };
-                match r { Ok(_) => { self.refresh_store(true); self.music_store_changed(); } Err(e) => self.say(&trs(&e.text)) }
-            }
+            "save" => self.save_songs(vec![s], true),
+            "unsave" => self.save_songs(vec![s], false),
+            "top" => if let At::Page(n) = at { self.move_song(n, 0); },
+            "end" => if let At::Page(n) = at { self.move_song(n, self.music.whole.len().saturating_sub(1)); },
+            "out" => if let Some((Page::Mine(list), _)) = self.music.stack.last().cloned() { self.take_out(list, s); },
             "drop" => if let At::Queue(i) = at { if self.music.queue.get(i).is_some_and(|q| q.id == s.id) { self.queue_drop(i); } },
             "sleep" => { let (x, y) = self.menu_at(); self.sleep_menu(x, y); }
             "small" => self.music_small(true),
@@ -485,16 +492,20 @@ impl Ui {
         let mut i = vec![opt("play", &trs("Play"), "play-arrow"), opt("shuffle", &trs("Shuffle"), "shuffle"), opt("next", &trs("Play next"), "queue-music"), opt("queue", &trs("Add to queue"), "playlist-play")];
         match c.kind.as_str() {
             "local" => {
+                i.push(opt("save", &trs("Save on this computer"), "download"));
                 i.push(opt("rename", &trs("Rename"), "edit"));
                 i.push(opt("delete", &trs("Delete playlist"), "delete"));
             }
-            "mix" => {}
+            "mix" | "own" => { i.push(opt("keep", &trs("Save as a playlist"), "library-add")); i.push(opt("save", &trs("Save on this computer"), "download")); }
+            "words" => i.clear(),
             kind => {
+                if kind == "playlist" { i.push(opt("keep", &trs("Save to library"), "library-add")); }
+                if kind != "artist" { i.push(opt("save", &trs("Save on this computer"), "download")); }
                 i.push(opt("share", &trs("Copy link"), "share"));
                 if kind == "artist" { i.push(opt("block", &trs("Don't play this artist"), "close")); }
             }
         }
-        self.music_menu(Menu::Card(c), i, x, y);
+        if !i.is_empty() { self.music_menu(Menu::Card(c), i, x, y); }
     }
 
     fn card_chose(&mut self, c: Card, k: &str) {
@@ -503,6 +514,8 @@ impl Ui {
             "shuffle" => self.play_card(c, "shuffle"),
             "next" => self.play_card(c, "next"),
             "queue" => self.play_card(c, "queue"),
+            "save" => self.play_card(c, "save"),
+            "keep" => self.play_card(c, "keep"),
             "rename" => self.ask_rename(c.id, &c.title),
             "delete" => self.ask_delete(c.id, &c.title),
             "share" => self.share(&c.kind, &c.id),
@@ -517,8 +530,9 @@ impl Ui {
     fn head_menu(&mut self, x: f32, y: f32) {
         let (id, page) = (self.music.head.0.clone(), self.music.stack.last().map(|p| p.0.clone()));
         let mut i = vec![opt("next", &trs("Play next"), "queue-music"), opt("queue", &trs("Add to queue"), "playlist-play"), opt("add", &trs("Save to playlist"), "library-add")];
+        if matches!(page, Some(Page::Mine(_) | Page::List { .. } | Page::Liked | Page::Saved | Page::Heard | Page::Own(_) | Page::Album(_))) { i.push(opt("write", &trs("Save as a file"), "download")); }
         match page {
-            Some(Page::Mine(_)) => { i.push(opt("rename", &trs("Rename"), "edit")); i.push(opt("delete", &trs("Delete playlist"), "delete")); }
+            Some(Page::Mine(_)) => { i.push(opt("doubles", &trs("Remove duplicates"), "remove")); i.push(opt("rename", &trs("Rename"), "edit")); i.push(opt("delete", &trs("Delete playlist"), "delete")); }
             Some(Page::Artist(_)) => { i.push(opt("share", &trs("Copy link"), "share")); i.push(opt("block", &trs("Don't play this artist"), "close")); }
             _ if !id.is_empty() => i.push(opt("share", &trs("Copy link"), "share")),
             _ => {}
@@ -533,6 +547,8 @@ impl Ui {
             "next" => { let s = self.head_songs(); self.queue_in(s, true); }
             "queue" => { let s = self.head_songs(); self.queue_in(s, false); }
             "add" => { let (s, (x, y)) = (self.head_songs(), self.menu_at()); self.add_menu(s, x, y); }
+            "write" => self.write_list(),
+            "doubles" => self.remove_doubles(id),
             "rename" => self.ask_rename(id, &name),
             "delete" => self.ask_delete(id, &name),
             "share" => self.share(match page { Some(Page::Artist(_)) => "artist", Some(Page::List { .. }) => "playlist", _ => "album" }, &id),
@@ -598,6 +614,7 @@ impl Ui {
             Menu::Card(c) => self.card_chose(c, k),
             Menu::Head => self.head_chose(k),
             Menu::Window => self.window_chose(k),
+            Menu::Sort => self.sort_list(k),
             Menu::Sleep => self.sleep_at(match k {
                 "song" => Sleep::Song,
                 n => n.parse().ok().map_or(Sleep::Off, |n: u64| Sleep::At(Instant::now() + Duration::from_secs(n * 60))),
@@ -655,6 +672,9 @@ pub(crate) fn wire(w: &MusicWindow) {
             "explore" => u.music_go(Page::Explore),
             "library" => u.music_go(Page::Library),
             "liked" => u.music_go(Page::Liked),
+            "saved" => u.music_go(Page::Saved),
+            "stats" => u.music_go(Page::Stats),
+            "bring" => u.music_go(Page::Bring),
             _ => { u.music.w.global::<Music>().set_query("".into()); u.music_go(Page::Home) }
         })
     });
@@ -687,6 +707,12 @@ pub(crate) fn wire(w: &MusicWindow) {
         let (s, at) = if i < 0 { (u.music.now.clone(), At::Now) } else { (u.music.songs.get(i as usize).cloned(), At::Page(i as usize)) };
         if let Some(s) = s { u.song_menu(s, at, x, y); }
     }));
+    m.on_onward(|| with(|u| u.music_onward()));
+    m.on_list_typed(|| with(|u| u.show_list()));
+    m.on_sort_menu(|x, y| with(move |u| { let i = u.sort_menu(); u.music_menu(Menu::Sort, i, x, y); }));
+    m.on_move_song(|from, to| with(move |u| u.move_song(from.max(0) as usize, to.max(0) as usize)));
+    m.on_pick_span(|i| with(move |u| u.pick_span(i)));
+    m.on_bring(|a, i| { let a = a.to_string(); with(move |u| u.bring(&a, i.max(0) as usize)) });
     m.on_new_list(|| with(|u| u.music_ask(Question::NewList(vec![]), "New playlist", "", Some(""), "Create", false)));
     m.on_play_queue(|i| with(move |u| u.song(i.max(0) as usize, crate::steady::How::Chosen)));
     m.on_queue_drop(|i| with(move |u| u.queue_drop(i.max(0) as usize)));

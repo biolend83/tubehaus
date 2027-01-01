@@ -15,7 +15,7 @@ use crate::youtube::{Asked, asked};
 
 const HOUR: Duration = Duration::from_secs(3600);
 /// A search narrowed to people's playlists.
-const PLAYLISTS: &str = "EgeKAQQoAEABahAQEBAQBRAJEAoQBBAVEA4QEQ==";
+pub(super) const PLAYLISTS: &str = "EgeKAQQoAEABahAQEBAQBRAJEAoQBBAVEA4QEQ==";
 /// The moods offered where YouTube Music's own aren't.
 const MOODS: [&str; 4] = ["Chill", "Focus", "Workout", "Party"];
 

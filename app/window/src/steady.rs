@@ -48,7 +48,7 @@ struct Fade { began: Instant, ms: f64, flat: bool }
 
 /// What was heard of a song and isn't counted yet.
 #[derive(Default)]
-struct Count { started: bool, pending_ms: i64, last: i64 }
+struct Count { started: bool, pending_ms: i64, last: i64, heard_ms: i64, played: bool }
 
 /// More songs are being looked for, as the queue is through.
 #[derive(Default)]
@@ -613,12 +613,19 @@ impl Ui {
         let Some(s) = self.music.now.clone() else { return };
         if !std::mem::replace(&mut self.steady.count.started, true) {
             // (only what really plays is there to listen to again)
+            let s = s.clone();
             engine::later(move || {
                 let _ = engine::call_raw("rememberSong", json!({ "song": s.meta() }));
                 let _ = engine::call_raw("addWatch", json!({ "video": s.video(), "sec": 0, "music": true, "started": true }));
             });
         }
         self.streak(ms);
+        let c = &mut self.steady.count;
+        c.heard_ms += ms;
+        if !c.played && crate::heard::enough(c.heard_ms, s.length_sec * 1000) {
+            c.played = true;
+            if !crate::keep::quiet() { self.music.heard.add(&s, crate::heard::today()); }
+        }
         self.steady.count.pending_ms += ms;
         if self.steady.count.pending_ms >= 30_000 { self.count_song(); self.check_reminders(true); }
     }

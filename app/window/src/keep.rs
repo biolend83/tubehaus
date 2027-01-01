@@ -46,6 +46,9 @@ pub fn open(data: &Path, before: &Path) {
 /// The first start of this app.
 pub fn is_new() -> bool { kept().new }
 
+/// A file of its own beside window.json.
+pub(crate) fn beside(name: &str) -> PathBuf { kept().at.with_file_name(name) }
+
 /// Whole or not at all: beside it first, then in its place.
 pub(crate) fn write(at: &Path, b: &[u8]) -> std::io::Result<()> {
     use std::io::Write;

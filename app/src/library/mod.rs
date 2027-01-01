@@ -5,7 +5,7 @@ pub mod bring;
 pub mod feed;
 pub mod out;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -89,6 +89,11 @@ pub fn meta(v: &Value) -> Option<Value> {
     for k in ["title", "author", "authorId"] { out[k] = text(&v[k], 300).into(); }
     for k in ["len", "published", "views"] { out[k] = whole(&v[k]).into(); }
     if yes(&v["live"]) { out["live"] = true.into(); }
+    // (a song of a playlist: its album and that album's picture)
+    for k in ["album", "albumId", "art"] {
+        let t = text(&v[k], 500);
+        if !t.is_empty() && (k != "art" || t.starts_with("https://")) { out[k] = t.into(); }
+    }
     Some(out)
 }
 
@@ -329,7 +334,7 @@ impl Library {
     /// A change the page asks for. None: not one of the library's.
     pub fn post(&self, what: &str, b: &Value) -> Option<Done> {
         const KNOWN: &[&str] = &[
-            "mstate", "pos", "sub", "groups", "subs/import", "list", "pl/new", "pl/del", "pl/move", "pl/rename", "hist/del", "block", "hide", "pos/del", "watched",
+            "mstate", "pos", "sub", "groups", "subs/import", "list", "pl/new", "pl/add", "pl/order", "pl/del", "pl/move", "pl/rename", "hist/del", "block", "hide", "pos/del", "watched",
         ];
         if !KNOWN.contains(&what) { return None; }
         let mut d = self.state();
@@ -431,6 +436,29 @@ fn apply(d: &mut State, what: &str, b: &Value) -> Done {
             res["id"] = id.clone().into();
             res["playlist"] = summary(&p);
             all.insert(id, p);
+        }
+        // many at once, each of them once: {id, items, at: where to, or at the end}
+        "pl/add" => {
+            let Some(p) = map_of(d, "playlists").get_mut(id) else { return Done::no(404, "Playlist not found") };
+            let Some(o) = p.as_object_mut() else { return Done::no(404, "Playlist not found") };
+            let l = list_of(o, "items");
+            let mut had: HashSet<String> = l.iter().map(|x| str(&x["id"]).to_owned()).collect();
+            let new: Vec<Value> = list(&b["items"]).iter().filter_map(meta).filter(|x| had.insert(str(&x["id"]).to_owned())).take(LONG.saturating_sub(l.len())).collect();
+            res["added"] = new.len().into();
+            let to = b["at"].as_u64().map_or(l.len(), |n| (n as usize).min(l.len()));
+            l.splice(to..to, new);
+            p["updated"] = at.into();
+            res["playlist"] = summary(p);
+        }
+        // the whole of it in the order of `ids`; what isn't among them is taken out
+        "pl/order" => {
+            let Some(p) = map_of(d, "playlists").get_mut(id) else { return Done::no(404, "Playlist not found") };
+            let Some(o) = p.as_object_mut() else { return Done::no(404, "Playlist not found") };
+            let l = list_of(o, "items");
+            let mut have: HashMap<String, Value> = std::mem::take(l).into_iter().map(|x| (str(&x["id"]).to_owned(), x)).collect();
+            l.extend(list(&b["ids"]).iter().filter_map(|i| have.remove(str(i))));
+            p["updated"] = at.into();
+            res["playlist"] = summary(p);
         }
         "pl/del" => { map_of(d, "playlists").shift_remove(id); }
         "pl/move" => {
@@ -602,6 +630,11 @@ mod tests {
         assert_eq!(s["playlist"]["ids"], json!([A, B]));
         assert_eq!(ok(&mut d, "pl/move", json!({ "id": id, "from": 1, "to": 0 }))["playlist"]["ids"], json!([B, A]));
         assert_eq!(apply(&mut d, "pl/move", &json!({ "id": id, "from": 0, "to": 2 })).status, 400);
+        let c = "ccccccccccc";
+        let s = ok(&mut d, "pl/add", json!({ "id": id, "at": 1, "items": [{ "id": A }, { "id": c, "album": "Al", "art": "http://x" }, { "id": "bad" }] }));
+        assert_eq!((&s["added"], &s["playlist"]["ids"]), (&json!(1), &json!([B, c, A])));
+        assert_eq!((&d["playlists"][&id]["items"][1]["album"], &d["playlists"][&id]["items"][1]["art"]), (&json!("Al"), &Value::Null));
+        assert_eq!(ok(&mut d, "pl/order", json!({ "id": id, "ids": [A, B, "bad", A] }))["playlist"]["ids"], json!([A, B]));
         assert_eq!(ok(&mut d, "pl/rename", json!({ "id": id, "title": "Ours" }))["playlist"]["title"], "Ours");
         ok(&mut d, "list", json!({ "list": id, "on": false, "video": { "id": B } }));
         assert_eq!(list(&d["playlists"][&id]["items"]).len(), 1);

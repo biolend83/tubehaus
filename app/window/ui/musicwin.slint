@@ -55,6 +55,7 @@ component Side inherits Rectangle {
         SideItem { thin: root.thin; d: on ? Sym.video-library-fill : Sym.video-library; label: T.tr("Library"); on: Music.lit == "library"; clicked => { Music.go("library"); } }
         Rectangle { height: 17px; Rectangle { height: 1px; background: Theme.outline; } }
         SideItem { thin: root.thin; d: Sym.add; label: T.tr("New playlist"); clicked => { Music.new-list(); } }
+        if Music.bring-note != "": SideItem { thin: root.thin; d: Sym.link; label: Music.bring-note; on: Music.lit == "bring"; clicked => { Music.go("bring"); } }
         Flickable {
             vertical-stretch: 1;
             min-height: 0px;
@@ -105,7 +106,7 @@ component SearchField inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
             clip: true;
-            if input.text == "": Text { x: 0; width: 100%; height: 100%; text: T.tr("Songs, albums, artists"); color: Theme.on-surface-variant; font-size: 15px; vertical-alignment: center; overflow: elide; }
+            if input.text == "": Text { x: 0; width: 100%; height: 100%; text: T.tr("Songs, albums, artists, or a link"); color: Theme.on-surface-variant; font-size: 15px; vertical-alignment: center; overflow: elide; }
             input := TextInput {
                 width: 100%; height: 100%;
                 text <=> Music.query;

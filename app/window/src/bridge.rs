@@ -646,6 +646,40 @@ fn radio(id: &str) -> Got<Value> {
     Ok(songs(&v["songs"]).into_iter().filter(|s| str(&s["id"]) != of).collect::<Vec<_>>().into())
 }
 
+/// A song as a playlist keeps it, with its album and that album's picture.
+fn listed(s: &Value) -> Value {
+    let x = song(s);
+    json!({ "id": x["id"], "title": x["title"], "author": x["artist"], "authorId": x["artistId"], "len": x["lengthSec"], "album": x["album"], "albumId": x["albumId"], "art": x["art"] })
+}
+
+/// The songs of one of YouTube's playlists, every page of it: up to a thousand, without live streams, each once. The title too.
+fn whole_list(id: &str) -> Got<(String, Vec<Value>)> {
+    let v = answer("playlist", &json!({ "id": id.strip_prefix("VL").unwrap_or(id) }))?;
+    let (mut all, mut seen, mut next) = (Vec::<Value>::new(), HashSet::new(), v["items"].clone());
+    loop {
+        all.extend(list(&next["items"]).iter().filter(|x| !yes(&x["live"]) && seen.insert(str(&x["id"]).to_owned())).cloned());
+        let Some(more) = next["next"].as_str().map(str::to_owned) else { break };
+        if all.len() >= 1000 { break; }
+        // (what came so far is worth having when a later page doesn't)
+        match page(&more) { Ok(n) if !list(&n["items"]).is_empty() => next = n, _ => break }
+    }
+    all.truncate(1000);
+    Ok((str(&v["title"]).to_owned(), all))
+}
+
+/// Many songs into a playlist at once; `at`: where to, or at its end.
+fn put_songs(to: &str, songs: &[Value], at: &Value) -> Got<Value> {
+    let all: Vec<Value> = songs.iter().map(listed).collect();
+    let r = engine::post_to(&engine::place(), "/api/p/yt/pl/add", &json!({ "id": to, "items": all, "at": at }), LONG);
+    let r = match r {
+        // (a server from before this takes them one by one)
+        Err(e) if e.kind == "UNAVAILABLE" => all.iter().try_for_each(|v| engine::post_to(&engine::place(), "/api/p/yt/list", &json!({ "list": to, "video": v, "on": true }), SHORT).map(|_| ())).map(|()| json!(true)),
+        r => r,
+    };
+    stale();
+    r
+}
+
 fn lyrics(s: &Value) -> Got<Value> {
     let len = int(&s["lengthSec"]).to_string();
     let v = ask("/api/p/yt/music/lyrics", &[("v", str(&s["id"])), ("title", str(&s["title"])), ("artist", str(&s["artist"])), ("len", &len)])?;
@@ -692,18 +726,9 @@ fn song_of(v: &Value) -> Value {
 
 /// A playlist's songs for one of the music tab's own: up to a thousand, without live streams, each once.
 fn bring_playlist(id: &str) -> Got<Value> {
-    let v = answer("playlist", &json!({ "id": id }))?;
-    let (mut all, mut seen, mut next) = (Vec::<Value>::new(), HashSet::new(), v["items"].clone());
-    loop {
-        all.extend(list(&next["items"]).iter().filter(|x| !yes(&x["live"]) && seen.insert(str(&x["id"]).to_owned())).cloned());
-        let Some(more) = next["next"].as_str().map(str::to_owned) else { break };
-        if all.len() >= 1000 { break; }
-        // (what came so far is worth having when a later page doesn't)
-        match page(&more) { Ok(n) if !list(&n["items"]).is_empty() => next = n, _ => break }
-    }
-    all.truncate(1000);
+    let (title, all) = whole_list(id)?;
     if all.is_empty() { return Err(EngineError::new(tr("This playlist is empty or private"), "UNAVAILABLE")); }
-    let title = Some(str(&v["title"])).filter(|t| !t.is_empty()).map_or_else(|| tr("Imported playlist"), str::to_owned);
+    let title = if title.is_empty() { tr("Imported playlist") } else { title };
     let made = engine::post_to(&engine::place(), "/api/p/yt/pl/new", &json!({ "title": title, "music": true, "items": all.iter().map(meta).collect::<Vec<_>>() }), LONG)?;
     let to = str(&made["id"]).to_owned();
     // (a server from before this takes them one by one)
@@ -876,7 +901,7 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
             tell("pl/new", json!({ "title": s("title"), "video": v, "music": yes(&a["music"]) })).map(|r| r["id"].clone())
         }
         "newMusicList" => {
-            let all: Vec<Value> = list(&a["videos"]).iter().take(1000).map(meta).collect();
+            let all: Vec<Value> = list(&a["songs"]).iter().take(5000).map(listed).collect();
             let made = engine::post_to(&engine::place(), "/api/p/yt/pl/new", &json!({ "title": s("title"), "music": true, "items": all }), LONG)?;
             let id = str(&made["id"]).to_owned();
             // (a server from before this takes them one by one)
@@ -1039,7 +1064,21 @@ fn answer(what: &str, a: &Value) -> Got<Value> {
         "musicSuggest" => music_page("suggest", &[("q", s("q"))]),
         "musicFind" => music_page("find", &[("q", s("q")), ("only", s("only")), ("next", s("next"))]),
         "musicRelated" => music_page("related", &[("v", s("id"))]),
-        "musicList" => music_page("list", &[("id", s("id")), ("next", s("next"))]),
+        "musicList" => {
+            let (title, all) = whole_list(s("id"))?;
+            let songs: Vec<Value> = all.iter().map(|v| json!({ "id": v["id"], "title": v["title"], "artist": v["author"], "artistId": v["channelId"], "album": "", "albumId": "", "lengthSec": int(&v["lengthSec"]), "art": "" })).collect();
+            Ok(json!({ "title": title, "songs": songs }))
+        }
+        // (what another app calls a song: this computer's own engine looks for it, whichever server is used)
+        "musicSame" => {
+            let len = int(&a["len"]).to_string();
+            let mut v = engine::get_from(&engine::here(), &format!("/api/p/yt/music/same?{}", query(&[("title", s("title")), ("artist", s("artist")), ("len", &len), ("hl", &keep::language())])), LONG)?;
+            if v["song"].is_object() { v["song"] = song(&v["song"]); }
+            Ok(v)
+        }
+        "putSongs" => put_songs(s("id"), list(&a["songs"]), &a["at"]),
+        "orderList" => tell("pl/order", json!({ "id": s("id"), "ids": a["ids"] })),
+        "likeSongs" => tell("mstate", json!({ "lists": { "likes": list(&a["songs"]).iter().map(kept_song).collect::<Vec<_>>() } })),
         "musicMixes" => music_page("mixes", &[]),
         "musicOnward" => {
             let not = list(&a["not"]).iter().map(str).filter(|i| is_video(i)).take(100).collect::<Vec<_>>().join(",");

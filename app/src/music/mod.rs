@@ -2,10 +2,12 @@
 pub mod hold;
 mod lyrics;
 mod mixes;
+mod same;
 mod shelves;
 mod titles;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -24,7 +26,7 @@ const ALBUMS: &str = "EgWKAQIYAWoQEBAQBRAJEAoQBBAVEA4QEQ==";
 const GOOD: Duration = Duration::from_secs(6 * 3600);
 const PICTURES: [&str; 4] = ["lh3.googleusercontent.com", "yt3.googleusercontent.com", "yt3.ggpht.com", "i.ytimg.com"];
 
-pub struct Music { youtube: Arc<YouTube>, http: reqwest::Client, kept: Mutex<HashMap<String, (Instant, Arc<Value>)>> }
+pub struct Music { youtube: Arc<YouTube>, http: reqwest::Client, kept: Mutex<HashMap<String, (Instant, Arc<Value>)>>, shut: AtomicU32 }
 
 /// Who asks: the language and region of the answers.
 #[derive(Clone, Copy)]
@@ -165,7 +167,7 @@ fn in_brackets(s: &str) -> Vec<String> {
 // ------------------------------------------------------------------ asking
 
 impl Music {
-    pub fn new(youtube: Arc<YouTube>, http: reqwest::Client) -> Arc<Self> { Arc::new(Self { youtube, http, kept: Mutex::default() }) }
+    pub fn new(youtube: Arc<YouTube>, http: reqwest::Client) -> Arc<Self> { Arc::new(Self { youtube, http, kept: Mutex::default(), shut: AtomicU32::new(0) }) }
 
     fn had(&self, key: &str) -> Option<(bool, Arc<Value>)> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner).get(key).map(|(at, v)| (at.elapsed() < GOOD, v.clone()))
@@ -309,17 +311,20 @@ impl Music {
         let at = At { hl, gl: &gl };
         let cut = |k: &str, n: usize| asked(q, k).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect::<String>();
         let (words, id, of, title, artist) = (cut("q", 200), asked(q, "id"), asked(q, "v"), cut("title", 300), cut("artist", 200));
+        let (only, next) = (asked(q, "only"), asked(q, "next"));
         let (mix, len) = (asked(q, "list"), asked(q, "len").parse::<i64>().unwrap_or(0).max(0));
         match what {
             "search" if words.is_empty() => return no("no query"),
+            "same" if title.is_empty() => return no("bad song"),
+            "find" if words.is_empty() || !matches!(only, "songs" | "videos" | "albums" | "artists" | "playlists") || !(next.len() <= 4000 && next.bytes().all(|b| b.is_ascii_alphanumeric() || b"%=-_".contains(&b))) => return no("bad search"),
             "album" | "artist" if !(["MPRE", "OLAK", "UC", "VL"].iter().any(|p| id.starts_with(p)) && (10..=64).contains(&id.len()) && is_name(id)) => return no("bad id"),
             "mix" if !((10..=80).contains(&mix.len()) && is_name(mix) && (of.is_empty() || is_video(of))) => return no("bad list"),
             "lyrics" | "song" if !is_video(of) || title.is_empty() => return no("bad song"),
             "video" if !is_video(of) => return no("bad song"),
-            "search" | "album" | "artist" | "mix" | "lyrics" | "song" | "video" => {}
+            "search" | "album" | "artist" | "mix" | "lyrics" | "song" | "video" | "same" | "find" => {}
             _ => return (404, json!({ "error": "unknown" })),
         }
-        let key = format!("{what} {hl} {gl} {words}\n{id}\n{mix}\n{of}\n{title}\n{artist}\n{len}");
+        let key = format!("{what} {hl} {gl} {words}\n{id}\n{mix}\n{of}\n{title}\n{artist}\n{len}\n{only}\n{next}");
         let had = if what == "album" { None } else { self.had(&key) };
         if let Some((true, v)) = &had { return (200, Value::clone(v)); }
         let got = match what {
@@ -329,6 +334,8 @@ impl Music {
             // (no length: a live stream)
             "mix" => self.youtube.beside(mix, of, at.hl, at.gl).await.map(|l| json!({ "songs": l.iter().filter(|v| v["lengthSeconds"].as_i64().unwrap_or(0) > 0).map(from_video).collect::<Vec<_>>() })),
             "lyrics" => lyrics::find(&self.youtube, &self.http, of, &title, &artist, len, at.hl, at.gl).await,
+            "same" => self.same(&title, &artist, len, at).await,
+            "find" => self.narrowed(&words, only, next, at).await,
             "video" => self.video_of(of, at).await.map(|v| json!({ "video": v })),
             _ => Some(self.song_of(&title, &artist, len, at).await.map_or_else(|| json!({}), |s| json!({ "song": s }))),
         };
