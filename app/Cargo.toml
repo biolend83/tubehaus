@@ -2,7 +2,7 @@
 name = "tubehaus"
 version = "4.0.0-dev"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.95"
 license = "GPL-3.0-only"
 description = "TubeHaus for the desktop"
 

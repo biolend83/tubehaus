@@ -6,7 +6,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, Icon, Switch, PillButton } from "parts.slint";
+import { T, Icon, Switch, PillButton, Under } from "parts.slint";
 
 // kind: "toggle", "choice", "seg", "item", "note", "heading", "text", "secret", "keys"
 export struct PrefOption { key: string, label: string, on: bool, sub: string }
@@ -63,19 +63,19 @@ component PrefLine inherits Rectangle {
     in property <length> avail;
     property <bool> heading: r.kind == "heading";
     property <bool> stacked: root.avail < 560px;
-    property <length> big: 24px * Theme.corners;
-    property <length> small: 6px * Theme.corners;
+    property <length> big: (Theme.own ? 14px : 24px) * Theme.corners;
+    property <length> small: (Theme.own ? 4px : 6px) * Theme.corners;
     property <bool> wash-on;
-    height: heading ? head.preferred-height + 28px : piece.y + piece.height;
+    height: heading ? head.preferred-height + 30px : piece.y + piece.height;
 
     // a group's title, outside the cards (Components.kt SectionLabel)
     head := Text {
         visible: root.heading;
-        x: 24px;
-        y: 20px;
+        x: 18px;
+        y: 22px;
         text: r.title;
-        font-size: Theme.label-large;
-        font-weight: 600;
+        font-size: Theme.body-small;
+        font-weight: 700;
         color: Theme.accent;
     }
 
@@ -84,7 +84,7 @@ component PrefLine inherits Rectangle {
         x: 16px;
         y: r.first ? 0 : 2px;
         width: parent.width - 32px;
-        height: root.heading ? 0 : max(r.kind == "note" || r.kind == "keys" ? 0 : 60px, lay.preferred-height);
+        height: root.heading ? 0 : max(r.kind == "note" || r.kind == "keys" ? 0 : 52px, lay.preferred-height);
         border-top-left-radius: r.first ? root.big : root.small;
         border-top-right-radius: r.first ? root.big : root.small;
         border-bottom-left-radius: r.last ? root.big : root.small;
@@ -110,8 +110,8 @@ component PrefLine inherits Rectangle {
           lay := HorizontalLayout {
             padding-left: (r.indent ? 40px : 16px);
             padding-right: 16px;
-            padding-top: r.kind == "note" ? 8px : r.kind == "keys" ? 10px : 10px;
-            padding-bottom: r.kind == "note" ? 8px : 10px;
+            padding-top: r.kind == "note" ? 8px : 7px;
+            padding-bottom: self.padding-top;
             spacing: 12px;
 
             // the web's .sx-note: a lighter box inside the card
@@ -200,12 +200,12 @@ component PrefLine inherits Rectangle {
             if r.kind == "choice": VerticalLayout {
                 alignment: center;
                 Rectangle {
-                    height: 40px;
+                    height: 36px;
                     min-width: root.stacked ? 0 : 180px;
                     max-width: root.stacked ? 170px : 260px;
                     preferred-width: vrow.preferred-width;
                     border-radius: 12px * Theme.corners;
-                    background: Theme.surface-high;
+                    background: ta.has-hover ? Theme.surface-highest : Theme.surface-high;
                     border-width: 1px;
                     border-color: Theme.outline;
                     vrow := HorizontalLayout {
@@ -234,20 +234,17 @@ component PrefLine inherits Rectangle {
                     }
                     Rectangle {
                         horizontal-stretch: root.stacked ? 1 : 0;
-                        border-radius: 14px * Theme.corners;
-                        background: Theme.on-surface.with-alpha(0.07);
+                        border-radius: 11px * Theme.corners;
+                        background: Theme.on-surface.with-alpha(0.06);
                         HorizontalLayout {
-                            padding: 4px;
+                            padding: 3px;
                             spacing: 2px;
                             for o in r.opts: Rectangle {
                                 horizontal-stretch: root.stacked ? 1 : 0;
-                                min-height: 34px;
+                                min-height: 30px;
                                 preferred-width: ot.preferred-width + (root.stacked ? 8px : 28px);
-                                border-radius: 10px * Theme.corners;
-                                background: o.on ? (Theme.dark ? #FFFFFF21 : Theme.surface-high) : sta.has-hover ? Theme.hover : transparent;
-                                drop-shadow-blur: o.on && !Theme.dark ? 2px : 0;
-                                drop-shadow-offset-y: 1px;
-                                drop-shadow-color: #00000026;
+                                border-radius: 8px * Theme.corners;
+                                background: o.on ? Theme.fill : sta.has-hover ? Theme.hover : transparent;
                                 animate background { duration: 150ms * Theme.motion; }
                                 sta := TouchArea { mouse-cursor: pointer; clicked => { Prefs.chose(r.key, o.key); } }
                                 ot := Text {
@@ -256,7 +253,7 @@ component PrefLine inherits Rectangle {
                                     font-weight: 600;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
-                                    color: o.on ? Theme.on-surface : Theme.on-surface-variant;
+                                    color: o.on ? Theme.on-fill : Theme.on-surface;
                                 }
                             }
                         }
@@ -281,7 +278,7 @@ component NavButton inherits Rectangle {
     in property <bool> on;
     in property <bool> pill;
     callback clicked();
-    height: pill ? 36px : 44px;
+    height: pill ? 36px : 40px;
     preferred-width: nrow.preferred-width;
     border-radius: (pill ? 18px : 12px) * Theme.corners;
     background: on ? Theme.accent-soft : pill ? Theme.surface-container : nta.has-hover ? Theme.hover : transparent;
@@ -298,26 +295,26 @@ component NavButton inherits Rectangle {
             font-weight: 600;
             vertical-alignment: center;
             overflow: elide;
-            color: root.on ? Theme.on-surface : Theme.on-surface-variant;
+            color: root.on ? (Theme.own ? Theme.accent : Theme.on-surface) : Theme.own ? Theme.on-surface : Theme.on-surface-variant;
         }
     }
 }
 
 /** the search box (Layout.kt SearchField): a pill, the icon before it, a cross to clear it */
 component SearchBox inherits Rectangle {
-    height: 52px;
-    border-radius: 26px;
-    background: Theme.surface-highest;
+    height: 40px;
+    border-radius: 20px * min(1, Theme.corners);
+    background: Theme.surface-variant;
     HorizontalLayout {
-        padding-left: 16px; padding-right: 8px; spacing: 12px;
-        VerticalLayout { alignment: center; Icon { d: Sym.search; size: 24px; color: Theme.on-surface-variant; } }
+        padding-left: 14px; padding-right: 4px; spacing: 10px;
+        VerticalLayout { alignment: center; Icon { d: Sym.search; size: 20px; color: Theme.on-surface-variant; } }
         Rectangle {
             horizontal-stretch: 1;
-            if qin.text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Search settings..."); color: Theme.on-surface-variant; font-size: Theme.body-large; overflow: elide; width: parent.width; }
+            if qin.text == "": Text { x: 0; height: 100%; vertical-alignment: center; text: T.tr("Search settings..."); color: Theme.on-surface-variant; font-size: Theme.body-medium; overflow: elide; width: parent.width; }
             qin := TextInput {
                 text <=> Prefs.query;
                 color: Theme.on-surface;
-                font-size: Theme.body-large;
+                font-size: Theme.body-medium;
                 vertical-alignment: center;
                 single-line: true;
                 edited => { Prefs.searched(self.text); }
@@ -326,10 +323,10 @@ component SearchBox inherits Rectangle {
         if Prefs.query != "": VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 40px; height: 40px; border-radius: 20px;
+                width: 32px; height: 32px; border-radius: 16px;
                 background: xta.has-hover ? Theme.hover : transparent;
                 xta := TouchArea { mouse-cursor: pointer; clicked => { Prefs.query = ""; Prefs.searched(""); } }
-                Icon { d: Sym.close; size: 22px; color: Theme.on-surface-variant; }
+                Icon { d: Sym.close; size: 18px; color: Theme.on-surface-variant; }
             }
         }
     }
@@ -340,7 +337,7 @@ export component SettingsPage inherits Rectangle {
     // the whole page is at most 1080 wide, in the middle
     Rectangle {
         x: max(0, (parent.width - self.width) / 2);
-        width: min(parent.width, 1080px);
+        width: min(parent.width, 1120px);
         HorizontalLayout {
             padding-left: root.wide ? 24px : 0;
             padding-right: root.wide ? 24px : 0;
@@ -351,15 +348,15 @@ export component SettingsPage inherits Rectangle {
                 content-height: ccol.preferred-height;
                 ccol := VerticalLayout {
                     padding-top: 16px;
-                    padding-bottom: 24px;
+                    padding-bottom: 24px + Under.room;
                     spacing: 2px;
                     HorizontalLayout {
                         padding-left: 12px;
                         Text {
                             text: T.tr("Settings");
-                            font-size: 30px;
+                            font-size: 26px;
                             font-weight: 800;
-                            letter-spacing: -0.8px;
+                            letter-spacing: -0.6px;
                             color: Theme.on-surface;
                             height: 56px;
                             vertical-alignment: center;
@@ -383,7 +380,7 @@ export component SettingsPage inherits Rectangle {
                     content-height: rcol.preferred-height;
                     rcol := VerticalLayout {
                         width: parent.width;
-                        padding-bottom: 24px;
+                        padding-bottom: 24px + Under.room;
                         if !root.wide: VerticalLayout {
                             padding-left: 12px; padding-right: 12px; spacing: 4px;
                             HorizontalLayout {
@@ -445,8 +442,8 @@ export component SettingsPage inherits Rectangle {
         Rectangle {
             width: min(420px, root.width - 48px);
             height: min(pcol.preferred-height, root.height - 96px);
-            border-radius: 28px;
-            background: Theme.surface-container;
+            border-radius: 20px * Theme.corners;
+            background: Theme.own ? Theme.surface-high : Theme.surface-container;
             drop-shadow-blur: 24px;
             drop-shadow-color: #00000066;
             TouchArea { }

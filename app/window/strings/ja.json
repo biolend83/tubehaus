@@ -1404,5 +1404,9 @@
 "Processor": "プロセッサ",
 "Graphics card": "グラフィックカード",
 "Graphics card (copied)": "グラフィックカード (コピー)",
-"Sound dropouts": "音の途切れ"
+"Sound dropouts": "音の途切れ",
+"Keep at the bottom": "下に固定",
+"Float over the page": "ページの上に浮かべる",
+"Mini player at the bottom": "ミニプレーヤーを下に固定",
+"A bar under the page instead of a small video over it": "ページの上の小さな動画の代わりに、ページの下のバーで表示します"
 }

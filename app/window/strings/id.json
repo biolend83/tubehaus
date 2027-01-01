@@ -1404,5 +1404,9 @@
 "Processor": "Prosesor",
 "Graphics card": "Kartu grafis",
 "Graphics card (copied)": "Kartu grafis (disalin)",
-"Sound dropouts": "Suara terputus"
+"Sound dropouts": "Suara terputus",
+"Keep at the bottom": "Sematkan di bawah",
+"Float over the page": "Mengambang di atas halaman",
+"Mini player at the bottom": "Pemutar mini di bawah",
+"A bar under the page instead of a small video over it": "Bilah di bawah halaman, bukan video kecil di atasnya"
 }

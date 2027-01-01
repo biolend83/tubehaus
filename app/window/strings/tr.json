@@ -1531,5 +1531,9 @@
 "Processor": "İşlemci",
 "Graphics card": "Ekran kartı",
 "Graphics card (copied)": "Ekran kartı (kopyalanarak)",
-"Sound dropouts": "Ses kesintileri"
+"Sound dropouts": "Ses kesintileri",
+"Keep at the bottom": "Alta sabitle",
+"Float over the page": "Sayfanın üzerinde yüzdür",
+"Mini player at the bottom": "Mini oynatıcı altta",
+"A bar under the page instead of a small video over it": "Sayfanın üzerindeki küçük video yerine altında bir çubuk"
 }

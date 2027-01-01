@@ -36,23 +36,22 @@ export component PopupBox inherits Rectangle {
         x: min(Popup.at-x, root.width - self.width - 8px);
         y: Popup.at-y + self.height > root.height - 8px ? max(8px, Popup.at-y - self.height) : Popup.at-y;
         // as Material's drop-down menu: words only, 48 tall, 112 to 280 wide, a soft shadow and no border
-        width: clamp(mcol.preferred-width, 112px, 280px);
+        width: clamp(mcol.preferred-width, 168px, 320px);
         // (longer than the window, as with many playlists: it scrolls)
         height: min(mcol.preferred-height, root.height - 16px);
         clip: true;
-        border-radius: 12px;
-        background: Theme.surface-container;
-        drop-shadow-blur: 8px;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-color: #00000040;
+        border-radius: 14px * Theme.corners;
+        background: Theme.own ? Theme.surface-high : Theme.surface-container;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: #00000048;
         opacity: root.on ? 1 : 0;
         animate opacity { duration: 120ms * Theme.motion; }
         Flickable {
             content-height: mcol.preferred-height;
             mcol := VerticalLayout {
                 width: menu.width;
-                padding-top: 8px;
-                padding-bottom: 8px;
+                padding: 6px;
                 for it in Popup.items: DropItem { label: it.label; on: it.on; clicked => { Popup.open = false; Popup.chose(it.key); } }
             }
         }
@@ -70,8 +69,8 @@ export component AskBox inherits Rectangle {
     Rectangle {
         width: min(440px, root.width - 48px);
         height: acol.preferred-height;
-        border-radius: 28px;
-        background: Theme.surface-container;
+        border-radius: 20px * Theme.corners;
+        background: Theme.own ? Theme.surface-high : Theme.surface-container;
         acol := VerticalLayout {
             padding: 24px;
             spacing: 16px;
@@ -81,7 +80,7 @@ export component AskBox inherits Rectangle {
                 height: 48px;
                 border-radius: 8px;
                 border-width: 2px;
-                border-color: Theme.primary;
+                border-color: Theme.accent;
                 ain := TextInput {
                     x: 12px; width: parent.width - 24px;
                     text <=> Ask.input;
@@ -97,7 +96,7 @@ export component AskBox inherits Rectangle {
                 alignment: end;
                 spacing: 8px;
                 PillButton { label: Ask.cancel != "" ? Ask.cancel : T.tr("Cancel"); clicked => { Ask.open = false; Ask.done(false); } }
-                PillButton { label: Ask.ok; filled: true; fill: Ask.danger ? Theme.error : Theme.on-surface; clicked => { Ask.open = false; Ask.done(true); } }
+                PillButton { label: Ask.ok; filled: true; fill: Ask.danger ? Theme.error : Theme.fill; clicked => { Ask.open = false; Ask.done(true); } }
             }
         }
     }

@@ -1584,5 +1584,9 @@
 "Processor": "Processore",
 "Graphics card": "Scheda grafica",
 "Graphics card (copied)": "Scheda grafica (copiato)",
-"Sound dropouts": "Interruzioni audio"
+"Sound dropouts": "Interruzioni audio",
+"Keep at the bottom": "Fissa in basso",
+"Float over the page": "Fluttua sulla pagina",
+"Mini player at the bottom": "Mini player in basso",
+"A bar under the page instead of a small video over it": "Una barra sotto la pagina invece di un piccolo video sopra"
 }

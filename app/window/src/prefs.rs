@@ -186,10 +186,11 @@ pub fn all(s: &Value, c: &Ctx) -> Vec<Def> {
     if n("dark") == 0 {
         r.push(seg("display", "nightTheme", "When it's dark", vec![o(json!(2), "Dark"), o(json!(3), "Black (AMOLED)")]));
     }
-    r.push(seg("display", "look", "Design", vec![ol(json!(4), "YouTube".into()), o(json!(3), "TubeHaus 1.5"), o(json!(0), "Classic")]));
+    r.push(seg("display", "deskLook", "Design", vec![ol(json!(5), "TubeHaus 4".into()), ol(json!(4), "YouTube".into()), o(json!(3), "TubeHaus 1.5"), o(json!(0), "Classic")]));
     r.push(seg("display", "corners", "Corners", vec![o(json!(0), "Square"), o(json!(50), "Less round"), o(json!(100), "Normal"), o(json!(150), "Rounder"), o(json!(200), "Round")]));
     r.push(seg("display", "textScale", "Text size", vec![o(json!(1.0), "Normal"), o(json!(1.15), "Large"), o(json!(1.3), "Larger"), o(json!(1.5), "Largest")]));
     r.push(toggle("display", "miniDetails", "Title under the mini player", "Off: the video alone, its buttons on it when tapped"));
+    r.push(toggle("display", "miniDock", "Mini player at the bottom", "A bar under the page instead of a small video over it"));
     r.push(choice("display", "sideTab", "Beside the video", vec![o(json!("next"), "Up next"), o(json!("comments"), "Comments")]));
     r.push(toggle_not("display", "noNeon", "Neon frame", "Lights running round the video playing, in its list"));
     r.push(toggle("display", "openInMusic", "Start with TubeHaus Music", "Only the music window opens when the app starts (Ctrl+Shift+M goes from one to the other)"));
@@ -453,9 +454,9 @@ pub fn options(d: &Def, s: &Value) -> Vec<(String, bool)> {
                 let near = opts.iter().map(|(v, _)| v.as_f64().unwrap_or(0.0)).min_by(|a, b| (a - c).abs().total_cmp(&(b - c).abs())).unwrap_or(100.0);
                 return opts.iter().map(|(v, l)| (l.clone(), v.as_f64() == Some(near))).collect();
             }
-            // Design: anything but Classic and YouTube is 1.5
-            if *field == "look" {
-                let l = match cur.as_i64().unwrap_or(3) { 0 => 0, 4 => 4, _ => 3 };
+            // Design: anything but the three of before is the app's own
+            if *field == "deskLook" {
+                let l = match cur.as_i64().unwrap_or(5) { l @ (0 | 3 | 4) => l, _ => 5 };
                 return opts.iter().map(|(v, lb)| (lb.clone(), v.as_i64() == Some(l))).collect();
             }
             opts.iter().map(|(v, l)| (l.clone(), same(v, cur))).collect()

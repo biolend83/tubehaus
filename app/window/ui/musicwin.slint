@@ -272,8 +272,8 @@ component Keys inherits HorizontalLayout {
         background: ta.has-hover ? Theme.on-surface.with-alpha(0.88) : Theme.on-surface;
         accessible-role: button;
         accessible-label: T.tr("Play / pause");
-        if Deck.buffering: Spinner { size: root.size * 0.5; color: Theme.bg; }
-        if !Deck.buffering: Icon { d: Deck.playing ? Sym.pause-fill : Sym.play-arrow-fill; size: root.size * 0.6; color: Theme.bg; }
+        if Deck.buffering: Spinner { size: root.size * 0.5; color: Theme.on-fill; }
+        if !Deck.buffering: Icon { d: Deck.playing ? Sym.pause-fill : Sym.play-arrow-fill; size: root.size * 0.6; color: Theme.on-fill; }
         ta := TouchArea { mouse-cursor: pointer; clicked => { Deck.toggle(); } }
     }
     IconButton { y: (root.size - 40px) / 2; d: Sym.skip-next-fill; icon-size: 28px; tip: T.tr("Next"); clicked => { Deck.next(); } }

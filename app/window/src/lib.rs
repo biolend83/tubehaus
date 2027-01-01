@@ -19,6 +19,7 @@ mod frame;
 mod gpu;
 #[cfg(not(feature = "player"))]
 mod gpu { pub fn how() -> &'static str { "nobody" } pub fn took() -> [u64; 3] { [0; 3] } }
+mod ground;
 mod heard;
 mod icons;
 mod keep;
@@ -99,6 +100,7 @@ impl Screen {
     pub fn lit(&self) -> String {
         match self {
             Screen::Local(k) if k == "wl" || k == "likes" => k.clone(),
+            Screen::Local(k) if k == "hist" => "history".into(),
             Screen::Local(_) | Screen::Playlist { .. } => "playlists".into(),
             Screen::Channel { id, .. } => id.clone(),
             Screen::Topic(_) | Screen::Search(_) | Screen::Watch(_) => String::new(),
@@ -145,6 +147,8 @@ pub enum Img {
     MusicCover,
     MiniCover,
     Resume,
+    /// the large one at the top of Home
+    Lead(String),
     /// a channel's Home tab: its featured video; a tile of its row [shelf] at [i] (the id it must still have)
     Featured,
     Shelf(usize, usize, String),
@@ -301,8 +305,8 @@ impl Ui {
         let of_music = matches!(&target, Img::MusicCover);
         let gen = if of_music { self.music.gen } else if watchy { self.wgen } else { self.gen };
         // (these are put only where the same song, card or channel still is)
-        let lasting = matches!(&target, Img::MiniCover | Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::NextSong(_) | Img::Kept(_) | Img::Four(..) | Img::Singer(_) | Img::Row(Slot::Guide, ..));
-        let full = matches!(&target, Img::Banner | Img::MusicCover | Img::NowCover(_));
+        let lasting = matches!(&target, Img::MiniCover | Img::Lead(_) | Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::NextSong(_) | Img::Kept(_) | Img::Four(..) | Img::Singer(_) | Img::Row(Slot::Guide, ..));
+        let full = matches!(&target, Img::Banner | Img::Lead(_) | Img::MusicCover | Img::NowCover(_));
         IMG_STAT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         {
             let k = match &target { Img::Row(s, ..) => format!("Row{s:?}"), t => format!("{t:?}").split('(').next().unwrap_or("").to_string() };
@@ -319,6 +323,17 @@ impl Ui {
         });
     }
 
+    /// the large picture of Home's first one (its small one is there until it comes)
+    fn lead(&mut self, id: String) {
+        let l_win = self.w.clone_strong(); let l = l_win.global::<Lists>();
+        if id.is_empty() || l.get_lead_id().as_str() == id { return; }
+        l.set_lead_art(Image::default());
+        l.set_lead_id(id.as_str().into());
+        // (DeArrow's picture is one of its own, and only that size)
+        if self.flag("dearrow") && self.flag("dearrowThumbs") { return; }
+        self.image(&format!("https://i.ytimg.com/vi/{id}/hq720.jpg"), Img::Lead(id));
+    }
+
     pub fn put_image(&mut self, target: Img, img: Image) {
         fn set_row<T: Clone + 'static>(m: &VecModel<T>, i: usize, ok: impl Fn(&T) -> bool, f: impl FnOnce(&mut T)) {
             // the row may have moved (replies opened above it): then found by its id
@@ -329,7 +344,12 @@ impl Ui {
             Img::Row(slot, i, id, avatar) => {
                 let vi = |m: &VecModel<VideoItem>| set_row(m, i, |r| r.id.as_str() == id, |r| if avatar { r.avatar = img.clone() } else { r.thumb = img.clone() });
                 match slot {
-                    Slot::List => vi(&self.items),
+                    Slot::List => {
+                        // the first one's picture stands for a list without one of its own
+                        let l = self.w.global::<Lists>();
+                        if i == 0 && !avatar && !l.get_has_avatar() && matches!(l.get_kind().as_str(), "playlist" | "local" | "history") { l.set_tint(art::tint(&img)); }
+                        vi(&self.items)
+                    }
                     Slot::Shorts => vi(&self.shorts_row),
                     Slot::Related => vi(&self.related),
                     Slot::Queue => vi(&self.queue_model),
@@ -342,7 +362,8 @@ impl Ui {
                 }
             }
             Img::Banner => self.w.global::<Lists>().set_banner(img),
-            Img::ListAvatar => self.w.global::<Lists>().set_avatar(img),
+            Img::ListAvatar => { let l = self.w.global::<Lists>(); l.set_tint(art::tint(&img)); l.set_avatar(img); }
+            Img::Lead(id) => { let l = self.w.global::<Lists>(); if l.get_lead_id().as_str() == id { l.set_lead_art(img); } }
             Img::WatchAvatar => self.w.global::<Watch>().set_avatar(img),
             Img::ShortsAvatar => self.w.global::<Shorts>().set_avatar(img),
             to @ (Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::NextSong(_) | Img::Kept(_) | Img::Four(..) | Img::Singer(_) | Img::MusicCover) => self.put_music_picture(&to, img),
@@ -422,7 +443,8 @@ impl Ui {
     pub fn apply_settings(&mut self) {
         for th in [self.w.global::<Theme>(), self.music.w.global::<Theme>()] {
             th.set_mode(self.num("dark", 0.0) as i32);
-            th.set_look(match self.num("look", 3.0) as i32 { 0 => 0, 4 => 4, _ => 3 });
+            // (a setting of its own: "look" is the other apps', which have no such design)
+            th.set_look(match self.num("deskLook", 5.0) as i32 { l @ (0 | 3 | 4) => l, _ => 5 });
             th.set_corners((self.num("corners", 100.0) / 100.0) as f32);
             th.set_night_black(self.num("nightTheme", 2.0) as i32 == 3);
             th.set_text_scale(self.num("textScale", 1.0) as f32);
@@ -848,7 +870,7 @@ pub fn run(start: engine::Start, hidden: bool) -> Result<bool, slint::PlatformEr
     let clock = slint::Timer::default();
     clock.start(slint::TimerMode::Repeated, Duration::from_millis(200), || with(|u| u.tick()));
     let fast = slint::Timer::default();
-    fast.start(slint::TimerMode::Repeated, Duration::from_millis(100), || with(|u| { u.player_tick(); u.deck_tick(); }));
+    fast.start(slint::TimerMode::Repeated, Duration::from_millis(100), || with(|u| { u.player_tick(); u.deck_tick(); ground::keep(u); }));
     let test = slint::Timer::default();
     test.start(slint::TimerMode::Repeated, Duration::from_millis(500), || with(selftest::step));
     // what the engine changed by itself is seen without anyone asking
@@ -900,6 +922,9 @@ fn wire(w: &AppWindow) {
     w.global::<Mini>().on_open(|| with(|u| u.open_mini()));
     w.global::<Mini>().on_close(|| with(|u| u.close_mini()));
     // its width, pulled by the corner, kept for next time
+    w.global::<Mini>().on_keep_docked(|on| with(move |u| { u.patch(serde_json::json!({ "miniDock": on })); u.update_mini(); }));
+    // (told while the page is being put together, when the app's state may be in use)
+    w.global::<Lists>().on_lead(|id| { let id = id.to_string(); slint::Timer::single_shot(Duration::ZERO, move || with(move |u| u.lead(id))); });
     w.global::<Mini>().on_keep_width(|px| with(move |u| { let n = px.round() as i64; if u.settings["miniWidth"].as_i64() != Some(n) { u.patch(serde_json::json!({ "miniWidth": n })); } }));
 
     w.global::<Watch>().on_follow(|link| { let link = link.to_string(); with(move |u| u.follow(&link)) });

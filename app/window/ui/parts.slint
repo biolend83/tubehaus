@@ -49,6 +49,42 @@ export component Icon {
     }
 }
 
+/** Words over at most so many lines, as tall as they really are. (A Text that wraps asks its layout for the height of one
+    line, and was then squeezed or cut) */
+export component Lines inherits Rectangle {
+    in property <string> text;
+    in property <length> size: Theme.title-small;
+    in property <int> weight: 600;
+    in property <color> ink: Theme.on-surface;
+    in property <int> most: 2;
+    in property <TextHorizontalAlignment> align: left;
+    horizontal-stretch: 1;
+    height: root.text == "" ? 0px : min(whole.preferred-height, one.preferred-height * root.most + 1px);
+    // (a line is as tall as the tallest of its scripts: Korean needs more than Latin)
+    one := Text { visible: false; x: 0; y: 0; text: root.text; font-size: root.size; font-weight: root.weight; wrap: no-wrap; }
+    whole := Text { visible: false; x: 0; y: 0; width: root.width; text: root.text; font-size: root.size; font-weight: root.weight; wrap: word-wrap; }
+    Text {
+        x: 0; y: 0; width: 100%; height: 100%;
+        text: root.text; font-size: root.size; font-weight: root.weight; color: root.ink;
+        wrap: word-wrap; overflow: elide; horizontal-alignment: root.align;
+    }
+}
+
+/** Round corners over something that moves: what is behind it, drawn over its four corners. (Cut to a round shape it
+    would be drawn into a picture of its own first, every frame) */
+export component Corners inherits Rectangle {
+    in property <length> r: Theme.r-panel;
+    in property <color> ink: Theme.bg;
+    visible: r > 0px;
+    Path { x: 0; y: 0; width: root.r; height: root.r; viewbox-width: 1; viewbox-height: 1; fill: root.ink; stroke-width: 0; commands: "M 0 0 L 1 0 A 1 1 0 0 0 0 1 Z"; }
+    Path { x: root.width - root.r; y: 0; width: root.r; height: root.r; viewbox-width: 1; viewbox-height: 1; fill: root.ink; stroke-width: 0; commands: "M 1 0 L 1 1 A 1 1 0 0 0 0 0 Z"; }
+    Path { x: 0; y: root.height - root.r; width: root.r; height: root.r; viewbox-width: 1; viewbox-height: 1; fill: root.ink; stroke-width: 0; commands: "M 0 1 L 1 1 A 1 1 0 0 1 0 0 Z"; }
+    Path { x: root.width - root.r; y: root.height - root.r; width: root.r; height: root.r; viewbox-width: 1; viewbox-height: 1; fill: root.ink; stroke-width: 0; commands: "M 1 1 L 0 1 A 1 1 0 0 0 1 0 Z"; }
+}
+
+/** what the floating player covers at the bottom of a page: the page leaves that much free at its end */
+export global Under { in-out property <length> room; }
+
 /** a round button with an icon in it, grey under the pointer */
 export component IconButton {
     in property <string> d;
@@ -56,8 +92,10 @@ export component IconButton {
     in property <length> size: 40px;
     in property <length> icon-size: 24px;
     in property <string> tip;
+    in property <bool> tip-up;        // its words over it: something lies right under it
     in property <bool> enabled: true;
     out property <bool> has-hover: ta.has-hover;
+    out property <bool> pressed: ta.pressed;
     callback clicked();
     width: size;
     height: size;
@@ -80,13 +118,13 @@ export component IconButton {
         init => { self.on = true; }
         opacity: on ? 1 : 0;
         animate opacity { duration: 120ms * Theme.motion; }
-        y: parent.height + 4px;
+        y: root.tip-up ? -self.height - 4px : parent.height + 4px;
         x: (parent.width - self.width) / 2;
-        width: tipt.preferred-width + 16px;
+        width: tipt.preferred-width + 20px;
         height: 28px;
-        border-radius: 6px;
-        background: #616161E6;
-        tipt := Text { text: tip; color: white; font-size: 12px; }
+        border-radius: 8px * Theme.corners;
+        background: #1B2324F2;
+        tipt := Text { text: tip; color: white; font-size: 12px; font-weight: 500; }
     }
 }
 
@@ -118,20 +156,20 @@ export component Chip inherits Rectangle {
     callback clicked();
     height: 32px;
     min-width: lay.preferred-width;
-    border-radius: 8px * Theme.corners;
-    background: selected ? Theme.on-surface : ta.has-hover ? Theme.surface-highest : Theme.surface-variant;
+    border-radius: (Theme.own ? 16px : 8px) * min(1, Theme.corners);
+    background: selected ? Theme.fill : ta.has-hover ? Theme.surface-highest : Theme.surface-variant;
     animate background { duration: 150ms * Theme.motion; }
     lay := HorizontalLayout {
-        padding-left: d != "" && label == "" ? 10px : 12px;
+        padding-left: d != "" && label == "" ? 10px : Theme.own ? 14px : 12px;
         padding-right: self.padding-left;
         spacing: 6px;
         alignment: center;
-        if d != "": Icon { d: d; size: 18px; y: (parent.height - self.height) / 2; color: selected ? Theme.bg : Theme.on-surface; }
+        if d != "": Icon { d: d; size: 18px; y: (parent.height - self.height) / 2; color: selected ? Theme.on-fill : Theme.on-surface; }
         if label != "": Text {
             text: label;
-            color: selected ? Theme.bg : Theme.on-surface;
+            color: selected ? Theme.on-fill : Theme.on-surface;
             font-size: 14px;
-            font-weight: 500;
+            font-weight: selected && Theme.own ? 600 : 500;
             vertical-alignment: center;
         }
     }
@@ -144,8 +182,8 @@ export component PillButton inherits Rectangle {
     in property <string> d;
     in property <bool> filled;
     in property <bool> enabled: true;
-    in property <color> tint: filled ? Theme.bg : Theme.on-surface;
-    in property <color> fill: filled ? Theme.on-surface : Theme.surface-variant;
+    in property <color> tint: filled ? Theme.on-fill : Theme.on-surface;
+    in property <color> fill: filled ? Theme.fill : Theme.surface-variant;
     in property <length> h: 36px;
     callback clicked();
     height: h;
@@ -195,11 +233,11 @@ export component SubscribeButton inherits Rectangle {
     height: 36px;
     min-width: t.preferred-width + (subbed && menu ? 88px : 32px);
     border-radius: Theme.r-pill == 0 ? 0 : 18px;
-    background: subbed ? (ta.has-hover ? Theme.surface-highest : Theme.surface-variant) : (ta.has-hover ? Theme.on-surface.darker(10%) : Theme.on-surface);
+    background: subbed ? (ta.has-hover ? Theme.surface-highest : Theme.surface-variant) : (ta.has-hover ? Theme.fill.darker(10%) : Theme.fill);
     animate background { duration: 120ms * Theme.motion; }
     t := Text {
         text: subbed ? T.tr("Subscribed") : T.tr("Subscribe");
-        color: subbed ? Theme.on-surface : Theme.bg;
+        color: subbed ? Theme.on-surface : Theme.on-fill;
         font-size: 14px;
         font-weight: 600;
     }
@@ -253,24 +291,24 @@ export component GuideItem inherits Rectangle {
     in property <image> avatar;
     in property <bool> has-avatar;
     callback clicked();
-    height: 40px;
+    height: 38px;
     border-radius: 10px * Theme.corners;
-    background: selected ? Theme.on-surface.with-alpha(0.10) : ta.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
+    background: selected ? (Theme.own ? Theme.accent-soft : Theme.on-surface.with-alpha(0.10)) : ta.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
     animate background { duration: 120ms * Theme.motion; }
     HorizontalLayout {
         padding-left: 12px;
-        padding-right: 12px;
-        spacing: 24px;
+        padding-right: 10px;
+        spacing: 16px;
         if has-avatar: Rectangle {
-            width: 24px; height: 24px; y: 8px; border-radius: 12px; clip: true; background: Theme.surface-variant;
+            width: 24px; height: 24px; y: 7px; border-radius: 12px; clip: true; background: Theme.surface-variant;
             Image { source: avatar; width: 100%; height: 100%; image-fit: cover; }
         }
-        if !has-avatar: Icon { d: d; size: 24px; y: 8px; }
+        if !has-avatar: Icon { d: d; size: 22px; y: 8px; color: !Theme.own ? Theme.on-surface : selected ? Theme.accent : Theme.on-surface-variant; }
         Text {
             text: label;
             font-size: 14px;
-            font-weight: selected ? 700 : 400;
-            color: Theme.on-surface;
+            font-weight: selected ? 700 : Theme.own ? 500 : 400;
+            color: selected && Theme.own ? Theme.accent : Theme.on-surface;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
@@ -283,7 +321,7 @@ export component GuideHeading inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     callback clicked();
-    height: 40px;
+    height: 36px;
     border-radius: 10px * Theme.corners;
     background: selected ? Theme.on-surface.with-alpha(0.10) : ta.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
     animate background { duration: 120ms * Theme.motion; }
@@ -291,15 +329,15 @@ export component GuideHeading inherits Rectangle {
         padding-left: 12px;
         spacing: 4px;
         alignment: start;
-        Text { text: label; font-size: 16px; font-weight: 700; color: Theme.on-surface; vertical-alignment: center; }
-        Icon { d: Sym.chevron-right; size: 20px; y: 10px; }
+        Text { text: label; font-size: Theme.own ? 13px : 16px; font-weight: 700; color: Theme.own && !selected ? Theme.on-surface-variant : Theme.on-surface; vertical-alignment: center; }
+        Icon { d: Sym.chevron-right; size: Theme.own ? 16px : 20px; y: (parent.height - self.height) / 2; color: Theme.own ? Theme.on-surface-variant : Theme.on-surface; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 export component GuideLine inherits Rectangle {
-    height: 25px;
-    Rectangle { height: 1px; background: Theme.outline; }
+    height: Theme.own ? 17px : 25px;
+    Rectangle { x: Theme.own ? 12px : 0px; width: parent.width - 2 * self.x; height: 1px; background: Theme.outline; }
 }
 
 // ---------------------------------------------------------------- videos (Thumbs.kt, Cards.kt)
@@ -348,7 +386,7 @@ export component Thumb inherits Rectangle {
         y: parent.height - 4px;
         height: 4px;
         background: #FFFFFF66;
-        Rectangle { x: 0; width: parent.width * clamp(v.progress, 0.0, 1.0); background: #FF0033; }
+        Rectangle { x: 0; width: parent.width * clamp(v.progress, 0.0, 1.0); background: Theme.track; }
     }
 }
 
@@ -394,8 +432,8 @@ export component VideoCard inherits Rectangle {
     property <bool> on-dots;
     // lit under the pointer, a little wider than what is on it
     Rectangle {
-        x: -7px; y: -7px; width: parent.width + 14px; height: parent.height - 12px;
-        border-radius: 20px * Theme.corners; background: Theme.hover;
+        x: -8px; y: -8px; width: parent.width + 16px; height: parent.height - 8px;
+        border-radius: 20px * Theme.corners; background: Theme.own ? Theme.surface-container : Theme.hover;
         opacity: root.over ? 1 : 0;
         animate opacity { duration: 140ms * Theme.motion; }
     }
@@ -410,7 +448,7 @@ export component VideoCard inherits Rectangle {
         }
     }
     col := VerticalLayout {
-        padding-bottom: 32px;
+        padding-bottom: 24px;
         if !hide-thumbs && !v.round: Thumb { v: v; }
         if v.round: Rectangle {
             height: self.width * 9 / 16;
@@ -430,17 +468,9 @@ export component VideoCard inherits Rectangle {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 3px;
-                Text {
-                    text: v.title;
-                    font-size: Theme.title-small;
-                    font-weight: 600;
-                    color: Theme.on-surface;
-                    wrap: word-wrap;
-                    overflow: elide;
-                    min-height: 14px; max-height: 2 * 21px * Theme.text-scale;
-                    horizontal-alignment: v.round ? center : left;
-                }
+                alignment: start;
+                spacing: 4px;
+                Lines { text: v.title; align: v.round ? center : left; }
                 if (v.kind == "video" || v.kind == "short") && v.author != "": Rectangle {
                     height: nm.preferred-height;
                     nm := Text { x: 0; width: parent.width; text: v.author; font-size: Theme.body-small; color: nt.has-hover ? Theme.on-surface : Theme.on-surface-variant; overflow: elide; }
@@ -450,15 +480,7 @@ export component VideoCard inherits Rectangle {
                         changed has-hover => { root.on-name = self.has-hover; }
                     }
                 }
-                Text {
-                    text: v.details;
-                    font-size: Theme.body-small;
-                    color: Theme.on-surface-variant;
-                    wrap: word-wrap;
-                    overflow: elide;
-                    min-height: 14px; max-height: 2 * 18px * Theme.text-scale;
-                    horizontal-alignment: v.round ? center : left;
-                }
+                Lines { text: v.details; size: Theme.body-small; weight: 400; ink: Theme.on-surface-variant; align: v.round ? center : left; }
             }
             if !v.round: IconButton {
                 d: Sym.more-vert;
@@ -516,24 +538,27 @@ export component VideoRow inherits Rectangle {
         }
         VerticalLayout {
             horizontal-stretch: 1;
-            spacing: 4px;
+            spacing: big ? 6px : 4px;
+            padding-top: v.round ? 0px : big ? 4px : 1px;
             alignment: v.round ? center : start;
-            Text {
-                text: v.title;
-                font-size: big ? 18px * Theme.text-scale : Theme.title-small;
-                font-weight: big ? 600 : 600;
-                color: Theme.on-surface;
-                wrap: word-wrap;
-                overflow: elide;
-                min-height: 14px; max-height: big ? 2 * 26px * Theme.text-scale : 2 * 21px * Theme.text-scale;
+            Lines { text: v.title; size: big ? 18px * Theme.text-scale : Theme.title-small; }
+            if big && v.kind == "video" && v.author != "": Text { text: v.details; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
+            // (wide: the channel with its picture, which opens it)
+            if big && v.kind == "video" && v.author != "": HorizontalLayout {
+                alignment: start; spacing: 8px; height: 32px;
+                if v.avatar.width > 0: Rectangle {
+                    y: 4px; width: 24px; height: 24px; border-radius: 12px; clip: true; background: Theme.surface-variant;
+                    Image { source: v.avatar; width: 100%; height: 100%; image-fit: cover; }
+                }
+                Text {
+                    text: v.author; font-size: Theme.body-small; font-weight: 500; vertical-alignment: center; overflow: elide;
+                    color: nta.has-hover ? Theme.on-surface : Theme.on-surface-variant;
+                    nta := TouchArea { enabled: v.channel-id != ""; mouse-cursor: pointer; clicked => { root.open-channel(v); } }
+                }
             }
-            Text {
-                text: v.kind == "video" || v.kind == "short" ? v.details + (v.details != "" && v.author != "" ? "\n" : "") + v.author : v.author + (v.author != "" && v.details != "" ? " · " : "") + v.details;
-                font-size: Theme.body-small;
-                color: Theme.on-surface-variant;
-                wrap: word-wrap;
-                overflow: elide;
-                min-height: 14px; max-height: 2 * 18px * Theme.text-scale;
+            if !(big && v.kind == "video" && v.author != ""): Lines {
+                text: v.kind == "video" || v.kind == "short" ? v.author + (v.details != "" && v.author != "" ? "\n" : "") + v.details : v.author + (v.author != "" && v.details != "" ? " · " : "") + v.details;
+                size: Theme.body-small; weight: 400; ink: Theme.on-surface-variant;
             }
         }
         dots := IconButton {
@@ -566,7 +591,7 @@ export component ShortCard inherits Rectangle {
             background: Theme.surface-variant;
             if !hide-thumbs: Image { source: v.thumb; width: 100%; height: 100%; image-fit: cover; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 220ms * Theme.motion; } }
         }
-        Text { text: v.title; font-size: Theme.title-small; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; min-height: 14px; max-height: 42px * Theme.text-scale; }
+        Lines { text: v.title; }
         Text { text: v.details; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
     }
     area := TouchArea {
@@ -692,7 +717,7 @@ export component Tick inherits Rectangle {
     border-width: on ? 0px : 2px;
     border-color: Theme.on-surface-variant;
     background: on ? Theme.accent : transparent;
-    if on: Icon { d: Sym.check; size: 18px; color: Theme.bg; }
+    if on: Icon { d: Sym.check; size: 18px; color: Theme.own ? Theme.on-fill : Theme.bg; }
 }
 
 /** a page with nothing on it, or one that couldn't be loaded: a picture, a line, what to do about it (Components.kt Empty,
@@ -843,7 +868,7 @@ export component Toast inherits Rectangle {
     width: tl.preferred-width;
     height: 44px;
     border-radius: 10px * Theme.corners;
-    background: Theme.dark ? #F1F1F1 : #222222;
+    background: Theme.dark ? #F1F1F1 : Theme.own ? #10201F : #222222;
     drop-shadow-blur: 12px;
     drop-shadow-color: #00000055;
     tl := HorizontalLayout {
@@ -854,7 +879,7 @@ export component Toast inherits Rectangle {
             border-radius: 6px;
             background: ata.has-hover ? #FFFFFF22 : transparent;
             animate background { duration: 120ms * Theme.motion; }
-            at := Text { text: root.action; color: Theme.dark ? #065FD4 : #3EA6FF; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            at := Text { text: root.action; color: Theme.own ? (Theme.dark ? #0B7F74 : #2DD4BF) : Theme.dark ? #065FD4 : #3EA6FF; font-size: 14px; font-weight: 700; vertical-alignment: center; }
             ata := TouchArea { mouse-cursor: pointer; clicked => { root.act(); } }
         }
     }
@@ -881,14 +906,15 @@ export component DropItem inherits Rectangle {
     in property <string> label;
     in property <bool> on;
     callback clicked();
-    height: 48px;
+    height: 40px;
     min-width: dl.preferred-width;
+    border-radius: 9px * Theme.corners;
     background: ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
     animate background { duration: 120ms * Theme.motion; }
     dl := HorizontalLayout {
         padding-left: 12px; padding-right: 12px; spacing: 12px;
         Text { text: label; font-size: 14px; font-weight: 500; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        if on: Icon { d: Sym.check; size: 20px; y: 14px; }
+        if on: Icon { d: Sym.check; size: 20px; y: 10px; color: Theme.accent; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }

@@ -9,12 +9,12 @@ import { T, Icon, IconButton, PillButton, TextButton, Spinner, Chip, Switch } fr
 
 /** the music window's own greys: the rooms of it stand as panels on something darker */
 export global Skin {
-    out property <color> room: Theme.dark ? #000000 : #E4E7EB;
-    out property <color> panel: Theme.black ? #0D0E10 : Theme.dark ? #131417 : #FFFFFF;
+    out property <color> room: Theme.own ? Theme.room : Theme.dark ? #000000 : #E4E7EB;
+    out property <color> panel: Theme.own ? Theme.bg : Theme.black ? #0D0E10 : Theme.dark ? #131417 : #FFFFFF;
     out property <color> raised: Theme.dark ? #FFFFFF14 : #0000000C;
     out property <color> raised-more: Theme.dark ? #FFFFFF24 : #00000018;
     out property <color> ink: Theme.dark ? #08201D : #FFFFFF;      // on the accent
-    out property <length> round: 12px * Theme.corners;
+    out property <length> round: Theme.own ? Theme.r-panel : 12px * Theme.corners;
 }
 
 export struct SongItem { id: string, title: string, line: string, length: string, cover: image, liked: bool, playing: bool, number: int,

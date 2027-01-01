@@ -1404,5 +1404,9 @@
 "Processor": "Prozessor",
 "Graphics card": "Grafikkarte",
 "Graphics card (copied)": "Grafikkarte (kopiert)",
-"Sound dropouts": "Tonaussetzer"
+"Sound dropouts": "Tonaussetzer",
+"Keep at the bottom": "Unten anheften",
+"Float over the page": "Über der Seite schweben",
+"Mini player at the bottom": "Mini-Player unten",
+"A bar under the page instead of a small video over it": "Eine Leiste unter der Seite statt eines kleinen Videos darüber"
 }

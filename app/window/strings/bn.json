@@ -1404,5 +1404,9 @@
 "Processor": "প্রসেসর",
 "Graphics card": "গ্রাফিক্স কার্ড",
 "Graphics card (copied)": "গ্রাফিক্স কার্ড (কপি)",
-"Sound dropouts": "শব্দ বিচ্ছিন্নতা"
+"Sound dropouts": "শব্দ বিচ্ছিন্নতা",
+"Keep at the bottom": "নিচে রাখুন",
+"Float over the page": "পৃষ্ঠার উপরে ভাসান",
+"Mini player at the bottom": "মিনি প্লেয়ার নিচে",
+"A bar under the page instead of a small video over it": "পৃষ্ঠার উপরে ছোট ভিডিওর বদলে নিচে একটি বার"
 }

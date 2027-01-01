@@ -4,7 +4,7 @@
 
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, Icon, IconButton, PillButton, Avatar, Spinner, Switch, RowGroup } from "parts.slint";
+import { T, Icon, IconButton, PillButton, Avatar, Spinner, Switch, RowGroup, Under } from "parts.slint";
 
 export struct SheetRow {
     key: string,
@@ -138,8 +138,8 @@ export component SheetBox inherits Rectangle {
     Rectangle {
         width: min(480px, root.width - 48px);
         height: min(col.preferred-height, root.height - 48px);
-        border-radius: 24px * Theme.corners;
-        background: Theme.surface-container;
+        border-radius: 20px * Theme.corners;
+        background: Theme.own ? Theme.surface-high : Theme.surface-container;
         clip: true;
         TouchArea { }
         col := VerticalLayout {
@@ -191,7 +191,8 @@ component Reaction inherits Rectangle {
 export component SideBox inherits Rectangle {
     height: 520px;
     border-radius: 12px * Theme.corners;
-    border-width: 1px;
+    background: Theme.own ? Theme.surface-container : transparent;
+    border-width: Theme.own ? 0px : 1px;
     border-color: Theme.outline;
     clip: true;
     property <int> tick: Side.tick;
@@ -252,7 +253,7 @@ export component SideBox inherits Rectangle {
         if Side.kind == "room": HorizontalLayout {
             height: 56px; padding-left: 12px; padding-right: 8px; padding-bottom: 8px; spacing: 4px;
             Rectangle {
-                horizontal-stretch: 1; height: 44px; border-radius: 22px * Theme.corners; background: Theme.surface-container;
+                horizontal-stretch: 1; height: 44px; border-radius: 22px * Theme.corners; background: Theme.own ? Theme.surface-high : Theme.surface-container;
                 if Side.text == "": Text { x: 16px; text: T.tr("Send a message"); font-size: 14px; color: Theme.on-surface-variant; }
                 TextInput {
                     x: 16px; width: parent.width - 32px; height: 100%;
@@ -320,7 +321,7 @@ export component SavesPage inherits Rectangle {
         content-height: page.preferred-height;
         page := VerticalLayout {
             alignment: start;
-            padding-left: max(24px, (root.width - 920px) / 2); padding-right: self.padding-left; padding-top: 16px; padding-bottom: 48px;
+            padding-left: max(24px, (root.width - 920px) / 2); padding-right: self.padding-left; padding-top: 16px; padding-bottom: 48px + Under.room;
             HorizontalLayout {
                 height: 56px; spacing: 12px;
                 Text { text: T.tr("Downloads"); font-size: 26px * Theme.text-scale; font-weight: 800; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; }

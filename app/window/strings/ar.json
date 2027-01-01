@@ -1511,5 +1511,9 @@
 "Processor": "المعالج",
 "Graphics card": "بطاقة الرسوميات",
 "Graphics card (copied)": "بطاقة الرسوميات (نسخ)",
-"Sound dropouts": "انقطاعات الصوت"
+"Sound dropouts": "انقطاعات الصوت",
+"Keep at the bottom": "تثبيت في الأسفل",
+"Float over the page": "تعويم فوق الصفحة",
+"Mini player at the bottom": "المشغل المصغر في الأسفل",
+"A bar under the page instead of a small video over it": "شريط أسفل الصفحة بدلاً من فيديو صغير فوقها"
 }

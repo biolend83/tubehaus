@@ -1404,5 +1404,9 @@
 "Processor": "处理器",
 "Graphics card": "显卡",
 "Graphics card (copied)": "显卡(复制)",
-"Sound dropouts": "声音中断"
+"Sound dropouts": "声音中断",
+"Keep at the bottom": "固定在底部",
+"Float over the page": "悬浮在页面上",
+"Mini player at the bottom": "迷你播放器固定在底部",
+"A bar under the page instead of a small video over it": "用页面下方的一栏代替页面上的小视频"
 }

@@ -3,7 +3,7 @@
 
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, Icon, IconButton, SubscribeButton, Spinner } from "parts.slint";
+import { T, Icon, IconButton, SubscribeButton, Spinner, Lines, Corners } from "parts.slint";
 import { Player } from "watch.slint";
 
 export global Shorts {
@@ -44,7 +44,7 @@ component SideButton inherits VerticalLayout {
 }
 
 export component ShortsPage inherits FocusScope {
-    property <length> h: root.height - 32px;
+    property <length> h: root.height - 40px;
     property <length> w: h * 9 / 16;
     property <duration> last-wheel;
     key-pressed(e) => {
@@ -56,12 +56,11 @@ export component ShortsPage inherits FocusScope {
     init => { self.focus(); }
     HorizontalLayout {
         alignment: center;
-        padding-top: 16px;
-        padding-bottom: 16px;
-        spacing: 16px;
+        padding-top: 20px;
+        padding-bottom: 20px;
+        spacing: 20px;
         Rectangle {
             width: root.w;
-            border-radius: 16px;
             clip: true;
             background: black;
             init => { Player.view-w = self.width; Player.view-h = self.height; }
@@ -107,14 +106,15 @@ export component ShortsPage inherits FocusScope {
                         SubscribeButton { subbed: Shorts.subbed; clicked => { Shorts.subscribe(); } }
                         Rectangle { horizontal-stretch: 1; }
                     }
-                    Text { text: Shorts.title; color: white; font-size: 14px; wrap: word-wrap; min-height: 14px; max-height: 40px; overflow: elide; }
+                    Lines { text: Shorts.title; ink: white; size: 15px; weight: 500; }
                 }
             }
             // how far it has played
             Rectangle {
                 y: parent.height - 3px; height: 3px; background: #FFFFFF44;
-                Rectangle { x: 0; width: parent.width * Player.at; background: #FF0033; }
+                Rectangle { x: 0; width: parent.width * Player.at; background: Theme.track; }
             }
+            Corners { r: 18px * Theme.corners; }
         }
         VerticalLayout {
             alignment: end;

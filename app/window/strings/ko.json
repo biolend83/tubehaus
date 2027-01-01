@@ -1583,5 +1583,9 @@
 "Processor": "프로세서",
 "Graphics card": "그래픽 카드",
 "Graphics card (copied)": "그래픽 카드 (복사)",
-"Sound dropouts": "소리 끊김"
+"Sound dropouts": "소리 끊김",
+"Keep at the bottom": "아래에 고정",
+"Float over the page": "페이지 위에 띄우기",
+"Mini player at the bottom": "미니 플레이어를 아래에 고정",
+"A bar under the page instead of a small video over it": "페이지 위의 작은 영상 대신 페이지 아래의 막대로 보여요"
 }

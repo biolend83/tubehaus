@@ -285,6 +285,7 @@ impl Ui {
         l.set_info("".into());
         l.set_banner(Image::default());
         l.set_avatar(Image::default());
+        l.set_tint(slint::Color::default());
         l.set_has_avatar(false);
         l.set_can_sub(false);
         l.set_chips(model(vec![]));
@@ -1741,6 +1742,7 @@ impl Ui {
         if shown && !m.get_shown() { m.set_off_x(0.0); m.set_off_y(0.0); }
         m.set_shown(shown);
         m.set_details(self.settings["miniDetails"].as_bool().unwrap_or(true));
+        m.set_docked(self.flag("miniDock"));
         let mw = self.settings["miniWidth"].as_i64().unwrap_or(0);
         if mw > 0 { m.set_card_width(mw as f32); }
         m.set_title(self.watch.video.title.clone().into());

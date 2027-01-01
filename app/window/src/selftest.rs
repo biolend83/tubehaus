@@ -318,11 +318,12 @@ pub fn step(u: &mut Ui) {
         51 => if since > Duration::from_millis(1400) {
             note(&mut t, "turn", turned("maximized"));
             shot(u, &t.out, "2l-maximized.png");
+            u.w.global::<Watch>().set_beside(1);
             turn(u, |w| w.set_maximized(false));
             t.step = 52;
             t.at = Instant::now();
         },
-        52 => if since > Duration::from_millis(1400) { note(&mut t, "turn", turned("back")); turn(u, |_| {}); u.set_full(true); t.step = 53; t.at = Instant::now(); },
+        52 => if since > Duration::from_millis(1400) { shot(u, &t.out, "2n-chapters.png"); note(&mut t, "turn", turned("back")); turn(u, |_| {}); u.set_full(true); t.step = 53; t.at = Instant::now(); },
         53 => if since > Duration::from_millis(1400) {
             note(&mut t, "turn", turned("full screen"));
             shot(u, &t.out, "2m-full.png");
@@ -446,6 +447,9 @@ pub fn step(u: &mut Ui) {
             if since > Duration::from_secs(1) {
                 shot(u, &t.out, "12-list-sort.png");
                 u.w.global::<crate::Popup>().set_open(false);
+                // the small player as a bar under the page
+                u.patch(json!({ "miniDock": true }));
+                u.update_mini();
                 u.w.window().set_maximized(true);
                 t.step = 106;
                 t.at = Instant::now();

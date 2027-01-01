@@ -1,5 +1,6 @@
-// The app's colours and type, from common/.../ui/Theme.kt: the same schemes (TubeHaus, TubeHaus 1.5, YouTube),
-// light, dark and black, the same accent, corners and type sizes.
+// The app's colours and type. Its own look since 4.0: one ground, the pages on it as panels, teal for what is chosen and
+// for what goes on. The looks of the other apps (common/.../ui/Theme.kt: TubeHaus, TubeHaus 1.5, YouTube) are there to
+// pick; with those the ground and the panels are one.
 
 import { Palette } from "std-widgets.slint";
 
@@ -8,8 +9,8 @@ export global Theme {
     in-out property <int> mode: 2;
     // what the system wants, when following it
     out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
-    // Settings → Design: 0 TubeHaus, 3 TubeHaus 1.5, 4 YouTube
-    in-out property <int> look: 0;
+    // Settings → Design: 5 TubeHaus 4, 0 TubeHaus, 3 TubeHaus 1.5, 4 YouTube
+    in-out property <int> look: 5;
     // Settings → Display → Corners, 0..2
     in-out property <float> corners: 1.0;
     // the dark side of "follow the system" is black (#78)
@@ -22,27 +23,41 @@ export global Theme {
     out property <bool> dark: mode == 2 || mode == 3 || (mode == 0 && system-dark);
     out property <bool> black: mode == 3 || (dark && night-black);
     property <bool> yt-greys: look == 3 || look == 4;
+    out property <bool> own: look == 5;
 
-    out property <color> bg: black ? #000000 : dark ? #0F0F0F : #FFFFFF;
-    out property <color> on-surface: dark ? #F1F1F1 : #0F0F0F;
+    // what the panels lie on, the space between them, their corners
+    out property <color> room: !own ? bg : black ? #000000 : dark ? #06090A : #E6ECEC;
+    out property <length> gap: own ? 8px : 0px;
+    out property <length> r-panel: own ? 16px * corners : 0px;
+    // the main button, the chosen chip, and the words on them
+    out property <color> fill: own ? accent : on-surface;
+    out property <color> on-fill: !own ? bg : dark ? #04211D : #FFFFFF;
+    // how far a video is
+    out property <color> track: own ? #2DD4BF : #FF0033;
+    out property <color> link: look == 4 ? on-surface : accent;
+    // replies, and other small buttons made of words
+    out property <color> say: own ? accent : dark ? #3EA6FF : #065FD4;
+
+    out property <color> bg: own ? (black ? #0A0C0D : dark ? #101516 : #FFFFFF) : black ? #000000 : dark ? #0F0F0F : #FFFFFF;
+    out property <color> on-surface: own ? (dark ? #ECF2F2 : #0D1718) : dark ? #F1F1F1 : #0F0F0F;
     out property <color> primary: on-surface;
     out property <color> on-primary: dark ? #0F0F0F : #FFFFFF;
-    out property <color> on-surface-variant: yt-greys ? (dark ? #AAAAAA : #606060) : (dark ? #A7ABB2 : #5F6368);
+    out property <color> on-surface-variant: own ? (dark ? #98A6A8 : #566568) : yt-greys ? (dark ? #AAAAAA : #606060) : (dark ? #A7ABB2 : #5F6368);
     // chips, pills, picture placeholders
-    out property <color> surface-variant: black ? #1C1D20 : yt-greys ? (dark ? #272727 : #F2F2F2) : (dark ? #232428 : #EEF0F2);
-    out property <color> surface-low: black ? #0B0B0C : yt-greys ? (dark ? #161616 : #F9F9F9) : (dark ? #16171A : #F7F8F9);
+    out property <color> surface-variant: own ? (black ? #181D1E : dark ? #1F2729 : #EDF2F2) : black ? #1C1D20 : yt-greys ? (dark ? #272727 : #F2F2F2) : (dark ? #232428 : #EEF0F2);
+    out property <color> surface-low: own ? (black ? #0E1112 : dark ? #141A1B : #F6F9F9) : black ? #0B0B0C : yt-greys ? (dark ? #161616 : #F9F9F9) : (dark ? #16171A : #F7F8F9);
     // boxes that hold rows, settings, descriptions
-    out property <color> surface-container: black ? #141517 : yt-greys ? (dark ? #1E1E1E : #F2F2F2) : (dark ? #1C1D20 : #F2F3F5);
+    out property <color> surface-container: own ? (black ? #121617 : dark ? #171E1F : #F3F7F7) : black ? #141517 : yt-greys ? (dark ? #1E1E1E : #F2F2F2) : (dark ? #1C1D20 : #F2F3F5);
     // what sits on a box; menus
-    out property <color> surface-high: black ? #232428 : yt-greys ? (dark ? #272727 : #FFFFFF) : (dark ? #2B2D31 : #FFFFFF);
-    out property <color> surface-highest: yt-greys ? (dark ? #3A3A3A : #E5E5E5) : (dark ? #303237 : #E1E4E8);
-    out property <color> outline: yt-greys ? (dark ? #303030 : #E5E5E5) : (dark ? #2A2C30 : #E6E8EB);
+    out property <color> surface-high: own ? (black ? #1D2324 : dark ? #232C2E : #FFFFFF) : black ? #232428 : yt-greys ? (dark ? #272727 : #FFFFFF) : (dark ? #2B2D31 : #FFFFFF);
+    out property <color> surface-highest: own ? (dark ? #2E393B : #DDE6E6) : yt-greys ? (dark ? #3A3A3A : #E5E5E5) : (dark ? #303237 : #E1E4E8);
+    out property <color> outline: own ? (dark ? #242D2F : #DFE7E7) : yt-greys ? (dark ? #303030 : #E5E5E5) : (dark ? #2A2C30 : #E6E8EB);
     out property <color> error: dark ? #FF4E45 : #CC0000;
     out property <color> red: #FF0033;
 
     // "you are here", switches that are on, the progress bar
-    out property <color> accent: look == 3 ? (dark ? #3EA6FF : #065FD4) : look == 4 ? #FF0033 : dark ? #2DD4BF : #0D9488;
-    out property <color> accent-soft: look == 3 ? (dark ? #FFFFFF24 : #00000012) : look == 4 ? (dark ? #FF003333 : #FF00331F) : dark ? #2DD4BF2E : #14B8A629;
+    out property <color> accent: own ? (dark ? #2DD4BF : #0B7F74) : look == 3 ? (dark ? #3EA6FF : #065FD4) : look == 4 ? #FF0033 : dark ? #2DD4BF : #0D9488;
+    out property <color> accent-soft: own ? (dark ? #2DD4BF26 : #0D94881F) : look == 3 ? (dark ? #FFFFFF24 : #00000012) : look == 4 ? (dark ? #FF003333 : #FF00331F) : dark ? #2DD4BF2E : #14B8A629;
     out property <color> hover: dark ? #FFFFFF0F : #0000000D;
     out property <color> pressed: dark ? #FFFFFF1A : #0000001A;
     out property <color> scrim: #00000099;

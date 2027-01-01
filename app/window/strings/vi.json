@@ -1526,5 +1526,9 @@
 "Processor": "Bộ xử lý",
 "Graphics card": "Card đồ họa",
 "Graphics card (copied)": "Card đồ họa (sao chép)",
-"Sound dropouts": "Số lần ngắt tiếng"
+"Sound dropouts": "Số lần ngắt tiếng",
+"Keep at the bottom": "Ghim ở dưới",
+"Float over the page": "Nổi trên trang",
+"Mini player at the bottom": "Trình phát nhỏ ở dưới",
+"A bar under the page instead of a small video over it": "Một thanh dưới trang thay cho video nhỏ phía trên"
 }

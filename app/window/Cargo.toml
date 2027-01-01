@@ -13,7 +13,8 @@ player = ["dep:thplay", "thplay/ffmpeg", "dep:glow"]
 static = ["player", "thplay/static"]
 
 [dependencies]
-slint = { version = "1", features = ["raw-window-handle-06", "unstable-winit-030"] }
+# (1.19: an ellipsis is drawn once, not at every change of script)
+slint = { version = "1.19", features = ["raw-window-handle-06", "unstable-winit-030"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
@@ -31,7 +32,7 @@ glow = { version = "0.18", optional = true }
 windows = { version = "0.62", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_WinRT", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
     "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem",
     "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
-    "Win32_Graphics_OpenGL", "Win32_UI_WindowsAndMessaging"] }
+    "Win32_Graphics_OpenGL", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 slint-build = "1"

@@ -1404,5 +1404,9 @@
 "Processor": "Процессор",
 "Graphics card": "Видеокарта",
 "Graphics card (copied)": "Видеокарта (с копированием)",
-"Sound dropouts": "Прерывания звука"
+"Sound dropouts": "Прерывания звука",
+"Keep at the bottom": "Закрепить внизу",
+"Float over the page": "Поверх страницы",
+"Mini player at the bottom": "Мини-плеер внизу",
+"A bar under the page instead of a small video over it": "Полоса под страницей вместо маленького видео поверх неё"
 }

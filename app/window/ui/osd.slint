@@ -69,16 +69,17 @@ export component GlassKey inherits Rectangle {
 export component ThinBar inherits Rectangle {
     in property <float> at;
     in property <float> loaded;
+    in property <color> ground: #FFFFFF55;
     in property <bool> live;
     out property <bool> has-hover: ta.has-hover || ta.pressed;
     callback seek(float);
     property <float> shown: ta.pressed ? clamp(ta.mouse-x / self.width, 0, 1) : live ? 1 : clamp(at, 0, 1);
     height: 14px;
     Rectangle {
-        y: parent.height - self.height; height: root.has-hover ? 6px : 3px; background: #FFFFFF55;
+        y: parent.height - self.height; height: root.has-hover ? 6px : 3px; background: root.ground;
         animate height { duration: 100ms * Theme.motion; }
-        Rectangle { x: 0; width: parent.width * clamp(root.loaded, 0, 1); background: #FFFFFF55; }
-        Rectangle { x: 0; width: parent.width * root.shown; background: #FF0033; }
+        Rectangle { x: 0; width: parent.width * clamp(root.loaded, 0, 1); background: root.ground; }
+        Rectangle { x: 0; width: parent.width * root.shown; background: Theme.track; }
     }
     ta := TouchArea {
         enabled: !root.live;

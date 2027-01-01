@@ -72,8 +72,10 @@ impl Ui {
         p.set_holding(false);
         p.set_zoom(1.0); p.set_pan_x(0.0); p.set_pan_y(0.0);
         p.set_poster(Image::default());
+        self.w.global::<crate::Watch>().set_still(Image::default());
+        self.w.global::<crate::Watch>().set_beside(0);
         let wg = self.wgen;
-        thumbs::load(v.thumb(), false, move |px| { let _ = slint::invoke_from_event_loop(move || with(move |u| if u.wgen == wg { u.w.global::<Player>().set_poster(Image::from_rgba8(px)); })); });
+        thumbs::load(v.thumb(), false, move |px| { let _ = slint::invoke_from_event_loop(move || with(move |u| if u.wgen == wg { let still = Image::from_rgba8(px); u.w.global::<crate::Watch>().set_still(still.clone()); u.w.global::<Player>().set_poster(still); })); });
     }
 
     // ------------------------------------------------------------------ signs over the picture
