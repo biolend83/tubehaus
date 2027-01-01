@@ -1,0 +1,88 @@
+// What shows over a picture for a moment: the round sign of play and pause, the pill of the volume, the speed or the
+// size, and the few keys of a small player. They know nothing of the player: what they say is given to them.
+
+import { Theme } from "theme.slint";
+import { Sym } from "icons.slint";
+import { Icon } from "parts.slint";
+
+/** play or pause, grown and gone: one each time [tick] grows */
+export component Bezel inherits Rectangle {
+    in property <string> d;
+    in property <int> tick;
+    property <float> at: 1;
+    width: 72px; height: 72px;
+    visible: at < 1;
+    changed tick => { self.at = 0; run.running = true; }
+    run := Timer { interval: 16ms; running: false; triggered => { root.at = min(1, root.at + 0.034); if root.at >= 1 { self.running = false; } } }
+    Rectangle {
+        width: 72px * (0.8 + root.at * 0.5); height: self.width; border-radius: self.width / 2;
+        background: #00000099;
+        opacity: root.at < 0.4 ? 1 : (1 - root.at) / 0.6;
+        Icon { d: root.d; size: 36px; color: white; }
+    }
+}
+
+/** an icon, a word and how full it is (below 0: no bar), for as long as [tick] keeps growing and a second after */
+export component OsdPill inherits Rectangle {
+    in property <string> d;
+    in property <string> text;
+    in property <float> level: -1;
+    in property <int> tick;
+    property <bool> on;
+    width: lay.preferred-width;
+    height: 44px;
+    border-radius: 22px;
+    background: #000000B3;
+    opacity: on ? 1 : 0;
+    visible: opacity > 0;
+    animate opacity { duration: 160ms * Theme.motion; }
+    changed tick => { self.on = true; gone.running = false; gone.running = true; }
+    gone := Timer { interval: 1100ms; running: false; triggered => { root.on = false; self.running = false; } }
+    lay := HorizontalLayout {
+        padding-left: 16px; padding-right: 18px; spacing: 12px;
+        if root.d != "": Icon { d: root.d; size: 22px; color: white; y: 11px; }
+        if root.level >= 0: Rectangle {
+            width: 120px;
+            Rectangle {
+                height: 4px; border-radius: 2px; background: #FFFFFF4D;
+                Rectangle { x: 0; width: parent.width * min(1, root.level); border-radius: 2px; background: white; }
+            }
+        }
+        Text { text: root.text; color: white; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+    }
+}
+
+/** a round key over a picture */
+export component GlassKey inherits Rectangle {
+    in property <string> d;
+    in property <length> size: 40px;
+    in property <length> icon-size: 24px;
+    out property <bool> has-hover: ta.has-hover;
+    callback clicked();
+    width: size; height: size; border-radius: size / 2;
+    background: ta.pressed ? #FFFFFF40 : ta.has-hover ? #FFFFFF26 : transparent;
+    Icon { d: root.d; size: root.icon-size; color: white; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/** the bar of a small player: thin, thicker under the pointer, pulled to a place */
+export component ThinBar inherits Rectangle {
+    in property <float> at;
+    in property <float> loaded;
+    in property <bool> live;
+    out property <bool> has-hover: ta.has-hover || ta.pressed;
+    callback seek(float);
+    property <float> shown: ta.pressed ? clamp(ta.mouse-x / self.width, 0, 1) : live ? 1 : clamp(at, 0, 1);
+    height: 14px;
+    Rectangle {
+        y: parent.height - self.height; height: root.has-hover ? 6px : 3px; background: #FFFFFF55;
+        animate height { duration: 100ms * Theme.motion; }
+        Rectangle { x: 0; width: parent.width * clamp(root.loaded, 0, 1); background: #FFFFFF55; }
+        Rectangle { x: 0; width: parent.width * root.shown; background: #FF0033; }
+    }
+    ta := TouchArea {
+        enabled: !root.live;
+        mouse-cursor: pointer;
+        clicked => { root.seek(clamp(self.mouse-x / root.width, 0, 1)); }
+    }
+}

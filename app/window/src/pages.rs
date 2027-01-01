@@ -1061,6 +1061,30 @@ impl Ui {
         }).cloned()
     }
 
+    /// The video a card or a row on screen is for, wherever that is.
+    fn video_of(&self, it: &VideoItem) -> Option<Video> {
+        let id = it.id.as_str();
+        if let Some(Entry::Video(v)) = self.entry_of(id) { return Some(v); }
+        self.related_or_queue(id).or_else(|| self.resume_video.clone().filter(|v| v.id == id))
+            .or_else(|| (it.kind == "video" && !id.is_empty()).then(|| Video { id: id.into(), title: it.title.to_string(), author: it.author.to_string(), channel_id: it.channel_id.to_string(), ..Default::default() }))
+    }
+
+    /// The buttons over a picture.
+    fn quick_later(&mut self, it: VideoItem, on: bool) {
+        let Some(v) = self.video_of(&it) else { return };
+        // (it may be there already: then it is taken out the second time it is pressed, like any other)
+        self.set_in_list("wl", &v, on);
+        self.toast(&trs(if on { "Saved to Watch later" } else { "Removed from Watch later" }));
+    }
+
+    fn quick_queue(&mut self, it: VideoItem) {
+        let Some(v) = self.video_of(&it) else { return };
+        // nothing plays: it is the first to
+        if self.watch.video.id.is_empty() { self.open_video(v, None); return; }
+        self.popup_for = Some(Menu::Video(v));
+        self.menu_chose("queue");
+    }
+
     fn list_open(&mut self, it: VideoItem) {
         let id = it.id.to_string();
         if it.kind == "short" {
@@ -1784,6 +1808,9 @@ pub fn wire(w: &AppWindow) {
             if let Some(v) = v { u.video_menu(v, x, y); }
         })
     });
+    let q = w.global::<crate::Quick>();
+    q.on_later(|it, on| with(move |u| u.quick_later(it, on)));
+    q.on_queue(|it| with(move |u| u.quick_queue(it)));
     l.on_chip(|k| { let k = k.to_string(); with(move |u| u.list_chip(&k)) });
     l.on_action(|k| { let k = k.to_string(); with(move |u| u.list_action(&k)) });
     l.on_load_more(|| with(|u| u.load_more()));

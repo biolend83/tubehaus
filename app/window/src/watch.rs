@@ -16,6 +16,7 @@ use crate::prefs;
 use crate::player::{Fit, Frame, Open, State};
 pub static MORE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 use crate::{bg, dur, engine, tr, trs, with, AppWindow, Img, Screen, Slot, Ui};
+use crate::stage::Act;
 use crate::{Chapter as UiChapter, CommentItem, ListChipW, MenuOption, Nav, Player, Shorts, Watch};
 
 #[derive(Default)]
@@ -39,7 +40,6 @@ pub struct WatchState {
     /// SponsorBlock: start, end, category
     pub sponsor: Vec<(i64, i64, String)>,
     pub skipped: HashSet<i64>,
-    pub skip_note_until: Option<Instant>,
     /// captions: from, to, text
     pub cues: Vec<(i64, i64, String)>,
     pub caption: Option<usize>,
@@ -54,7 +54,6 @@ pub struct WatchState {
     pub last_pos: i64,
     pub last_save: Option<Instant>,
     pub ended_handled: bool,
-    pub hover: u64,
     pub volume_dirty: Option<Instant>,
     /// the videos opened before, for Previous
     pub before: Vec<Video>,
@@ -69,6 +68,8 @@ pub struct WatchState {
     pub moments: Vec<(i64, String, i32)>,
     /// a video that stopped with an error is asked for anew: which one, how often, where it was, and whether that is under way
     pub heal: Heal,
+    /// the player under the hand (stage.rs)
+    pub stage: crate::stage::Stage,
 }
 
 #[derive(Default)]
@@ -198,6 +199,7 @@ impl Ui {
         ws.up_next = None; ws.up_next_off = false; ws.counted_start = false; ws.pending_ms = 0; ws.watched_ms = 0; ws.last_pos = 0;
         ws.last_save = None; ws.ended_handled = false;
         self.menu_new_video();
+        self.stage_new_video(&v);
         self.side_new_video();
         if self.watch.menu.transcript { self.w.global::<Watch>().set_cues(ModelRc::default()); }
 
@@ -247,7 +249,6 @@ impl Ui {
         p.set_captions_on(false);
         p.set_has_captions(false);
         p.set_sound_note("".into());
-        p.set_skip_note("".into());
         p.set_menu("".into());
         p.set_preview(Image::default());
         p.set_volume(self.num("volume", 1.0) as f32);
@@ -291,6 +292,7 @@ impl Ui {
             Err(e) => {
                 p.set_buffering(false);
                 p.set_error(e.text.clone().into());
+                if e.kind == "NETWORK" { self.later_again(true); }
                 self.w.global::<Watch>().set_note(e.text.into());
                 if e.kind == "SOON" { let id = self.watch.video.id.clone(); self.not_begun(&id); }
                 return;
@@ -316,6 +318,7 @@ impl Ui {
         let pos = &self.lib["pos"][&s.id];
         let (sec, len) = (pos[0].as_i64().unwrap_or(0), pos[1].as_i64().unwrap_or(0));
         let mut start_ms = if !s.live && sec > 10 && (len <= 0 || sec < len - 10) { sec * 1000 } else { 0 };
+        if start_ms > 0 && !self.shorts.active { self.note(&trs("Resumed at {t}").replace("{t}", &dur(sec)), &trs("Start over"), Act::Restart, 7); }
         // a moment picked in Search's Ask: from there (Ask.kt)
         if let Some((id, at)) = self.pg.start_at.take() { if id == s.id && !s.live { start_ms = at * 1000; } else if id != s.id { self.pg.start_at = Some((id, at)); } }
         let ch = self.settings["channelSpeed"][&s.channel_id].as_f64();
@@ -532,7 +535,8 @@ impl Ui {
 
     fn fill_chapters(&mut self) {
         let len = self.len_ms().max(1) as f32;
-        let cs: Vec<UiChapter> = self.watch.chapters.iter().map(|c| UiChapter { title: c.title.clone().into(), start_ms: c.start_ms as i32, at: c.start_ms as f32 / len, time: dur(c.start_ms / 1000).into(), thumb: Image::default() }).collect();
+        let mut cs: Vec<UiChapter> = self.watch.chapters.iter().map(|c| UiChapter { title: c.title.clone().into(), start_ms: c.start_ms as i32, at: c.start_ms as f32 / len, to: 1.0, time: dur(c.start_ms / 1000).into(), thumb: Image::default() }).collect();
+        for i in 1..cs.len() { cs[i - 1].to = cs[i].at; }
         self.w.global::<Player>().set_chapters(model(cs));
         // each chapter's picture, for the cards under the description
         for (i, c) in self.watch.chapters.iter().enumerate() {
@@ -776,7 +780,7 @@ impl Ui {
     }
 
     /// Try again, after an error
-    fn try_again(&mut self) {
+    pub(crate) fn try_again(&mut self) {
         if self.player.stream().is_none() {
             // it never came as far as the player
             let id = self.watch.video.id.clone();
@@ -800,6 +804,7 @@ impl Ui {
         p.set_ended(st.ended);
         p.set_error(if healing { "".into() } else { st.error.clone().unwrap_or_default().into() });
         p.set_sound_note(st.sound_issue.clone().unwrap_or_default().into());
+        if st.error.is_some() && !healing { self.later_again(false); }
         if st.ended { self.on_ended(); } else { self.watch.ended_handled = false; }
         self.update_mini();
     }
@@ -815,9 +820,10 @@ impl Ui {
             ("watch", _) => Fit::Stretch,
             _ => Fit::Whole,
         };
+        // (a picture looked at closely is drawn as large, as far as that shows more)
+        let scale = scale * p.get_zoom().clamp(1.0, 3.0);
         self.player.set_view((p.get_view_w() * scale) as i32, (p.get_view_h() * scale) as i32, fit);
         if let Some(t) = self.watch.volume_dirty { if t.elapsed() > Duration::from_millis(600) { self.watch.volume_dirty = None; self.patch(json!({ "volume": p.get_volume() })); } }
-        if let Some(t) = self.watch.skip_note_until { if Instant::now() > t { self.watch.skip_note_until = None; p.set_skip_note("".into()); } }
         if self.player.stream().is_none() { return; }
         let st = self.player.state();
         let len = self.len_ms();
@@ -828,12 +834,13 @@ impl Ui {
             p.set_buffered((st.buffered_ms.max(pos) as f32 / len as f32).clamp(0.0, 1.0));
         }
         let live = self.watch.stream.as_ref().map(|s| s.live).unwrap_or(false);
-        p.set_time(if live { trs("LIVE").into() } else { format!("{} / {}", dur(pos / 1000), dur(len / 1000)).into() });
+        p.set_time(if live { trs("LIVE").into() } else { self.time_line(pos, len).into() });
         let ch = self.watch.chapters.iter().rev().find(|c| c.start_ms <= pos).map(|c| c.title.clone()).unwrap_or_default();
         if p.get_chapter().as_str() != ch { p.set_chapter(ch.into()); }
         let can_next = self.shorts.active || !self.watch.related.is_empty() || self.watch.queue_at + 1 < self.watch.queue.len() || (self.watch.loop_list && !self.watch.queue.is_empty());
         if p.get_can_next() != can_next { p.set_can_next(can_next); }
         self.menu_tick(pos);
+        if !live { self.stage_tick(pos, len); }
         self.fill_transcript(pos);
         if p.get_chapters().row_count() == 0 && !self.watch.chapters.is_empty() && len > 0 { self.fill_chapters(); }
 
@@ -847,8 +854,7 @@ impl Ui {
                 self.watch.skipped.insert(seg.0);
                 self.player.seek(seg.1);
                 let what = match seg.2.as_str() { "sponsor" => trs("Sponsor"), "selfpromo" => trs("Self-promotion"), "interaction" => trs("Reminder to subscribe"), "intro" => trs("Intro"), "outro" => trs("Endcards"), c => c.to_string() };
-                p.set_skip_note(format!("{}: {what}", trs("Skipped")).into());
-                self.watch.skip_note_until = Some(Instant::now() + Duration::from_secs(3));
+                self.note(&format!("{}: {what}", trs("Skipped")), &trs("Undo"), Act::Back(seg.0), 5);
             }
         }
 
@@ -868,6 +874,7 @@ impl Ui {
             if self.watch.pending_ms >= 30_000 {
                 let _ = engine::call_raw("addWatch", json!({ "video": v, "sec": self.watch.pending_ms / 1000, "music": false }));
                 self.watch.pending_ms %= 1000;
+                self.plays_well();
                 self.check_reminders(false);
             }
             let due = self.watch.last_save.map(|t| t.elapsed() > Duration::from_secs(5)).unwrap_or(true);
@@ -936,11 +943,12 @@ impl Ui {
         let mut hs: Vec<(i32, i32)> = s.video.iter().filter(|f| hdr || !f.hdr()).map(|f| (f.height, f.fps)).collect();
         hs.sort_by(|a, b| b.cmp(a));
         hs.dedup_by_key(|h| h.0);
-        let playing_h = crate::models::choose(&s, &Want { cap: if pinned > 0 { pinned } else { self.want().cap }, fps: if pinned > 0 { String::new() } else { self.text("fpsPref") }, ..self.want() }).map(|c| c.height).unwrap_or(0);
+        let playing_h = self.playing_height();
         let mut q = vec![MenuOption { key: "0".into(), label: if pinned == 0 && playing_h > 0 { format!("{} ({}p)", trs("Auto"), playing_h) } else { trs("Auto") }.into(), icon: "".into(), on: pinned == 0 }];
         for (h, fps) in &hs {
             if *h <= 0 { continue; }
-            q.push(MenuOption { key: h.to_string().into(), label: format!("{h}p{}", if *fps > 30 { fps.to_string() } else { String::new() }).into(), icon: "".into(), on: pinned == *h });
+            let mark = if *h >= 4320 { "8K" } else if *h >= 2160 { "4K" } else if *h >= 1080 { "HD" } else { "" };
+            q.push(MenuOption { key: h.to_string().into(), label: format!("{h}p{}", if *fps > 30 { fps.to_string() } else { String::new() }).into(), icon: mark.into(), on: pinned == *h });
         }
         p.set_qualities(model(q));
         p.set_quality_now(if pinned > 0 { format!("{pinned}p") } else if playing_h > 0 { format!("{} ({}p)", trs("Auto"), playing_h) } else { trs("Auto") }.into());
@@ -949,6 +957,8 @@ impl Ui {
         let speed = self.player_speed();
         p.set_speeds(model(SPEEDS.iter().map(|x| MenuOption { key: x.to_string().into(), label: if *x == 1.0 { trs("Normal") } else { format!("{x}") }.into(), icon: "".into(), on: (x - speed).abs() < 0.01 }).collect()));
         p.set_speed_now(if (speed - 1.0).abs() < 0.01 { tr("Normal") } else { format!("{speed}x").into() });
+        p.set_speed_val(speed as f32);
+        p.set_speed_channel(self.settings["speedPerChannel"].as_bool().unwrap_or(true));
         p.set_speed_x(format!("{}x", ((speed * 100.0).round() / 100.0)).into());
 
         self.w.global::<Watch>().set_has_transcript(!s.captions.is_empty());
@@ -977,6 +987,14 @@ impl Ui {
         self.fill_menu_rows();
     }
 
+    /// how high the picture playing is, by what was chosen for it
+    pub(crate) fn playing_height(&self) -> i32 {
+        let Some(s) = self.player.stream() else { return 0 };
+        let pinned = self.player.pinned();
+        let mut w = self.want();
+        if pinned > 0 { w.cap = pinned; w.fps.clear(); }
+        crate::models::choose(&s, &w).map_or(0, |c| c.height)
+    }
     pub(crate) fn player_speed_now(&self) -> f64 { self.player_speed() }
     /// a speed picked: kept for this channel (Settings → Player) or for all
     pub(crate) fn pick_speed(&mut self, x: f64) {
@@ -1001,6 +1019,7 @@ impl Ui {
         if self.pick_sub(menu, key) { return; }
         let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
         match menu {
+            "lower" => self.lower_quality(),
             "quality" => { self.player.set_height(key.parse().unwrap_or(0)); p.set_menu("".into()); }
             "speed" => {
                 let x: f64 = key.parse().unwrap_or(1.0);
@@ -1070,6 +1089,7 @@ impl Ui {
         let on = !p.get_muted();
         p.set_muted(on);
         self.player.set_muted(on);
+        self.osd(if on { "volume-off-fill" } else { "volume-up-fill" }, &if on { trs("Muted") } else { format!("{}%", (p.get_volume() * 100.0).round()) }, if on { 0.0 } else { p.get_volume() });
     }
 
     /// the moments' dots on the seek bar
@@ -1079,47 +1099,6 @@ impl Ui {
             self.watch.moments.iter().filter(|m| m.0 < len).map(|m| m.0 as f32 / len as f32).collect()
         };
         self.w.global::<Player>().set_moments(model(ats));
-    }
-
-    /// the storyboard's picture of where the pointer is over the seek bar
-    fn hover_bar(&mut self, f: f32) {
-        let len = self.len_ms();
-        let ms = (f as f64 * len as f64) as i64;
-        let p_win = self.w.clone_strong(); let p = p_win.global::<Player>();
-        let peak = self.watch.details.as_ref().and_then(|d| d.heat.as_ref()).and_then(|h| h.peak_ms);
-        let hot = peak.map(|pk| (ms - pk).abs() <= (len * 12 / 1000).max(2000)).unwrap_or(false);
-        // a moment from the comments near the pointer: what was said there (Moments.near: within 1.5% of the bar, 3 s at least)
-        let reach = (len * 15 / 1000).max(3000);
-        let said = self.watch.moments.iter().filter(|m| (m.0 - ms).abs() <= reach).min_by_key(|m| (m.0 - ms).abs())
-            .map(|m| if m.2 > 1 { format!("{} (+{})", m.1, m.2 - 1) } else { m.1.clone() });
-        let title = if let Some(s) = said { s } else if hot { trs("Most replayed") } else { self.watch.chapters.iter().rev().find(|c| c.start_ms <= ms).map(|c| c.title.clone()).unwrap_or_default() };
-        p.set_preview_title(title.into());
-        p.set_preview_time(dur(ms / 1000).into());
-        let Some(spec) = self.watch.stream.as_ref().and_then(|s| s.storyboard.clone()) else { return };
-        self.watch.hover += 1;
-        let (n, wg) = (self.watch.hover, self.wgen);
-        bg(move || engine::call_raw("storyboard", json!({ "spec": spec, "ms": ms, "dur": len })).unwrap_or(Value::Null), move |u, r| {
-            if u.wgen != wg || u.watch.hover != n || r.is_null() { return; }
-            let url = r["url"].as_str().unwrap_or("").to_string();
-            let (col, row, w, h) = (r["col"].as_i64().unwrap_or(0) as u32, r["row"].as_i64().unwrap_or(0) as u32, r["w"].as_i64().unwrap_or(0) as u32, r["h"].as_i64().unwrap_or(0) as u32);
-            if url.is_empty() || w == 0 || h == 0 { return; }
-            crate::thumbs::load(crate::thumbs::https(&url), true, move |sheet| {
-                // one picture of the sheet
-                let (sw, sh) = (sheet.width(), sheet.height());
-                let (x0, y0) = (col * w, row * h);
-                if x0 + w > sw || y0 + h > sh { return; }
-                let src = sheet.as_slice();
-                let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w, h);
-                {
-                    let dst = out.make_mut_slice();
-                    for y in 0..h {
-                        let a = ((y0 + y) * sw + x0) as usize;
-                        dst[(y * w) as usize..((y + 1) * w) as usize].copy_from_slice(&src[a..a + w as usize]);
-                    }
-                }
-                let _ = slint::invoke_from_event_loop(move || with(move |u| if u.watch.hover == n { u.put_image(Img::Preview, Image::from_rgba8(out)); }));
-            });
-        });
     }
 
     // ------------------------------------------------------------------ the buttons under the video
@@ -1153,7 +1132,7 @@ impl Ui {
         s.set_disliked(self.in_list("dislikes", &v.id));
     }
 
-    fn related_or_queue(&self, id: &str) -> Option<Video> {
+    pub(crate) fn related_or_queue(&self, id: &str) -> Option<Video> {
         self.watch.related.iter().chain(self.watch.queue.iter()).find(|v| v.id == id).cloned()
     }
 
@@ -1355,10 +1334,8 @@ fn count(n: i64) -> String {
 
 pub fn wire(w: &AppWindow) {
     let p = w.global::<Player>();
-    p.on_toggle(|| with(|u| u.player.toggle()));
     p.on_seek(|f| with(move |u| { let len = u.len_ms(); u.seek_to((f as f64 * len as f64) as i64); }));
     p.on_seek_by(|s| with(move |u| { let pos = u.whereabouts().0; u.seek_to((pos + s as i64 * 1000).max(0)); }));
-    p.on_hover_bar(|f| with(move |u| u.hover_bar(f)));
     p.on_volume_to(|v| with(move |u| {
         let p_win = u.w.clone_strong(); let p = p_win.global::<Player>();
         p.set_volume(v);

@@ -410,6 +410,7 @@ impl Ui {
         let p = self.w.global::<Player>();
         p.set_caption_scale((self.num("captionSize", 100.0) / 100.0).clamp(0.25, 4.0) as f32);
         p.set_caption_back((self.num("captionBg", 75.0) / 100.0).clamp(0.0, 1.0) as f32);
+        p.set_caption_lift(self.num("captionLift", 0.0).clamp(-0.9, 0.9) as f32);
         p.set_caption_place(self.num("captionPos", 0.0) as i32);
         self.music.w.global::<crate::Music>().set_lyrics_at((self.num("lyricsAt", 45.0) / 100.0).clamp(0.1, 0.9) as f32);
         let away = engine::away().is_some();

@@ -283,14 +283,14 @@ component Keys inherits HorizontalLayout {
 component Times inherits HorizontalLayout {
     spacing: 10px;
     Text { text: Deck.time; width: 48px; horizontal-alignment: right; font-size: 12px; color: Theme.on-surface-variant; vertical-alignment: center; }
-    Pull { horizontal-stretch: 1; at: Deck.at; buffered: Deck.buffered; picked(f) => { Deck.seek(f); } }
+    Pull { horizontal-stretch: 1; at: Deck.at; buffered: Deck.buffered; seconds: Deck.seconds; picked(f) => { Deck.seek(f); } }
     Text { text: Deck.length; width: 48px; font-size: 12px; color: Theme.on-surface-variant; vertical-alignment: center; }
 }
 
 component Loud inherits HorizontalLayout {
     in property <length> line: 96px;
     spacing: 4px;
-    IconButton { d: Deck.muted || Deck.volume == 0 ? Sym.volume-off-fill : Sym.volume-up-fill; icon-size: 22px; tip: T.tr("Mute"); clicked => { Deck.mute(); } }
+    IconButton { d: Deck.muted || Deck.volume == 0 ? Sym.volume-off-fill : Deck.volume < 0.5 ? Sym.volume-down-fill : Sym.volume-up-fill; icon-size: 22px; tip: T.tr("Mute"); clicked => { Deck.mute(); } }
     Pull {
         y: 12px; width: root.line; live: true;
         at: Deck.muted ? 0 : Deck.volume;

@@ -78,6 +78,7 @@ export global Music {
     in-out property <int> picked;
     in-out property <string> picked-says;     // "3 songs"
     callback pick-song(int, bool);
+    in-out property <bool> can-out;           // they can be taken out of the playlist on screen
     callback picks-do(string, length, length);    // "play", "next", "queue", "add", "like", "save", "out", "none"
     // songs on their way to a playlist at the side, under the mouse
     in-out property <string> haul;
@@ -190,6 +191,7 @@ export global Music {
     callback like(int);                       // -1: what plays
     callback song-menu(int, length, length);
     callback new-list();
+    callback add-idea(int);                   // that song of the page into the playlist it stands under
     callback play-queue(int);
     callback queue-drop(int);
     callback queue-move(int, int);
@@ -215,6 +217,7 @@ export global Deck {
     in-out property <float> buffered;
     in-out property <string> time;
     in-out property <string> length;
+    in-out property <float> seconds;         // the same as a number
     in-out property <bool> playing;
     in-out property <bool> buffering;
     in-out property <string> waiting;         // why it doesn't play yet
@@ -263,6 +266,7 @@ export component Pull inherits Rectangle {
     in property <bool> live;
     in property <color> fill: Theme.on-surface;
     out property <bool> held: ta.pressed;
+    in property <float> seconds;       // above 0: the time under the pointer is told over the line
     callback picked(float);
     callback wheel(float);
     property <float> hand: clamp(ta.mouse-x / max(1px, root.width), 0, 1);
@@ -284,6 +288,13 @@ export component Pull inherits Rectangle {
         width: 14px; height: 14px; border-radius: 7px; background: root.fill;
         x: clamp(parent.width * root.shown - 7px, 0px, parent.width - 14px);
         y: 1px;
+    }
+    if root.over && root.seconds > 0: Rectangle {
+        property <int> s: floor(root.seconds * root.hand);
+        width: when.preferred-width + 16px; height: 24px; border-radius: 6px;
+        x: clamp(parent.width * root.hand - self.width / 2, 0px, max(0px, parent.width - self.width)); y: -28px;
+        background: Theme.surface-highest;
+        when := Text { text: floor(parent.s / 60) + ":" + (mod(parent.s, 60) < 10 ? "0" : "") + mod(parent.s, 60); color: Theme.on-surface; font-size: 12px; font-weight: 600; }
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -349,6 +360,19 @@ component Linked inherits Rectangle {
     ta := TouchArea { x: 0; width: min(parent.width, t.preferred-width); enabled: root.can; mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+/** a word in a thin frame: Follow */
+export component Framed inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 34px;
+    width: l.preferred-width + 32px;
+    border-radius: 17px;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.on-surface : Theme.on-surface-variant;
+    l := Text { text: root.label; font-size: 14px; font-weight: 700; color: Theme.on-surface; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component SongRow inherits Rectangle {
     in property <SongItem> s;
     in property <bool> tight;
@@ -356,6 +380,8 @@ export component SongRow inherits Rectangle {
     in property <int> at: -1;       // its place in a list whose songs can be pulled about
     in property <int> spot: -1;      // its place on the page: it can be picked, and taken to a playlist at the side
     in property <int> look;
+    in property <bool> idea;        // it isn't in the playlist it stands under: a + puts it there
+    callback add();
     in property <length> album-w;   // its album's column; 0 when it has none
     callback clicked();
     callback like();
@@ -427,6 +453,7 @@ export component SongRow inherits Rectangle {
         heart := Small { shown: root.over || s.liked; d: s.liked ? Sym.favorite-fill : Sym.favorite; ink: s.liked ? Theme.accent : Theme.on-surface-variant; tip: T.tr("Like"); clicked => { root.like(); } }
         if !root.tight: Text { width: 44px; text: s.length; font-size: 13px; color: Theme.on-surface-variant; horizontal-alignment: right; vertical-alignment: center; }
         dots := Small { shown: root.over; d: Sym.more-vert-fill; ink: Theme.on-surface-variant; tip: T.tr("More"); clicked => { root.menu(self.absolute-position.x, self.absolute-position.y + self.height); } }
+        if root.idea: VerticalLayout { alignment: center; Framed { label: T.tr("Add"); clicked => { root.add(); } } }
         if root.at >= 0: Rectangle {
             width: 28px;
             Icon { d: Sym.drag-handle; size: 20px; color: Theme.on-surface-variant; }
@@ -676,7 +703,7 @@ component About inherits Rectangle {
         width: parent.width;
         text: Music.about; font-size: 14px; color: Theme.on-surface-variant; wrap: word-wrap;
         overflow: elide;
-        max-height: root.all ? 100000px : 60px;
+        min-height: 14px; max-height: root.all ? 100000px : 60px;
     }
     TouchArea { mouse-cursor: pointer; clicked => { root.all = !root.all; } }
 }
@@ -732,19 +759,6 @@ component Head inherits Rectangle {
     }
 }
 
-/** a word in a thin frame: Follow */
-export component Framed inherits Rectangle {
-    in property <string> label;
-    callback clicked();
-    height: 34px;
-    width: l.preferred-width + 32px;
-    border-radius: 17px;
-    border-width: 1px;
-    border-color: ta.has-hover ? Theme.on-surface : Theme.on-surface-variant;
-    l := Text { text: root.label; font-size: 14px; font-weight: 700; color: Theme.on-surface; }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
 /** what can be done with the page's songs */
 component Acts inherits Rectangle {
     in property <length> side;
@@ -797,6 +811,54 @@ export component WordRow inherits Rectangle {
         Icon { d: old ? Sym.history : Sym.search; size: 20px; color: Theme.on-surface-variant; y: 12px; }
         Text { text: root.text; font-size: 15px; color: Theme.on-surface; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         if old: IconButton { y: 2px; d: Sym.close; icon-size: 18px; tip: T.tr("Remove"); clicked => { Music.forget-search(root.text); } }
+    }
+}
+
+/** what a page will look like, in grey, until it is there: "cards" rows of cards, "list" songs, "page" a head and songs */
+component Waiting inherits Rectangle {
+    in property <length> side;
+    in property <length> inner;
+    in property <string> shape;
+    property <bool> there;
+    property <float> wave: Theme.motion > 0 ? abs(mod(animation-tick() / 1ms, 1600) / 800 - 1) : 0.5;
+    property <color> bone: Skin.raised.mix(Skin.raised-more, root.wave);
+    property <length> top: root.shape == "page" ? 250px : 24px;
+    property <int> across: max(2, floor((root.inner + 24px) / 192px));
+    init => { self.there = true; }
+    // (an answer that comes at once isn't worth a flash of grey)
+    opacity: root.there ? 1 : 0;
+    animate opacity { delay: 180ms; duration: 220ms * Theme.motion; }
+    height: root.shape == "cards" ? 600px : root.top + 8 * 60px;
+    clip: true;
+    if root.shape == "page": Rectangle {
+        x: root.side; y: 24px; width: root.inner; height: 200px;
+        Rectangle { x: 0; width: 200px; height: 200px; border-radius: 8px * Theme.corners; background: root.bone; }
+        Rectangle { x: 228px; y: 64px; width: 90px; height: 14px; border-radius: 7px; background: root.bone; }
+        Rectangle { x: 228px; y: 92px; width: max(120px, min(460px, parent.width - 260px)); height: 52px; border-radius: 10px; background: root.bone; }
+        Rectangle { x: 228px; y: 164px; width: 220px; height: 16px; border-radius: 8px; background: root.bone; }
+    }
+    if root.shape != "cards": Rectangle {
+        x: root.side; y: root.top; width: root.inner; height: 480px;
+        for i in 8: Rectangle {
+            y: i * 60px; height: 60px;
+            Rectangle { x: 0; width: 44px; height: 44px; border-radius: 6px * Theme.corners; background: root.bone; }
+            Rectangle { x: 60px; y: 13px; width: max(90px, parent.width * (0.22 + mod(i * 7, 5) * 0.03)); height: 14px; border-radius: 7px; background: root.bone; }
+            Rectangle { x: 60px; y: 36px; width: max(60px, parent.width * (0.12 + mod(i * 3, 4) * 0.02)); height: 11px; border-radius: 6px; background: root.bone; }
+            Rectangle { x: parent.width - 44px; y: 24px; width: 36px; height: 11px; border-radius: 6px; background: root.bone; }
+        }
+    }
+    if root.shape == "cards": Rectangle {
+        x: root.side; y: 24px; width: root.inner; height: 576px;
+        for r in 2: Rectangle {
+            y: r * 292px; height: 292px;
+            Rectangle { x: 0; y: 0; width: 210px; height: 22px; border-radius: 8px; background: root.bone; }
+            for c in root.across: Rectangle {
+                x: c * 192px; y: 44px; width: 168px; height: 220px;
+                Rectangle { x: 0; y: 0; width: 168px; height: 168px; border-radius: 8px * Theme.corners; background: root.bone; }
+                Rectangle { x: 0; y: 180px; width: 130px; height: 14px; border-radius: 7px; background: root.bone; }
+                Rectangle { x: 0; y: 202px; width: 80px; height: 11px; border-radius: 6px; background: root.bone; }
+            }
+        }
     }
 }
 
@@ -1017,7 +1079,7 @@ component PageRow inherits VerticalLayout {
             alignment: end; spacing: 2px;
             if r.shuffle: VerticalLayout { alignment: center; IconButton { d: Sym.shuffle; icon-size: 22px; color: Theme.on-surface-variant; tip: T.tr("Shuffle"); clicked => { Music.play-shelf(r.shelf, true); } } }
             if r.play: VerticalLayout { alignment: center; IconButton { d: Sym.play-circle; icon-size: 26px; color: Theme.on-surface-variant; tip: T.tr("Play all"); clicked => { Music.play-shelf(r.shelf, false); } } }
-            if r.more: VerticalLayout { alignment: center; TextButton { label: r.on ? T.tr("Show less") : T.tr("View all"); tint: Theme.on-surface-variant; clicked => { Music.more-of(r.shelf); } } }
+            if r.more: VerticalLayout { alignment: center; TextButton { label: r.new ? T.tr("Refresh") : r.on ? T.tr("Show less") : T.tr("View all"); tint: Theme.on-surface-variant; clicked => { Music.more-of(r.shelf); } } }
         }
     }
     if r.kind == "song": HorizontalLayout {
@@ -1029,7 +1091,9 @@ component PageRow inherits VerticalLayout {
             look: r.look;
             album-w: r.look == 2 ? root.album-w : 0px;
             spot: r.at;
-            at: Music.can-pull ? r.at : -1;
+            at: Music.can-pull && !r.new ? r.at : -1;
+            idea: r.new;
+            add => { Music.add-idea(r.at); }
             tight: root.inner < 480px;
             clicked => { Music.play(r.at); }
             like => { Music.like(r.at); }
@@ -1046,6 +1110,7 @@ component PageRow inherits VerticalLayout {
             for s[i] in r.songs: SongRow {
                 x: floor(i / 4) * quick.cell; y: mod(i, 4) * 60px; width: quick.cell - 8px;
                 tight: true;
+                spot: r.at + i;
                 s: s;
                 clicked => { Music.play(r.at + i); }
                 like => { Music.like(r.at + i); }
@@ -1075,7 +1140,8 @@ component PageRow inherits VerticalLayout {
         padding-left: root.side; padding-right: root.side; padding-top: 48px; padding-bottom: 24px;
         Text { text: r.title; color: Theme.on-surface-variant; font-size: 16px; horizontal-alignment: center; wrap: word-wrap; }
     }
-    if r.kind == "busy": Rectangle { height: 96px; Spinner { } }
+    if r.kind == "busy" && r.title == "": Rectangle { height: 96px; Spinner { } }
+    if r.kind == "busy" && r.title != "": Waiting { side: root.side; inner: root.inner; shape: r.title; }
     if r.kind == "wrong": VerticalLayout {
         padding-left: root.side; padding-right: root.side; padding-top: 48px; padding-bottom: 24px; spacing: 16px; alignment: center;
         Text { text: r.title; color: Theme.on-surface-variant; font-size: 15px; horizontal-alignment: center; wrap: word-wrap; }
@@ -1144,6 +1210,7 @@ export component MusicPage inherits Rectangle {
             into := IconButton { d: Sym.library-add; icon-size: 22px; tip: T.tr("Save to playlist"); clicked => { Music.picks-do("add", into.absolute-position.x, into.absolute-position.y); } }
             IconButton { d: Sym.favorite; icon-size: 22px; tip: T.tr("Like"); clicked => { Music.picks-do("like", 0, 0); } }
             IconButton { d: Sym.download; icon-size: 22px; tip: T.tr("Save on this computer"); clicked => { Music.picks-do("save", 0, 0); } }
+            if Music.can-out: IconButton { d: Sym.delete; icon-size: 22px; tip: T.tr("Remove from playlist"); clicked => { Music.picks-do("out", 0, 0); } }
             IconButton { d: Sym.close; icon-size: 20px; tip: T.tr("Clear"); clicked => { Music.picks-do("none", 0, 0); } }
         }
     }

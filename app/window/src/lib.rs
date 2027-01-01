@@ -36,6 +36,7 @@ mod screens;
 mod selftest;
 mod shortcut;
 mod side;
+mod stage;
 mod steady;
 mod text;
 mod thumbs;
@@ -139,7 +140,6 @@ pub enum Img {
     Singer(String),
     MusicCover,
     MiniCover,
-    Preview,
     Resume,
     /// a channel's Home tab: its featured video; a tile of its row [shelf] at [i] (the id it must still have)
     Featured,
@@ -293,12 +293,12 @@ impl Ui {
     /// a picture for [target]; dropped if the page moved on meanwhile
     pub fn image(&self, url: &str, target: Img) {
         if url.is_empty() { return; }
-        let watchy = matches!(&target, Img::Row(Slot::Related | Slot::Queue | Slot::Comments | Slot::Side, ..) | Img::WatchAvatar | Img::Preview);
+        let watchy = matches!(&target, Img::Row(Slot::Related | Slot::Queue | Slot::Comments | Slot::Side, ..) | Img::WatchAvatar);
         let of_music = matches!(&target, Img::MusicCover);
         let gen = if of_music { self.music.gen } else if watchy { self.wgen } else { self.gen };
         // (these are put only where the same song, card or channel still is)
         let lasting = matches!(&target, Img::MiniCover | Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::NextSong(_) | Img::Kept(_) | Img::Four(..) | Img::Singer(_) | Img::Row(Slot::Guide, ..));
-        let full = matches!(&target, Img::Banner | Img::Preview | Img::MusicCover | Img::NowCover(_));
+        let full = matches!(&target, Img::Banner | Img::MusicCover | Img::NowCover(_));
         IMG_STAT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         {
             let k = match &target { Img::Row(s, ..) => format!("Row{s:?}"), t => format!("{t:?}").split('(').next().unwrap_or("").to_string() };
@@ -343,7 +343,6 @@ impl Ui {
             Img::ShortsAvatar => self.w.global::<Shorts>().set_avatar(img),
             to @ (Img::Song(..) | Img::Card(..) | Img::QueueSong(..) | Img::Hit(..) | Img::HitCard(..) | Img::NowCover(_) | Img::NextSong(_) | Img::Kept(_) | Img::Four(..) | Img::Singer(_) | Img::MusicCover) => self.put_music_picture(&to, img),
             Img::MiniCover => self.w.global::<Mini>().set_cover(img),
-            Img::Preview => self.w.global::<Player>().set_preview(img),
             Img::Featured => {
                 let l_win = self.w.clone_strong(); let l = l_win.global::<Lists>();
                 let mut f = l.get_featured();
@@ -659,27 +658,25 @@ impl Ui {
             p.set_jump_text(trs("{n} seconds").replace("{n}", &sec.abs().to_string()).into());
             p.set_jump_tick(p.get_jump_tick() + 1);
         };
-        let volume_by = |u: &mut Ui, d: f32| {
-            let p_win = u.w.clone_strong(); let p = p_win.global::<Player>();
-            let v = ((if p.get_muted() { 0.0 } else { p.get_volume() }) + d).clamp(0.0, 1.0);
-            p.set_volume(v); p.set_muted(false);
-            u.player.set_muted(false); u.player.set_volume(v as f64);
-            u.watch.volume_dirty = Some(Instant::now());
-            u.toast(&format!("{}%", (v * 100.0).round() as i32));
-        };
         match k {
             "?" | "/" if shift => p.set_keys_open(true),
             "N" | "n" => self.next(),
             "P" | "p" => self.previous(),
+            // (paused, the comma and the point go picture by picture)
+            "," | "." if !self.player.wants() => self.picture_step(k == ","),
             "<" | "," => self.speed_step(-1),
             ">" | "." => self.speed_step(1),
-            " " | "k" => self.player.toggle(),
+            " " | "k" | "K" => self.press_play(),
+            "s" => self.screenshot(),
+            "z" => self.unzoom(),
+            "+" | "=" => self.caption_step(1),
+            "-" | "_" => self.caption_step(-1),
             "j" => seek_by(self, -10),
             "l" => seek_by(self, 10),
-            "\u{f702}" => seek_by(self, -5),
-            "\u{f703}" => seek_by(self, 5),
-            "\u{f700}" => volume_by(self, 0.05),
-            "\u{f701}" => volume_by(self, -0.05),
+            "\u{f702}" => seek_by(self, if shift { -1 } else { -5 }),
+            "\u{f703}" => seek_by(self, if shift { 1 } else { 5 }),
+            "\u{f700}" => self.volume_step(5),
+            "\u{f701}" => self.volume_step(-5),
             "\u{f729}" | "0" => self.seek_to(0),
             "f" => { let on = !self.w.global::<Nav>().get_full_screen(); self.set_full(on); }
             "t" => { let on = !p.get_theater(); p.set_theater(on); self.patch(json!({ "theater": on })); }
@@ -902,5 +899,6 @@ fn wire(w: &AppWindow) {
     pages::wire(w);
     screens::wire(w);
     watch::wire(w);
+    stage::wire(w);
     tone::wire(&w.global::<Tone>());
 }

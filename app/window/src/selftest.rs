@@ -20,6 +20,7 @@ pub struct SelfTest {
     at: Instant,
     log: Vec<serde_json::Value>,
     played_from: Option<(Instant, i64)>,
+    was: i64,
 }
 
 impl SelfTest {
@@ -30,7 +31,7 @@ impl SelfTest {
         let _ = std::fs::create_dir_all(&out);
         let pf = out.join("panic.txt");
         std::panic::set_hook(Box::new(move |i| { let _ = std::fs::write(&pf, format!("{i}\n{}", std::backtrace::Backtrace::force_capture())); }));
-        Some(SelfTest { id, out, t0: Instant::now(), step: 0, at: Instant::now(), log: vec![], played_from: None })
+        Some(SelfTest { id, out, t0: Instant::now(), step: 0, at: Instant::now(), log: vec![], played_from: None, was: 0 })
     }
 }
 
@@ -97,7 +98,96 @@ pub fn step(u: &mut Ui) {
         10 => {
             if since > Duration::from_secs(1) {
                 shot(u, &t.out, "2b-controls.png");
-                u.w.global::<Player>().set_menu("main".into());
+                u.w.global::<Player>().set_menu("speed".into());
+                u.volume_step(-5);
+                u.hover_bar(0.5);
+                t.step = 40;
+                t.at = Instant::now();
+            }
+        }
+        // the speed's own menu, the sign of the volume, and the picture of the bar's middle
+        40 => {
+            if since > Duration::from_millis(900) {
+                shot(u, &t.out, "2b1-speed.png");
+                u.volume_step(5);
+                let w = u.w.clone_strong(); let p = w.global::<Player>();
+                let n = p.get_preview().size();
+                note(&mut t, "preview", json!({ "w": n.width, "h": n.height, "time": p.get_preview_time().to_string(), "title": p.get_preview_title().to_string() }));
+                p.set_menu("".into());
+                p.set_scrubbing(true);
+                t.step = 41;
+                t.at = Instant::now();
+            }
+        }
+        41 => {
+            if since > Duration::from_millis(400) {
+                shot(u, &t.out, "2b2-scrub.png");
+                let w = u.w.clone_strong(); let p = w.global::<Player>();
+                p.set_scrubbing(false);
+                // picture by picture, back and on; then twice as fast for a moment
+                let a = u.player.state().pos_ms;
+                u.picture_step(true);
+                t.was = a;
+                t.step = 42;
+                t.at = Instant::now();
+            }
+        }
+        42 => {
+            if since > Duration::from_millis(900) {
+                let b = u.player.state().pos_ms;
+                let a = t.was;
+                note(&mut t, "step-back", json!({ "from_ms": a, "to_ms": b }));
+                t.was = b;
+                u.picture_step(false);
+                t.step = 43;
+                t.at = Instant::now();
+            }
+        }
+        43 => {
+            if since > Duration::from_millis(500) {
+                let b = u.player.state().pos_ms;
+                let a = t.was;
+                note(&mut t, "step-on", json!({ "from_ms": a, "to_ms": b }));
+                u.seek_to(2000);
+                u.hold(true);
+                t.step = 44;
+                t.at = Instant::now();
+            }
+        }
+        44 => {
+            if since > Duration::from_millis(3000) {
+                shot(u, &t.out, "2b3-hold.png");
+                let b = u.player.state().pos_ms;
+                let held = u.w.global::<Player>().get_holding();
+                note(&mut t, "hold", json!({ "holding": held, "from_ms": 2000, "after_3s_ms": b }));
+                u.hold(false);
+                u.seek_to(u.len_ms() - 400);
+                u.player.play();
+                u.watch.up_next_off = true;
+                t.step = 45;
+                t.at = Instant::now();
+            }
+        }
+        // the end: what to watch next lies over the picture
+        45 => {
+            if since > Duration::from_secs(4) {
+                shot(u, &t.out, "2b4-end.png");
+                let w = u.w.clone_strong(); let p = w.global::<Player>();
+                note(&mut t, "end", json!({ "ended": p.get_ended() }));
+                u.seek_to(3000);
+                u.player.play();
+                p.set_zoom(2.5);
+                t.step = 46;
+                t.at = Instant::now();
+            }
+        }
+        46 => {
+            if since > Duration::from_secs(2) {
+                shot(u, &t.out, "2b5-zoom.png");
+                u.player.pause();
+                let w = u.w.clone_strong(); let p = w.global::<Player>();
+                p.set_zoom(1.0);
+                p.set_menu("main".into());
                 t.step = 11;
                 t.at = Instant::now();
             }

@@ -123,6 +123,9 @@ mod capi {
     pub unsafe extern "C" fn thp_pause(p: *mut Player) { if let Some(pl) = player(p) { guard((), || pl.pause()) } }
     #[no_mangle]
     pub unsafe extern "C" fn thp_seek(p: *mut Player, ms: i64) { if let Some(pl) = player(p) { guard((), || pl.seek(ms as f64 / 1000.0)) } }
+    /// pauses, and shows the next picture, or ([back]) the one before; 1 when there is one
+    #[no_mangle]
+    pub unsafe extern "C" fn thp_step(p: *mut Player, back: c_int) -> c_int { player(p).map_or(0, |pl| guard(0, || pl.step(back != 0) as c_int)) }
     #[no_mangle]
     pub unsafe extern "C" fn thp_set_speed(p: *mut Player, v: f64) { if let Some(pl) = player(p) { guard((), || pl.set_speed(v)) } }
     #[no_mangle]

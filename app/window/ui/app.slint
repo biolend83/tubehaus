@@ -5,10 +5,11 @@
 import "../fonts/PretendardVariable.ttf";
 import { Theme } from "theme.slint";
 import { Sym } from "icons.slint";
-import { T, VideoItem, Icon, IconButton, Logo, GuideItem, GuideHeading, GuideLine, Toast, MenuItem, DropItem, Avatar, PillButton } from "parts.slint";
+import { T, Quick, VideoItem, Icon, IconButton, Logo, GuideItem, GuideHeading, GuideLine, Toast, MenuItem, DropItem, Avatar, PillButton, Spinner } from "parts.slint";
 import { ListPage, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow } from "list.slint";
 import { WatchPage, KeysDialog, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW } from "watch.slint";
 import { Popup, Ask, PopupBox, AskBox } from "over.slint";
+import { GlassKey, ThinBar, OsdPill } from "osd.slint";
 import { Music, Deck, Tone, SongItem, CardItem, LyricLine, MusicRow } from "music.slint";
 import { MusicWindow } from "musicwin.slint";
 import { ToneBox } from "tone.slint";
@@ -16,7 +17,7 @@ import { SettingsPage, Prefs, PrefRow, PrefCat, PrefOption } from "settings.slin
 import { ShortsPage, Shorts } from "shorts.slint";
 import { Sheet, SheetRow, SheetBox, Side, SideLine, Saves, SaveItem, SavesPage, SavePill, AppTray } from "extra.slint";
 
-export { Theme, Sym, T, VideoItem, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW, Popup, Ask, MusicWindow, Music, Deck, Tone, SongItem, CardItem,
+export { Theme, Sym, T, Quick, VideoItem, Lists, ListChip, ShelfRow, PostItem, AboutLink, AboutRow, NavRow, FilterGroup, ChipRow, AskRow, Watch, Player, CommentItem, Chapter, MenuOption, MenuRow, CueLine, ListChipW, Popup, Ask, MusicWindow, Music, Deck, Tone, SongItem, CardItem,
          LyricLine, MusicRow, Prefs, PrefRow, PrefCat, PrefOption, Shorts, Sheet, SheetRow, Side, SideLine, Saves, SaveItem, AppTray }
 
 export struct GuideSub { id: string, name: string, avatar: image, selected: bool }
@@ -240,15 +241,56 @@ component SearchList inherits Rectangle {
  * The desktop's mini player: the playing video, small, in the bottom right corner over the page; a click goes
  * back to it, a drag moves it, the corner at the top left resizes it (MiniPlayers.kt FloatingPlayer)
  */
-/** all the small window shows: the video; a click plays or pauses, and the corner's button brings the window back */
+/** the keys in the middle of a small player: ten seconds back, play, ten on (and the next one, where there is room) */
+component MiniKeys inherits Rectangle {
+    out property <bool> busy: back.has-hover || mid.has-hover || on.has-hover;
+    width: keyline.preferred-width; height: 56px;
+    keyline := HorizontalLayout {
+        alignment: center; spacing: 10px;
+        back := GlassKey { y: 8px; d: Sym.replay10; clicked => { Player.seek-by(-10); } }
+        mid := GlassKey { size: 56px; icon-size: 38px; d: Player.playing ? Sym.pause-fill : Sym.play-arrow-fill; clicked => { Player.toggle(); } }
+        on := GlassKey { y: 8px; d: Sym.forward10; clicked => { Player.seek-by(10); } }
+    }
+}
+
+/** all the small window shows: the video, its keys and its bar while the pointer is on it; a double click brings the window back */
 component SmallPicture inherits Rectangle {
+    property <bool> moved;
+    property <bool> shown: moved || !Player.playing || keys.busy || bar.has-hover;
     background: black;
     init => { Player.view-w = self.width; Player.view-h = self.height; }
     changed width => { Player.view-w = self.width; }
     changed height => { Player.view-h = self.height; }
     Image { source: Player.picture; width: 100%; height: 100%; image-fit: contain; }
-    TouchArea { clicked => { Player.toggle(); } }
-    IconButton { x: parent.width - self.width - 8px; y: 8px; d: Sym.pip-fill; color: white; tip: T.tr("Back"); clicked => { Nav.small-window(false); } }
+    Timer { interval: 2200ms; running: root.moved; triggered => { root.moved = false; } }
+    TouchArea {
+        mouse-cursor: root.shown ? default : none;
+        moved => { root.moved = false; root.moved = true; }
+        changed has-hover => { root.moved = self.has-hover; }
+        clicked => { Player.toggle(); }
+        double-clicked => { Nav.small-window(false); }
+        scroll-event(e) => { if e.delta-y != 0 { Player.volume-step(e.delta-y > 0 ? 5 : -5); } accept }
+    }
+    if Player.captions-on && Player.caption != "": Rectangle {
+        y: parent.height - self.height - (root.shown ? 40px : 12px);
+        width: min(sc.preferred-width + 14px, parent.width * 0.94); height: sc.preferred-height + 6px;
+        border-radius: 4px; background: #000000BF;
+        sc := Text { width: parent.width - 14px; text: Player.caption; color: white; font-size: max(12px, root.height / 18); horizontal-alignment: center; wrap: word-wrap; }
+    }
+    if Player.buffering: Spinner { size: 36px; color: white; }
+    Rectangle {
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 160ms * Theme.motion; }
+        Rectangle { y: 0; height: 52px; background: @linear-gradient(180deg, #000000AA 0%, #00000000 100%); }
+        Rectangle { y: parent.height - self.height; height: 64px; background: @linear-gradient(0deg, #000000AA 0%, #00000000 100%); }
+        Text { x: 12px; y: 14px; width: parent.width - 104px; text: Watch.title; color: white; font-size: 13px; font-weight: 600; overflow: elide; }
+        keys := MiniKeys { }
+        IconButton { x: parent.width - self.width - 48px; y: 4px; d: Sym.pip-fill; color: white; tip: T.tr("Back"); clicked => { Nav.small-window(false); } }
+        IconButton { x: parent.width - self.width - 6px; y: 4px; d: Sym.close-fill; color: white; clicked => { Player.pause(); Nav.small-window(false); } }
+        Text { x: 12px; y: parent.height - 36px; text: Player.time; color: white; font-size: 12px; font-weight: 500; }
+        bar := ThinBar { y: parent.height - self.height; at: Player.at; loaded: Player.buffered; live: Player.live; seek(f) => { Player.seek(f); } }
+    }
+    OsdPill { x: (parent.width - self.width) / 2; y: 52px; d: Player.osd-icon; text: Player.osd-text; level: -1; tick: Player.osd-tick; }
 }
 
 component FloatingPlayer inherits Rectangle {
@@ -256,7 +298,6 @@ component FloatingPlayer inherits Rectangle {
     in property <length> area-h;
     property <float> ratio: Player.has-picture && Player.picture.height > 0 ? Player.picture.width / Player.picture.height : 16 / 9;
     property <bool> bare: !Mini.details;
-    property <bool> shown;          // its buttons over the picture (the video alone)
     property <bool> moved;
     width: Mini.card-width;
     height: col.preferred-height;
@@ -304,34 +345,25 @@ component FloatingPlayer inherits Rectangle {
                         }
                     }
                 }
-                clicked => {
-                    if root.moved { return; }
-                    if root.bare && !root.shown { root.shown = true; hide.running = true; } else { Mini.open(); }
-                }
+                clicked => { if !root.moved { Mini.open(); } }
             }
-            hide := Timer { interval: 3s; running: false; triggered => { if Player.playing { root.shown = false; } self.running = false; } }
-            // the line fills from the left, red over a light grey
+            // its keys, while the pointer is on the picture
+            property <bool> over: drag.has-hover || keys.busy || shut.has-hover || line.has-hover || corner.has-hover;
             Rectangle {
-                y: parent.height - 3px; height: 3px; background: #FFFFFF55;
-                Rectangle { x: 0; width: parent.width * clamp(Player.at, 0, 1); background: #FF0033; }
+                opacity: parent.over && !(drag.pressed && root.moved) ? 1 : 0;
+                animate opacity { duration: 140ms * Theme.motion; }
+                background: #00000059;
+                keys := MiniKeys { visible: root.width >= 220px; }
+                shut := IconButton { visible: root.bare; x: parent.width - self.width - 4px; y: 4px; d: Sym.close-fill; color: white; clicked => { Mini.close(); } }
+                Text { x: 12px; y: parent.height - 32px; text: Player.time; color: white; font-size: 12px; font-weight: 500; }
             }
-            if root.bare && root.shown: Rectangle {
-                background: #00000066;
-                TouchArea { mouse-cursor: pointer; clicked => { Mini.open(); } }
-                IconButton { x: parent.width - self.width - 4px; y: 4px; d: Sym.close-fill; color: white; tip: T.tr("Close"); clicked => { Mini.close(); } }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    IconButton {
-                        y: (parent.height - self.height) / 2; size: 52px; icon-size: 36px; color: white;
-                        d: Player.playing ? Sym.pause-fill : Sym.play-arrow-fill; tip: Player.playing ? T.tr("Pause") : T.tr("Play");
-                        clicked => { Player.toggle(); }
-                    }
-                }
-            }
+            if Player.buffering: Spinner { size: 36px; color: white; }
+            line := ThinBar { y: parent.height - self.height; at: Player.at; loaded: Player.buffered; live: Player.live; seek(f) => { Player.seek(f); } }
             // the corner to pull: up and left grows it (it sits in the bottom right corner)
             Rectangle {
                 x: 0; y: 0; width: 28px; height: 28px;
+                opacity: parent.over || corner.pressed ? 1 : 0;
+                animate opacity { duration: 140ms * Theme.motion; }
                 Rectangle { x: 5px; y: 5px; width: 10px; height: 10px; background: #FFFFFF99; border-top-left-radius: 10px; }
                 corner := TouchArea {
                     mouse-cursor: nwse-resize;
@@ -591,7 +623,20 @@ export component AppWindow inherits Window {
             if e.text == Key.Escape && Player.ctx-open { Player.ctx-open = false; return accept; }
             if e.text == Key.Escape && Player.menu != "" { Player.menu = ""; return accept; }
             if e.text == Key.Escape && Nav.full-screen { Nav.full-screen = false; return accept; }
+            // Space on the video's page: let go it plays or pauses, held it plays twice as fast
+            if e.text == " " && Nav.page == "watch" && !e.modifiers.control && !e.modifiers.shift {
+                if !e.repeat { Player.space-down = true; } else if Player.space-down && !Player.holding { Player.hold(true); }
+                return accept;
+            }
             Nav.key(e.text, e.modifiers.shift, e.modifiers.control) ? accept : reject
+        }
+        // (gone to another window while it was held: let go)
+        changed has-focus => { if !self.has-focus && Player.space-down { Player.space-down = false; if Player.holding { Player.hold(false); } } }
+        key-released(e) => {
+            if e.text != " " || !Player.space-down { return reject; }
+            Player.space-down = false;
+            if Player.holding { Player.hold(false); } else { Player.toggle(); }
+            accept
         }
         VerticalLayout {
             // ------------------------------------------------ the top bar (AppChrome.kt TopBar)

@@ -181,7 +181,7 @@ pub fn all(s: &Value, c: &Ctx) -> Vec<Def> {
     let mut r: Vec<Def> = Vec::new();
 
     // ---------------------------------------------------------------- display
-    r.push(seg("display", "motion", "Motion", vec![o(json!(0), "Full"), o(json!(1), "Less"), o(json!(2), "Off")]));
+    r.push(seg("display", "motion", "Motion", vec![o(json!(0), "Full"), o(json!(1), "Reduced"), o(json!(2), "Off")]));
     r.push(seg("display", "dark", "Theme", vec![o(json!(0), "Follow the system"), o(json!(1), "Light"), o(json!(2), "Dark"), o(json!(3), "Black (AMOLED)")]));
     if n("dark") == 0 {
         r.push(seg("display", "nightTheme", "When it's dark", vec![o(json!(2), "Dark"), o(json!(3), "Black (AMOLED)")]));

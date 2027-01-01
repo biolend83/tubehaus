@@ -208,7 +208,7 @@ component Tile inherits Rectangle {
             Rectangle { background: @linear-gradient(180deg, #00000000 55%, #000000D9 100%); }
             Text {
                 x: 10px; y: parent.height - self.height - 10px; width: parent.width - 20px;
-                text: v.title; color: white; font-size: Theme.label-large; font-weight: 600; wrap: word-wrap; overflow: elide; max-height: 60px;
+                text: v.title; color: white; font-size: Theme.label-large; font-weight: 600; wrap: word-wrap; overflow: elide; min-height: 14px; max-height: 60px;
             }
         }
         if v.kind == "short" && !wide: Rectangle {
@@ -257,7 +257,7 @@ component Tile inherits Rectangle {
             color: Theme.on-surface;
             wrap: word-wrap;
             overflow: elide;
-            max-height: 40px;
+            min-height: 14px; max-height: 40px;
             horizontal-alignment: v.kind == "channel" ? center : left;
         }
         if v.kind != "channel" && v.kind != "playlist" && !(v.kind == "short" && wide) && v.details != "": Text {
@@ -325,10 +325,10 @@ component FeaturedView inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: 4px;
-            Text { text: Lists.featured.title; font-size: Theme.title-medium; font-weight: 700; color: Theme.on-surface; wrap: word-wrap; overflow: elide; max-height: 48px; }
+            Text { text: Lists.featured.title; font-size: Theme.title-medium; font-weight: 700; color: Theme.on-surface; wrap: word-wrap; overflow: elide; min-height: 14px; max-height: 48px; }
             Text { text: Lists.featured.details; font-size: Theme.body-small; color: Theme.on-surface-variant; }
             if Lists.featured-text != "": Text {
-                text: Lists.featured-text; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; overflow: elide; max-height: 54px;
+                text: Lists.featured-text; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; overflow: elide; min-height: 14px; max-height: 54px;
             }
         }
     }
@@ -625,7 +625,7 @@ component PlainHead inherits VerticalLayout {
             spacing: 6px;
             Text { text: Lists.title; font-size: 28px * Theme.text-scale; font-weight: 800; letter-spacing: -0.5px; color: Theme.on-surface; wrap: word-wrap; }
             if Lists.subtitle != "": Text { text: Lists.subtitle; font-size: Theme.body-medium; color: Theme.on-surface-variant; wrap: word-wrap; }
-            if Lists.info != "": Text { text: Lists.info; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; max-height: 54px; overflow: elide; }
+            if Lists.info != "": Text { text: Lists.info; font-size: Theme.body-small; color: Theme.on-surface-variant; wrap: word-wrap; min-height: 14px; max-height: 54px; overflow: elide; }
         }
     }
     if Lists.actions.length > 0: HorizontalLayout {
@@ -668,7 +668,7 @@ component ResumeCard inherits HorizontalLayout {
                 spacing: 4px;
                 horizontal-stretch: 1;
                 Text { text: T.tr("Pick up where you left off"); font-size: Theme.label-medium; color: Theme.on-surface-variant; }
-                Text { text: Lists.resume.title; font-size: Theme.title-medium; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; max-height: 48px; }
+                Text { text: Lists.resume.title; font-size: Theme.title-medium; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; min-height: 14px; max-height: 48px; }
                 Text { text: Lists.resume.details; font-size: Theme.body-small; color: Theme.on-surface-variant; }
                 HorizontalLayout {
                     alignment: start;
@@ -850,7 +850,7 @@ component YouPage inherits VerticalLayout {
                     hc := VerticalLayout {
                         spacing: 6px;
                         Rectangle { height: 250px * 9 / 16; Thumb { width: parent.width; v: v; radius: 12px; } }
-                        Text { text: v.title; font-size: Theme.body-medium; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; max-height: 40px; }
+                        Text { text: v.title; font-size: Theme.body-medium; font-weight: 600; color: Theme.on-surface; wrap: word-wrap; overflow: elide; min-height: 14px; max-height: 40px; }
                         Text { text: v.author; font-size: Theme.body-small; color: Theme.on-surface-variant; overflow: elide; }
                     }
                     TouchArea { mouse-cursor: pointer; clicked => { Lists.open(v); } }
@@ -1000,7 +1000,7 @@ component AskPanel inherits Rectangle {
                             Text { text: r.time; font-size: Theme.label-large; font-weight: 600; color: Theme.accent; }
                             Text { text: r.title; font-size: Theme.label-large; color: Theme.on-surface; overflow: elide; horizontal-stretch: 1; }
                         }
-                        Text { text: "\u{201C}" + r.text + "\u{201D}"; font-size: Theme.body-medium; color: Theme.on-surface; wrap: word-wrap; overflow: elide; max-height: 60px; }
+                        Text { text: "\u{201C}" + r.text + "\u{201D}"; font-size: Theme.body-medium; color: Theme.on-surface; wrap: word-wrap; overflow: elide; min-height: 14px; max-height: 60px; }
                     }
                 }
             }

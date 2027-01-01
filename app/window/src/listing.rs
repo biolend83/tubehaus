@@ -8,7 +8,7 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::heard::{self, Kind};
 use crate::models::*;
-use crate::music::{cover, model, Build, Look, Page};
+use crate::music::{cover, model, Build, Look, Page, IDEAS};
 use crate::pages::opt;
 use crate::{bg, carry, engine, keep, offline, tr, trs, Ui};
 use crate::{CardItem, MenuOption, Music, MusicRow};
@@ -86,9 +86,66 @@ impl Ui {
         let mut b = Build::default().plain("head", "");
         m.set_has_tools(self.music.whole.len() > 4);
         m.set_sort_at(by.as_str().into());
+        let some = !songs.is_empty() && find.is_empty();
         b.songs(Look::Table, "", "", songs, "");
+        m.set_can_out(matches!(self.music.list_of, Some(Page::Mine(_))));
+        if let (true, Some(Page::Mine(id))) = (some, self.music.list_of.clone()) { b.songs(Look::Rows, &trs("Recommended"), &trs("Like the songs in this playlist"), self.ideas(&id), "ideas"); }
         if !b.has_shelves() { b = b.plain("text", &trs(if self.music.whole.is_empty() { self.music.none } else { "Nothing found" })); }
         self.put(b, true);
+    }
+
+    /// Songs that go with those of a playlist of yours: what YouTube plays after two of them. They are asked for the first
+    /// time the playlist is shown, and again once these are used up.
+    fn ideas(&mut self, list: &str) -> Vec<Song> {
+        if self.music.ideas.0 != list { self.music.ideas = (list.to_owned(), vec![], 0, false); }
+        let (_, all, from, busy) = &self.music.ideas;
+        let left: Vec<Song> = all.iter().skip(*from).filter(|s| !self.in_list(list, &s.id) && self.may_play(s)).take(IDEAS).cloned().collect();
+        if left.len() < IDEAS / 2 && !busy {
+            self.music.ideas.3 = true;
+            let n = self.music.whole.len();
+            // (one of the newest, and any)
+            let seeds: Vec<String> = [n.saturating_sub(1 + crate::pages::some_number(n.min(5))), crate::pages::some_number(n)].into_iter().filter_map(|i| self.music.whole.get(i)).map(|s| s.id.clone()).collect();
+            let list = list.to_owned();
+            bg(move || {
+                let two: Vec<Vec<Song>> = std::thread::scope(|t| {
+                    let asked: Vec<_> = seeds.iter().map(|id| t.spawn(move || engine::call::<Vec<Song>>("musicRadio", json!({ "id": id })).unwrap_or_default())).collect();
+                    asked.into_iter().map(|a| a.join().unwrap_or_default()).collect()
+                });
+                // one of each in turn
+                let (mut out, mut had) = (vec![], HashSet::new());
+                for i in 0..two.iter().map(Vec::len).max().unwrap_or(0) { for l in &two { if let Some(s) = l.get(i) { if had.insert(s.id.clone()) { out.push(s.clone()); } } } }
+                out
+            }, move |u, found| {
+                if u.music.ideas.0 != list || found.is_empty() { return; }
+                // (nearly all of them are in it already: that is that, or it would be asked for ever)
+                let few = found.iter().filter(|s| !u.in_list(&list, &s.id) && u.may_play(s)).count() < IDEAS / 2;
+                u.music.ideas = (list.clone(), found, 0, few);
+                if u.music.on_page(&Page::Mine(list)) { u.show_songs(); }
+            });
+        }
+        left
+    }
+
+    /// One of those into the playlist it stands under.
+    pub(crate) fn add_idea(&mut self, i: usize) {
+        let (Some(Page::Mine(list)), Some(s)) = (self.music.list_of.clone(), self.music.songs.get(i).cloned()) else { return };
+        self.put_in(list, vec![s]);
+    }
+
+    /// Several out of a playlist at once.
+    pub(crate) fn take_all_out(&mut self, songs: Vec<Song>) {
+        let Some(Page::Mine(list)) = self.music.list_of.clone() else { return };
+        let was = self.local_songs(&list);
+        let out: Vec<Video> = songs.iter().filter(|s| self.in_list(&list, &s.id)).map(Song::video).collect();
+        if out.is_empty() { return; }
+        let of = list.clone();
+        bg(move || { for v in out { engine::call_raw("setInList", json!({ "list": of, "video": v, "on": false }))?; } Ok::<_, engine::EngineError>(()) }, move |u, r| {
+            u.list_changed();
+            match r {
+                Ok(()) => u.say_do(&trs("Removed from the playlist"), "Undo", move |u| u.as_it_was(list, was)),
+                Err(e) => u.say(&trs(&e.text)),
+            }
+        });
     }
 
     /// Yours grow at their end, the liked and saved ones at their top.

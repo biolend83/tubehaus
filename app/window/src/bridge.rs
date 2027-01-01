@@ -291,7 +291,7 @@ fn until(at: i64) -> String {
 }
 
 /// A picture over the seek bar: the sheet it is on, and where there.
-fn board(spec: &str, ms: i64, len: i64) -> Value {
+pub(crate) fn board(spec: &str, ms: i64, len: i64) -> Value {
     let b: Value = serde_json::from_str(spec).unwrap_or(Value::Null);
     let [w, h, count, every, cols, rows] = ["width", "height", "count", "interval", "storyboardWidth", "storyboardHeight"].map(|k| int(&b[k]));
     if w <= 0 || h <= 0 || count <= 0 || cols <= 0 || rows <= 0 { return Value::Null; }

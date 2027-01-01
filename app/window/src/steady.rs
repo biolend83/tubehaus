@@ -605,7 +605,7 @@ impl Ui {
         let d = self.music.w.global::<Deck>();
         let (a, b) = (dur(pos / 1000), if len > 0 { dur(len / 1000) } else { String::new() });
         if d.get_time().as_str() != a { d.set_time(a.into()); }
-        if d.get_length().as_str() != b { d.set_length(b.into()); }
+        if d.get_length().as_str() != b { d.set_length(b.into()); d.set_seconds(len.max(0) as f32 / 1000.0); }
     }
 
     /// So many more ms of it were heard.

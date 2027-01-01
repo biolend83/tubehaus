@@ -47,6 +47,9 @@ pub enum Page {
     Now,
 }
 
+/// So many songs are proposed at once under a playlist.
+pub(crate) const IDEAS: usize = 6;
+
 /// The kinds of music Explore begins with: what is looked for, and the colour of each.
 const GENRES: [(&str, [u8; 3]); 20] = [
     ("Pop", [0xD1, 0x2F, 0x7A]), ("K-pop", [0x7C, 0x3A, 0xED]), ("Hip-hop", [0xC2, 0x5A, 0x12]), ("R&B", [0x9F, 0x2B, 0x4F]), ("Rock", [0xB9, 0x1C, 0x1C]),
@@ -196,6 +199,9 @@ pub struct MusicState {
     /// what the next queue comes out of (a card's id, its name), and what this one came out of
     pub(crate) coming: (String, String),
     pub(crate) from: (String, String),
+    /// songs for the end of a playlist of yours: whose, all of them, from which on they are shown, and if they are on
+    /// their way
+    pub(crate) ideas: (String, Vec<Song>, usize, bool),
     /// all of an artist's songs are shown, and their page as it came
     every_song: bool,
     artist_now: Value,
@@ -255,7 +261,7 @@ impl MusicState {
         m.set_hit_cards(ModelRc::from(hit_card_model.clone()));
         m.set_queue(ModelRc::from(queue_model.clone()));
         MusicState {
-            beside: crate::side::Beside::new(&w), front: None, coming: Default::default(), from: Default::default(), every_song: false, artist_now: Value::Null,
+            beside: crate::side::Beside::new(&w), front: None, coming: Default::default(), from: Default::default(), every_song: false, artist_now: Value::Null, ideas: Default::default(),
             w, stack: vec![], forward: vec![], gen: 0, shown: None, start: 0.0, build: Build::default(), rows, song_at: vec![], card_at: vec![], ranges: vec![],
             songs: vec![], cards: vec![], hits: vec![], hit_cards: vec![], hit_model, hit_card_model, found: None, mood: String::new(), moods: vec![], mixes: vec![],
             head: Default::default(), radio_id: String::new(), sig: String::new(), tab: Tab::default(),
@@ -435,6 +441,7 @@ impl Ui {
         m.set_kept(self.on_shelf(&id));
         m.set_has_head(matches!(p, Page::Liked | Page::Saved | Page::Heard | Page::Own(_) | Page::Mine(_) | Page::List { .. } | Page::Album(_) | Page::Artist(_)));
         m.set_has_tools(false);
+        m.set_can_out(false);
         if !id.is_empty() { self.used(&id); }
         for f in [Music::set_title, Music::set_subtitle, Music::set_about, Music::set_kind_line] { f(&m, "".into()); }
         m.set_cover(Image::default());
@@ -554,7 +561,7 @@ impl Ui {
             ranges[n].1 = s.songs.len();
             if !s.title.is_empty() {
                 rows.push(MusicRow { kind: "title".into(), title: s.title.as_str().into(), note: s.note.as_str().into(), shelf: n as i32, at: from as i32,
-                    play: s.songs.len() > 1, shuffle: s.songs.len() > 3, more: !s.more.is_empty(), on: s.more == "every" && self.music.every_song, ..Default::default() });
+                    play: s.songs.len() > 1, shuffle: s.songs.len() > 3, more: !s.more.is_empty(), on: s.more == "every" && self.music.every_song, new: s.more == "ideas", ..Default::default() });
             } else if matches!(s.look, Look::Numbered | Look::Table) {
                 rows.push(MusicRow { kind: "columns".into(), look: 1 + i32::from(s.look == Look::Table), ..Default::default() });
             }
@@ -563,7 +570,7 @@ impl Ui {
                     song_at.push(Spot::Row(rows.len()));
                     let song = song_of(x, if s.look == Look::Rows { 0 } else { i as i32 + 1 });
                     let note = s.notes.get(i).map_or_else(SharedString::default, |t| t.as_str().into());
-                    rows.push(MusicRow { kind: "song".into(), shelf: n as i32, at: (from + i) as i32, song, note, look: match s.look { Look::Numbered => 1, Look::Table => 2, _ => 0 }, ..Default::default() });
+                    rows.push(MusicRow { kind: "song".into(), shelf: n as i32, at: (from + i) as i32, song, note, look: match s.look { Look::Numbered => 1, Look::Table => 2, _ => 0 }, new: s.more == "ideas", ..Default::default() });
                 },
                 Look::Quick => {
                     let m = Rc::new(VecModel::from(s.songs.iter().map(|x| song_of(x, 0)).collect::<Vec<_>>()));
@@ -590,7 +597,7 @@ impl Ui {
         // What is the same stays what it is: a field that is typed in keeps its cursor, a row its picture.
         let old = &m.rows;
         let same = |o: &MusicRow, n: &MusicRow| o.kind == n.kind && match o.kind.as_str() {
-            "song" => o.at == n.at && o.song.id == n.song.id && o.look == n.look,
+            "song" => o.at == n.at && o.song.id == n.song.id && o.look == n.look && o.new == n.new,
             "columns" => o.look == n.look,
             "head" | "tools" | "filters" | "hello" | "moods" | "big" | "bring" | "bringlist" | "bringgo" | "spans" => true,
             _ => false,
@@ -803,7 +810,7 @@ impl Ui {
         let b = self.home();
         let fresh = self.music.front.as_ref().is_some_and(|f| f.at.elapsed().as_secs() < 1800);
         if fresh { self.put(b, true); self.ask_faces(); return; }
-        self.put(b.plain("busy", ""), false);
+        self.put(b.plain("busy", "cards"), false);
         let (gen, mood, last) = (self.music.gen, self.music.mood.clone(), self.recent(1).pop().map(|s| s.id));
         bg(move || {
             let alone = mood.is_empty();
@@ -851,7 +858,7 @@ impl Ui {
         self.name_page(&name);
         self.music.w.global::<Music>().set_tint(genre_tint(&id));
         let top = move || Build::default().plain("big", &name);
-        self.put(top().plain("busy", ""), false);
+        self.put(top().plain("busy", "cards"), false);
         let gen = self.music.gen;
         bg(move || {
             let find = |next: &str| engine::call_raw("musicFind", json!({ "q": format!("{id} music playlist"), "only": "playlists", "next": next }));
@@ -895,7 +902,7 @@ impl Ui {
             b.cards(Look::Genres, "", genre_cards(), "");
             b
         };
-        self.put(top().plain("busy", ""), false);
+        self.put(top().plain("busy", "cards"), false);
         let gen = self.music.gen;
         bg(|| engine::call_raw("musicExplore", json!({})), move |u, r| {
             if u.music.gen != gen { return; }
@@ -927,7 +934,7 @@ impl Ui {
             return self.put(b, true);
         }
         if let Some((of, v)) = self.music.found.clone() { if of == q { return self.put_found(&v); } }
-        self.put(Build::default().plain("filters", "").plain("busy", ""), false);
+        self.put(Build::default().plain("filters", "").plain("busy", "list"), false);
         let (gen, asked) = (self.music.gen, q.clone());
         bg(move || std::thread::scope(|t| {
             let lists = t.spawn(|| engine::call_raw("musicFind", json!({ "q": asked, "only": "playlists", "next": "" })).map(|v| v["cards"].clone()).unwrap_or_default());
@@ -1141,7 +1148,7 @@ impl Ui {
         m.set_kind_line(tr("Playlist"));
         self.name_page(&title);
         self.music.head = (id.clone(), title, String::new());
-        self.put(Build::default().plain("head", "").plain("busy", ""), false);
+        self.put(Build::default().plain("head", "").plain("busy", "list"), false);
         let gen = self.music.gen;
         bg(move || {
             engine::call_raw("musicList", json!({ "id": id })).or_else(|e| {
@@ -1174,7 +1181,7 @@ impl Ui {
 
     fn page_album(&mut self, id: String) {
         self.music.w.global::<Music>().set_kind_line(tr("Album"));
-        self.put(Build::default().plain("busy", ""), false);
+        self.put(Build::default().plain("busy", "page"), false);
         let gen = self.music.gen;
         bg(move || (engine::call_raw("album", json!({ "id": id })), id), move |u, (r, id)| {
             if u.music.gen != gen { return; }
@@ -1191,15 +1198,33 @@ impl Ui {
                     let mut b = Build::default().plain("head", "");
                     b.songs(Look::Numbered, "", "", songs, "");
                     if !b.has_shelves() { b = b.plain("text", &trs("Nothing found")); }
+                    let by = (text(&a["artistId"]).to_owned(), text(&a["artist"]).to_owned());
                     u.put(b, true);
+                    u.more_by(by.0, by.1);
                 }
                 Err(e) => u.put(Build::default().plain("wrong", &e.text), true),
             }
         });
     }
 
+    /// Under an album: what else there is by the same artist.
+    fn more_by(&mut self, artist: String, name: String) {
+        if artist.is_empty() { return; }
+        let gen = self.music.gen;
+        bg(move || engine::call_raw("artist", json!({ "id": artist })), move |u, r| {
+            let Ok(a) = r else { return };
+            if u.music.gen != gen { return; }
+            let here = u.music.head.0.clone();
+            let mut had = HashSet::from([here]);
+            let all: Vec<Card> = a["shelves"].as_array().into_iter().flatten().flat_map(|s| cards_of(&s["cards"])).filter(|c| c.kind == "album" && had.insert(c.id.clone())).take(20).collect();
+            let mut b = std::mem::take(&mut u.music.build);
+            b.cards(Look::Cards, &trs("More by {name}").replace("{name}", &name), all, "");
+            u.put(b, true);
+        });
+    }
+
     fn page_artist(&mut self, id: String) {
-        self.put(Build::default().plain("busy", ""), false);
+        self.put(Build::default().plain("busy", "page"), false);
         let gen = self.music.gen;
         bg(move || (engine::call_raw("artist", json!({ "id": id })), id), move |u, (r, id)| {
             if u.music.gen != gen { return; }
@@ -1238,7 +1263,9 @@ impl Ui {
     /// A song of the page was pressed: it, and the rest of its shelf after it.
     pub(crate) fn play_here(&mut self, i: usize) {
         let Some(&(from, n)) = self.music.ranges.iter().find(|r| i >= r.0 && i < r.0 + r.1) else { return };
-        let songs = self.music.songs[from..from + n].to_vec();
+        // (an artist's page shows only the first of them)
+        let songs = if from == 0 && matches!(self.music.shown, Some(Page::Artist(_))) { self.every_head_song() } else { self.music.songs[from..from + n].to_vec() };
+        if i - from >= songs.len() { return; }
         let id = self.music.shown.as_ref().map_or("", Page::id).to_owned();
         if !id.is_empty() { self.music.coming = (id, self.music.head.1.clone()); }
         // (one found by searching is followed by a radio from it, not by the others that were found)
@@ -1276,6 +1303,7 @@ impl Ui {
             "heard" => self.music_go(Page::Heard),
             "repeat" => self.music_go(Page::Own(Kind::Repeat)),
             f @ ("songs" | "albums" | "artists" | "playlists") => self.pick_filter(f),
+            "ideas" => { self.music.ideas.2 += IDEAS; self.show_songs(); }
             "every" => { self.music.every_song = !self.music.every_song; self.put_artist(); }
             _ => {}
         }

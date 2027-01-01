@@ -175,6 +175,8 @@ pub struct Session {
     pub paused: AtomicBool,
     pub need_first: AtomicBool,
     pub first_frame: AtomicBool,
+    /// looked at picture by picture since it was paused: the sound waits at an earlier place
+    stepped: AtomicBool,
     /// pictures decoded too late to show, and whether the graphics card decodes
     pub late: AtomicU64,
     pub hw_on: AtomicBool,
@@ -242,6 +244,7 @@ impl Session {
         self.clock.set(t, false);
         self.clock.set_audio(info.has_audio && !self.out.failed.load(Ordering::Relaxed));
         self.ended.store(false, Ordering::Relaxed);
+        self.stepped.store(false, Ordering::Relaxed);
         self.need_first.store(true, Ordering::Relaxed);
     }
 
@@ -447,6 +450,16 @@ struct Render {
     cur: Option<VFrame>,
     /// grows with every picture taken
     count: u64,
+    /// seconds from one picture to the next
+    gap: f64,
+}
+
+impl Render {
+    fn put(&mut self, f: VFrame) {
+        if let Some(d) = self.cur.as_ref().map(|c| f.pts - c.pts) { if d > 0.001 && d < 0.2 { self.gap = if d < self.gap { d } else { self.gap * 0.7 + d * 0.3 }; } }
+        self.cur = Some(f);
+        self.count += 1;
+    }
 }
 
 pub struct Player {
@@ -476,7 +489,7 @@ impl Player {
             clock,
             out,
             session: Mutex::new(None),
-            render: Mutex::new(Render { scaler: Scaler::new(), picture: Picture::new(PictureParams::default()), cur: None, count: 0 }),
+            render: Mutex::new(Render { scaler: Scaler::new(), picture: Picture::new(PictureParams::default()), cur: None, count: 0, gap: 1.0 / 30.0 }),
             paused: AtomicBool::new(false),
             loading: Mutex::new(()),
         }
@@ -511,6 +524,7 @@ impl Player {
             paused: AtomicBool::new(paused),
             need_first: AtomicBool::new(true),
             first_frame: AtomicBool::new(false),
+            stepped: AtomicBool::new(false),
             late: AtomicU64::new(0),
             hw_on: AtomicBool::new(false),
             threads: Mutex::new(Vec::new()),
@@ -550,7 +564,7 @@ impl Player {
         self.out.set_paused(false);
         if let Some(s) = self.session() {
             s.paused.store(false, Ordering::Relaxed);
-            if s.ended.load(Ordering::Relaxed) { s.seek(0.0); }
+            if s.ended.load(Ordering::Relaxed) { s.seek(0.0); } else if s.stepped.load(Ordering::Relaxed) { s.seek_here(); }
             if !self.clock.audio() { self.clock.resume(); }
         }
     }
@@ -607,8 +621,30 @@ impl Player {
         // a seek in this very moment wants its own first picture
         if f.gen == s.gen() { s.need_first.store(false, Ordering::Relaxed); }
         s.first_frame.store(true, Ordering::Relaxed);
-        r.cur = Some(f);
-        r.count += 1;
+        r.put(f);
+        true
+    }
+
+    /// Paused, and one picture on, or [back]. false when there is none there (yet).
+    pub fn step(&self, back: bool) -> bool {
+        let Some(s) = self.session() else { return false };
+        if !self.paused() { self.pause(); }
+        let mut r = self.render.lock().unwrap();
+        let Some(at) = r.cur.as_ref().map(|f| f.pts) else { return false };
+        if back {
+            // (the one asked for before this may still be on its way)
+            let at = if s.need_first.load(Ordering::Relaxed) { self.clock.now() } else { at };
+            let to = at - r.gap - s.info.lock().unwrap().t0;
+            drop(r);
+            if to < -0.001 { return false; }
+            s.seek(to);
+            return true;
+        }
+        let Some(f) = s.frames.take(f64::NEG_INFINITY, true) else { return false };
+        if f.gen == s.gen() { s.need_first.store(false, Ordering::Relaxed); }
+        s.stepped.store(true, Ordering::Relaxed);
+        self.clock.set(f.pts, false);
+        r.put(f);
         true
     }
 

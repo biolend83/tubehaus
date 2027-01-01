@@ -247,7 +247,9 @@ impl Ui {
             l.push((trs("Video codec"), format!("{} (itag {}, {} kbps){}", v.codecs, v.itag, v.bitrate / 1000, if st.hw { " · GPU" } else { "" })));
         }
         if let Some(a) = a { l.push((trs("Audio codec"), format!("{} (itag {}, {} kbps)", a.codecs, a.itag, a.bitrate / 1000))); }
-        l.push((trs("Buffer health"), format!("{:.1} s", (st.buffered_ms.max(0)) as f64 / 1000.0)));
+        l.push((trs("Buffer health"), format!("{:.1} s", (st.buffered_ms - st.pos_ms).max(0) as f64 / 1000.0)));
+        l.push((trs("Dropped frames"), (st.late + st.passed).to_string()));
+        { let (w, p) = (self.w.window().scale_factor(), self.w.global::<Player>()); l.push((trs("Viewport"), format!("{}x{}", (p.get_view_w() * w) as i32, (p.get_view_h() * w) as i32))); }
         l.push((trs("Speed"), format!("{}x", self.player_speed_now())));
         if s.live { l.push((trs("LIVE"), if s.hls.is_some() { "HLS".into() } else { String::new() })); }
         let rows: Vec<MenuOption> = l.into_iter().filter(|x| !x.1.is_empty()).map(|(k, v)| MenuOption { key: k.into(), label: v.into(), icon: "".into(), on: false }).collect();
@@ -284,7 +286,7 @@ impl Ui {
         let i = SPEEDS.iter().position(|x| *x >= now - 0.01).unwrap_or(SPEEDS.len() - 1) as i32;
         let x = SPEEDS[(i + d).clamp(0, SPEEDS.len() as i32 - 1) as usize];
         self.pick_speed(x);
-        self.toast(&if x == 1.0 { trs("Normal") } else { format!("{x}x") });
+        self.osd("speed", &if x == 1.0 { trs("Normal") } else { format!("{x}x") }, -1.0);
     }
 
     /// the video's right-click menu
@@ -301,6 +303,9 @@ impl Ui {
                 self.toast(&trs("Link copied"));
             }
             "shot" => self.screenshot(),
+            "zoom" => self.unzoom(),
+            "small" => self.small_window(true),
+            "stats" => self.pick_main("stats"),
             "keys" => p.set_keys_open(true),
             _ => {}
         }

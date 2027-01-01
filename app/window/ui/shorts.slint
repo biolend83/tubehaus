@@ -107,7 +107,7 @@ export component ShortsPage inherits FocusScope {
                         SubscribeButton { subbed: Shorts.subbed; clicked => { Shorts.subscribe(); } }
                         Rectangle { horizontal-stretch: 1; }
                     }
-                    Text { text: Shorts.title; color: white; font-size: 14px; wrap: word-wrap; max-height: 40px; overflow: elide; }
+                    Text { text: Shorts.title; color: white; font-size: 14px; wrap: word-wrap; min-height: 14px; max-height: 40px; overflow: elide; }
                 }
             }
             // how far it has played

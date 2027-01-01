@@ -251,6 +251,13 @@ impl Player {
         self.imp.seek(ms.max(0));
         self.sh.draw_again();
     }
+    /// paused, one picture on or back
+    pub fn step(&self, back: bool) {
+        self.sh.paused.store(true, Ordering::Relaxed);
+        if self.imp.step(back) { self.sh.draw_again(); }
+    }
+    /// a speed for now only (held down): the one picked comes back with [set_speed]
+    pub fn rush(&self, x: f64) { self.imp.set_speed(x); }
     pub fn stop(&self) {
         self.imp.stop();
         let mut c = self.cur.lock().unwrap();
@@ -635,6 +642,7 @@ mod imp {
         pub fn play(&self) { unsafe { api::thp_play(self.0) } }
         pub fn pause(&self) { unsafe { api::thp_pause(self.0) } }
         pub fn seek(&self, ms: i64) { unsafe { api::thp_seek(self.0, ms) } }
+        pub fn step(&self, back: bool) -> bool { unsafe { api::thp_step(self.0, back as i32) != 0 } }
         pub fn stop(&self) { unsafe { api::thp_stop(self.0) } }
         pub fn set_speed(&self, v: f64) { unsafe { api::thp_set_speed(self.0, v) } }
         pub fn set_volume(&self, v: f64) { unsafe { api::thp_set_volume(self.0, v) } }
@@ -699,6 +707,7 @@ mod imp {
         pub fn play(&self) {}
         pub fn pause(&self) {}
         pub fn seek(&self, _: i64) {}
+        pub fn step(&self, _: bool) -> bool { false }
         pub fn stop(&self) {}
         pub fn set_speed(&self, _: f64) {}
         pub fn set_volume(&self, _: f64) {}

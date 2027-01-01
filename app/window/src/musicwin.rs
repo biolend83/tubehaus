@@ -423,6 +423,8 @@ impl Ui {
         i.push(opt("video", &trs("Watch video"), "music-video"));
         i.push(opt("share", &trs("Copy link"), "share"));
         match at {
+            // (a proposed one isn't in it)
+            At::Page(n) if n as i32 >= self.music.w.global::<Music>().get_list_count() => {}
             At::Page(n) => if let Some((Page::Mine(_), _)) = self.music.stack.last() {
                 if self.music.w.global::<Music>().get_can_pull() {
                     if n > 0 { i.push(opt("top", &trs("Move to the top"), "keyboard-arrow-up")); }
@@ -744,6 +746,7 @@ pub(crate) fn wire(w: &MusicWindow) {
     m.on_follow_singer(|| with(|u| u.follow_singer()));
     m.on_sort_by(|k| { let k = k.to_string(); with(move |u| u.sort_list(&k)) });
     m.on_queue_like(|i| with(move |u| if let Some(s) = u.music.queue.get(i.max(0) as usize).cloned() { u.like_song(&s) }));
+    m.on_add_idea(|i| with(move |u| u.add_idea(i.max(0) as usize)));
     m.on_new_list(|| with(|u| u.music_ask(Question::NewList(vec![]), "New playlist", "", Some(""), "Create", false)));
     m.on_play_queue(|i| with(move |u| u.song(i.max(0) as usize, crate::steady::How::Chosen)));
     m.on_queue_drop(|i| with(move |u| u.queue_drop(i.max(0) as usize)));

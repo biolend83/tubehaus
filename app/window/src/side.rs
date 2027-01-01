@@ -359,6 +359,7 @@ impl Ui {
             "add" => { self.add_menu(songs, x, y); return; }
             "like" => self.like_all(songs),
             "save" => self.save_songs(songs, true),
+            "out" => self.take_all_out(songs),
             _ => {}
         }
         self.picks_drop();
