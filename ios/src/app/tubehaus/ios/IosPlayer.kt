@@ -59,6 +59,7 @@ import platform.AVFoundation.AVPlayerTimeControlStatusPlaying
 import platform.AVFoundation.AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
 import platform.AVFoundation.appliesMediaSelectionCriteriaAutomatically
 import platform.AVFoundation.asset
+import platform.AVFoundation.assetCache
 import platform.AVFoundation.currentItem
 import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
@@ -325,6 +326,14 @@ class IosPlayer : VideoPlayer {
         val group = item.asset.mediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicAudible) ?: return
         val options = group.options.filterIsInstance<AVMediaSelectionOption>()
         if (options.size < 2) return
+        // a saved video has only the track that was saved with it
+        val kept = (item.asset as? AVURLAsset)?.assetCache?.mediaSelectionOptionsInMediaSelectionGroup(group)
+            ?.filterIsInstance<AVMediaSelectionOption>()?.firstOrNull()
+        if (kept != null && stream?.client == "offline") {
+            item.selectMediaOption(kept, inMediaSelectionGroup = group)
+            st.update { it.copy(audioTrack = kept.extendedLanguageTag) }
+            return
+        }
         val audio = stream?.audio.orEmpty()
         val lang = (audio.firstOrNull { it.audioContent == "original" } ?: audio.firstOrNull { it.audioDefault && it.audioLang != null })
             ?.audioLang?.substringBefore('-')?.lowercase()

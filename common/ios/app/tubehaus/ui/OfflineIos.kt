@@ -5,12 +5,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.tubehaus.data.JsonFile
+import app.tubehaus.engine.Format
 import app.tubehaus.engine.Net
 import app.tubehaus.engine.ServerVideo
 import app.tubehaus.engine.Stream
 import app.tubehaus.engine.Sys
 import app.tubehaus.engine.Video
 import app.tubehaus.engine.YouTube
+import app.tubehaus.engine.originalFirst
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.readValue
@@ -21,9 +23,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import platform.AVFoundation.AVAssetDownloadDelegateProtocol
 import platform.AVFoundation.AVAssetDownloadTask
+import platform.AVFoundation.AVAssetDownloadTaskMediaSelectionKey
 import platform.AVFoundation.AVAssetDownloadTaskMinimumRequiredMediaBitrateKey
 import platform.AVFoundation.AVAssetDownloadURLSession
+import platform.AVFoundation.AVMediaCharacteristicAudible
+import platform.AVFoundation.AVMediaSelectionOption
+import platform.AVFoundation.AVMutableMediaSelection
 import platform.AVFoundation.AVURLAsset
+import platform.AVFoundation.mediaSelectionGroupForMediaCharacteristic
+import platform.AVFoundation.preferredMediaSelection
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeRange
 import platform.Foundation.NSError
@@ -39,6 +47,8 @@ import platform.Foundation.NSURLSessionTask
 import platform.Foundation.NSValue
 import platform.AVFoundation.CMTimeRangeValue
 import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /**
  * Videos saved on the iPad to watch without internet. iOS plays YouTube's HLS stream, so it is
@@ -54,7 +64,7 @@ class Offline(private val app: AppState) {
     val progress = mutableStateMapOf<String, Float>()
     val pending = mutableStateMapOf<String, Video>()
     var asking by mutableStateOf<Video?>(null)
-    /** the iPad saves Apple's HLS package, which has its own tracks: no audio track or captions to pick */
+    /** the iPad saves Apple's HLS package: no captions to pick, and no part of a video */
     val pickTracks = false
 
     /** the desktop can keep downloads in a folder of its choosing; iOS keeps them where Apple puts them */
@@ -68,6 +78,8 @@ class Offline(private val app: AppState) {
     /** for a second try from lists made here (OfflineBridge): the stream and the height asked for */
     private val streams = HashMap<String, Stream>()
     private val asked = HashMap<String, Int>()
+    /** the audio track picked in the dialog; none: the original */
+    private val dubs = HashMap<String, String>()
     private val bridged = HashSet<String>()
     /** what answers a second try's list requests: kept here while it runs, as AVFoundation holds it weakly */
     private val loaders = HashMap<String, Any>()
@@ -122,6 +134,7 @@ class Offline(private val app: AppState) {
                 val asset = AVURLAsset(uRL = NSURL(string = hls), options = ServerVideo.headersFor(hls)?.let { mapOf<Any?, Any>("AVURLAssetHTTPHeaderFieldsKey" to it) })
                 streams[v.id] = s
                 asked[v.id] = most
+                if (track != null) dubs[v.id] = track else dubs.remove(v.id)
                 heights[v.id] = pick?.first ?: 0
                 pending[v.id] = Video(v.id, s.title.ifEmpty { v.title }, s.author.ifEmpty { v.author }, s.channelId.ifEmpty { v.channelId },
                     s.lengthSec.takeIf { it > 0 } ?: v.lengthSec)
@@ -140,8 +153,35 @@ class Offline(private val app: AppState) {
         return variants.filter { it.first <= maxHeight }.maxByOrNull { it.first } ?: variants.minByOrNull { it.first }
     }
 
+    /**
+     * The list's audio tracks are read first and one is named: left to itself iOS takes one the list or the device
+     * prefers, and English videos were saved in Arabic.
+     */
     private fun startTask(id: String, asset: AVURLAsset, title: String, minBitrate: Long?) {
-        val options = minBitrate?.let { mapOf<Any?, Any>(AVAssetDownloadTaskMinimumRequiredMediaBitrateKey to NSNumber(longLong = it)) }
+        asset.loadValuesAsynchronouslyForKeys(listOf("availableMediaCharacteristicsWithMediaSelectionOptions", "preferredMediaSelection")) {
+            dispatch_async(dispatch_get_main_queue()) {
+                // (cancelled meanwhile)
+                if (downloading(id) && id !in tasks) try {
+                    begin(id, asset, title, minBitrate)
+                } catch (e: Exception) {
+                    finish(id)
+                    app.toast(tr("Couldn't download: {e}").replace("{e}", e.message ?: e.toString()))
+                }
+            }
+        }
+    }
+
+    private fun begin(id: String, asset: AVURLAsset, title: String, minBitrate: Long?) {
+        val options = HashMap<Any?, Any>()
+        if (minBitrate != null) options[AVAssetDownloadTaskMinimumRequiredMediaBitrateKey] = NSNumber(longLong = minBitrate)
+        asset.mediaSelectionGroupForMediaCharacteristic(AVMediaCharacteristicAudible)?.let { group ->
+            val pick = audioOption(group.options.filterIsInstance<AVMediaSelectionOption>(), streams[id]?.audio.orEmpty(), dubs[id])
+            val selection = asset.preferredMediaSelection.mutableCopy() as? AVMutableMediaSelection
+            if (pick != null && selection != null) {
+                selection.selectMediaOption(pick, inMediaSelectionGroup = group)
+                options[AVAssetDownloadTaskMediaSelectionKey] = selection
+            }
+        }
         val task = session.assetDownloadTaskWithURLAsset(asset, assetTitle = title, assetArtworkData = null, options = options)
             ?: error(tr("This video can't be downloaded"))
         task.taskDescription = id
@@ -204,7 +244,7 @@ class Offline(private val app: AppState) {
 
     private fun finish(id: String) {
         progress.remove(id); pending.remove(id); tasks.remove(id); places.remove(id); heights.remove(id)
-        streams.remove(id); asked.remove(id); bridged.remove(id); loaders.remove(id)
+        streams.remove(id); asked.remove(id); dubs.remove(id); bridged.remove(id); loaders.remove(id)
     }
 
     // ---------------------------------------------------------------- from the delegate (main queue)
@@ -247,6 +287,23 @@ class Offline(private val app: AppState) {
         val subs = fm.subpathsOfDirectoryAtPath(path, error = null) ?: return 0
         return subs.sumOf { sub -> ((fm.attributesOfItemAtPath("$path/$sub", error = null)?.get(NSFileSize) as? NSNumber)?.longLongValue ?: 0L) }
     }
+}
+
+/**
+ * Among a list's audio tracks the one to play or save: [track] (an id as "es-419.10", or a language), else the original
+ * language of the video's [audio], else the one the list calls original. Null: nothing to choose, or not known.
+ */
+fun audioOption(options: List<AVMediaSelectionOption>, audio: List<Format>, track: String? = null): AVMediaSelectionOption? {
+    if (options.size < 2) return null
+    fun named(o: AVMediaSelectionOption) = o.displayName.contains("original", ignoreCase = true)
+    val lang = (track ?: audio.takeIf { a -> a.any { it.audioLang != null } }?.let { a -> originalFirst(a).firstOrNull { it.audioDefault && it.audioLang != null } }?.audioLang)
+        ?.substringBefore('.')?.lowercase()
+    if (lang != null) {
+        val exact = options.filter { it.extendedLanguageTag?.lowercase() == lang }
+        val like = exact.ifEmpty { options.filter { it.extendedLanguageTag?.substringBefore('-')?.lowercase() == lang.substringBefore('-') } }
+        (like.firstOrNull { track == null && named(it) } ?: like.firstOrNull())?.let { return it }
+    }
+    return if (track == null) options.firstOrNull { named(it) } else null
 }
 
 /** AVFoundation's callbacks for the download session; the task's description is the video id */
