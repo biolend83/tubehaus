@@ -1,0 +1,32 @@
+name: prtest
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: python3 -m py_compile $(git ls-files 'server/*.py') && python3 -m unittest discover -s tests 2>&1 | tail -25
+        shell: bash
+      - run: for f in tests/*.mjs; do node $f > o 2>&1 && echo "ok $f" || { echo "FAIL $f"; tail -20 o; exit 1; }; done
+      - run: node scripts/i18n-check.mjs --strict
+  tv:
+    strategy:
+      fail-fast: false
+      matrix:
+        t: ["home.py tv arabic", "home.py lg others", "pages.py mini minis minilist", "pages.py search bell", "pages.py", "watch.py"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: pip install -q playwright && (sudo apt-get update -q && sudo apt-get install -yq ffmpeg) >/dev/null && google-chrome --version
+      - run: CHROME=$(which google-chrome) python3 tests/tv/${{ matrix.t }} 2>&1 | tail -90
+        shell: bash
