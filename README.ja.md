@@ -35,6 +35,7 @@ Google アカウント不要。広告なし。トラッキングなし。登録�
 [![Featured in selfh.st Weekly](https://img.shields.io/badge/featured%20in-selfh.st%20weekly-2ea44f)](https://selfh.st/weekly/2026-10-23/)
 [![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/GX88xUZMgm)
 [![Ko-fi](https://img.shields.io/badge/ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tubehaus_official)
+[![Liberapay](https://img.shields.io/badge/liberapay-donate-F6C915?logo=liberapay&logoColor=black)](https://liberapay.com/tubehaus_official)
 
 <img src="docs/devices.jpg" alt="Android TV、iPad、Android スマートフォンで動作する TubeHaus" width="860">
 
@@ -53,7 +54,7 @@ TubeHaus は誰でも無料で使え、ロックされた機能はありませ�
 
 **支援者:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · **SkyfaR** · **billi379b** · **füsi** · **Juju-956701** · **Tacco** · そして匿名で支援してくださった皆さま &nbsp;·&nbsp; [全リスト](SUPPORTERS.md)
 
-[![Ko-fi で TubeHaus を支援する](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
+[![Ko-fi で TubeHaus を支援する](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official) &nbsp; [![Liberapay で TubeHaus を支援する](https://liberapay.com/assets/widgets/donate.svg)](https://liberapay.com/tubehaus_official)
 
 </div>
 

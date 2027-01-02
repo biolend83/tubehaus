@@ -6,7 +6,7 @@ TubeHaus는 모두에게 무료이고 잠긴 기능이 없어요. 후원자 분�
 
 **후원자:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · **SkyfaR** · **billi379b** · **füsi** · **Juju-956701** · **Tacco** · 이름 없이 후원해 주신 분들 &nbsp;·&nbsp; [전체 명단](SUPPORTERS.md)
 
-[![Ko-fi에서 TubeHaus 후원하기](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
+[![Ko-fi에서 TubeHaus 후원하기](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official) &nbsp; [![Liberapay에서 TubeHaus 후원하기](https://liberapay.com/assets/widgets/donate.svg)](https://liberapay.com/tubehaus_official)
 
 </div>
 
@@ -44,6 +44,7 @@ TV, 폰, PC, 아이패드에서. 내 서버에 돌리거나, 그냥 앱을 깔�
 [![Featured in selfh.st Weekly](https://img.shields.io/badge/featured%20in-selfh.st%20weekly-2ea44f)](https://selfh.st/weekly/2026-10-23/)
 [![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/GX88xUZMgm)
 [![Ko-fi](https://img.shields.io/badge/ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tubehaus_official)
+[![Liberapay](https://img.shields.io/badge/liberapay-donate-F6C915?logo=liberapay&logoColor=black)](https://liberapay.com/tubehaus_official)
 
 **[⬇ 앱 받기](#앱-받기)** &nbsp;·&nbsp; **[🖥️ 서버 설치](#빠른-설치-docker)** &nbsp;·&nbsp; **[📖 어떻게 재생하나](#어떻게-재생하나)** &nbsp;·&nbsp; **[❓ 자주 묻는 질문](#자주-묻는-질문)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; [English](README.md) · [日本語](README.ja.md) · **한국어**
 

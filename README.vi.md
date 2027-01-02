@@ -6,7 +6,7 @@ TubeHaus is free for everyone, with nothing locked. Supporters keep it going, an
 
 **Supporters:** **Sebastian Horst** · **Slakesnake** · **Shivank** · **IndieSupporter8274** · **ClouddancerCH** · **Clint Olson** · **Buzzd** · **ciccio** · **Chris Borowski** · **Frieder** · **RedScho** · **Jhvn T** · **SkyfaR** · **billi379b** · **füsi** · **Juju-956701** · **Tacco** · and everyone who gave anonymously &nbsp;·&nbsp; [full list](SUPPORTERS.md)
 
-[![Support TubeHaus on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official)
+[![Support TubeHaus on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/tubehaus_official) &nbsp; [![Donate to TubeHaus on Liberapay](https://liberapay.com/assets/widgets/donate.svg)](https://liberapay.com/tubehaus_official)
 
 </div>
 
@@ -44,6 +44,7 @@ Tài khoản giữ kênh đăng ký, lịch sử và danh sách phát của bạ
 [![Featured in selfh.st Weekly](https://img.shields.io/badge/featured%20in-selfh.st%20weekly-2ea44f)](https://selfh.st/weekly/2026-10-23/)
 [![Discord](https://img.shields.io/badge/discord-join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/GX88xUZMgm)
 [![Ko-fi](https://img.shields.io/badge/ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/tubehaus_official)
+[![Liberapay](https://img.shields.io/badge/liberapay-donate-F6C915?logo=liberapay&logoColor=black)](https://liberapay.com/tubehaus_official)
 
 **[⬇ Tải ứng dụng](#tải-ứng-dụng)** &nbsp;·&nbsp; **[🖥️ Chạy máy chủ](#bắt-đầu-nhanh-docker)** &nbsp;·&nbsp; **[📖 Cách hoạt động](#cách-hoạt-động)** &nbsp;·&nbsp; **[❓ Câu hỏi thường gặp](#câu-hỏi-thường-gặp)** &nbsp;·&nbsp; **[💬 Discord](https://discord.gg/GX88xUZMgm)** &nbsp;·&nbsp; [English](README.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Tiếng Việt**
 
