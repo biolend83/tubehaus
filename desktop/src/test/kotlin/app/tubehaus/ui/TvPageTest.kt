@@ -5,6 +5,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.text.AnnotatedString
 import app.tubehaus.data.Store
 import app.tubehaus.engine.Caption
 import app.tubehaus.engine.Item
@@ -52,6 +57,36 @@ class TvPageTest {
         override fun saveFile(name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit) {}
         override fun openTextFile(done: (String?) -> Unit) {}
         override fun setFullscreen(on: Boolean) {}
+    }
+
+    /** #797: the words typed on the TV live in the page, not in Screen.Search(). */
+    @Test fun backFromAVideoKeepsTheWordsTypedOnTheTv() {
+        SwingUtilities.invokeAndWait {
+            val dir = tmp.newFolder()
+            val platform = Tv(dir)
+            val app = AppState(platform, Store(dir.toOkioPath()))
+            app.whoAsked = true
+            app.go(Screen.Search())
+            val scene = ImageComposeScene(1280, 720)
+            var t = 0L
+            fun frames() = repeat(5) { Snapshot.sendApplyNotifications(); scene.render(t++ * 20_000_000L) }
+            try {
+                scene.setContent { CompositionLocalProvider(LocalPlatform provides platform) { TubeTheme(2) { TvApp(app) } } }
+                frames()
+                // Read the real field as in SkipSilenceTest. Stay on the UI thread so no suggestions are fetched.
+                fun Any.field(name: String): Any = javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
+                val root = scene.field("scene").field("mainOwner")
+                val owner = root.javaClass.getMethod("getSemanticsOwner").invoke(root) as SemanticsOwner
+                fun field() = owner.getAllSemanticsNodes(mergingEnabled = true).single { SemanticsActions.SetText in it.config }.config
+                field()[SemanticsActions.SetText].action!!(AnnotatedString("trains"))
+                frames()
+                app.go(Screen.Watch("one")); frames()
+                app.go(Screen.Watch("two")); frames()
+                app.back(hooks = false); frames()
+                assertEquals(Screen.Search(), app.current)
+                assertEquals("trains", field()[SemanticsProperties.EditableText].text)
+            } finally { scene.close(); app.scope.cancel() }
+        }
     }
 
     /** a second search with other words, then Back: which searches were asked for (their results are kept, so nothing goes to YouTube) */
