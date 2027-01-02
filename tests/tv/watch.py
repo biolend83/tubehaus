@@ -37,7 +37,7 @@ def media():
 
 
 def video(i, fast):
-    text = 'From <a href="/watch?v=vid00000000&t=130">2:10</a> on it goes into the compartment.<br><br>' + "More in the next part.<br>" * 60
+    text = 'From <a href="/watch?v=vid00000000&t=2m10s">2:10</a> on it goes into the compartment.<br><br>' + "More in the next part.<br>" * 60
     return {**VIDEOS[i], "partial": fast, "authorThumbnails": [{"url": "/pic.svg", "width": 88}], "subCountText": "128K", "likeCount": 1904,
             "description": "0:00 Leaving in the evening\n2:10 The compartment\n3:20 Dining car\n", "descriptionHtml": text, "keywords": ["night train"],
             "captions": [{"label": "English", "language_code": "en", "url": "/api/v1/captions/x?label=English"}],
@@ -197,6 +197,8 @@ async def details(r):
     ok("nothing covers the video", box)
     ok("description first", await r.focus() == "info", await r.focus())
     await r.shot("details")
+    await r.page.locator('#tvd a[href*="t=2m10s"]').first.evaluate("a => a.click()")
+    ok("2m10s in the description keeps the seconds", abs(await r.time() - 130) < 4, await r.time())
     await r.key("ArrowDown", "ArrowDown", "Enter")
     for _ in range(4): await r.key("ArrowDown")
     ok("the description can be read to its end", await r.page.evaluate("document.querySelector('.tvd-p:not([hidden])').scrollTop") > 0)
@@ -340,7 +342,11 @@ async def main():
         await arabic(r)
         print("== not a TV")
         for name, ua, size in (("computer", None, (1440, 900)), ("phone", PHONE, (412, 915))):
-            r = await open_page(b, origin, ua, "/watch?v=vid00000000", size)
+            r = await open_page(b, origin, ua, "/watch?v=vid00000000&t=1m30s", size)
+            t = await r.time()
+            ok(f"{name}: a link with t=1m30s starts at 90 seconds", 90 <= t < 100, t)
+            await r.page.locator('.w-desc a[href*="t=2m10s"]').first.evaluate("a => a.click()")
+            ok(f"{name}: 2m10s in the description keeps the seconds", abs(await r.time() - 130) < 4, await r.time())
             ok(f"{name}: the ordinary player and page", await r.count(".tvb, .tvb-h, .tvb-tm") == 0 and await r.count(".ytp-bar .b-play") == 1 and await r.count(".w-info .like") == 1)
             await r.player("player.openMenu('main')")
             ok(f"{name}: its menu is as it was", await r.count(".ytp-menu [data-a=autoplay], .ytp-menu [data-a=mute]") == 0)

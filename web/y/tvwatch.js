@@ -207,7 +207,7 @@ export function openDetails() {
       const u = new URL(a.href, location.origin);
       if (u.origin === location.origin && u.searchParams.get("v") === W.id && u.searchParams.get("t")) {
         e.preventDefault(); e.stopPropagation();
-        player.seek(parseT(u.searchParams.get("t").replace(/s$/, "")));
+        player.seek(parseT(u.searchParams.get("t")));
       }
       return;
     }

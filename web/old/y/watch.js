@@ -367,7 +367,7 @@ async function watch(page, m, alive, inMini) {
   const listId = sp.get("list");
   const index = Math.max(1, +sp.get("index") || 1) - 1;
   const seed = sp.has("index") ? "" : id;
-  const tParam = sp.get("t") ? parseT(sp.get("t").replace(/s$/, "")) : null;
+  const tParam = sp.get("t") ? parseT(sp.get("t")) : null;
   if (!inMini) {
     mini().classList.remove("show");
     player.root.classList.remove("mini", "shorts");
@@ -715,7 +715,7 @@ function renderInfo(page, info) {
       if (u.origin === location.origin && u.searchParams.get("v") === W.id && u.searchParams.get("t")) {
         e.preventDefault();
         e.stopPropagation();
-        player.seek(parseT(u.searchParams.get("t").replace(/s$/, "")));
+        player.seek(parseT(u.searchParams.get("t")));
         scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
@@ -1204,7 +1204,7 @@ async function renderComments(page, info, sortBy = "top", target) {
       if (u.searchParams.get("v") === W.id || !u.searchParams.get("v")) {
         e.preventDefault();
         e.stopPropagation();
-        player.seek(parseT((u.searchParams.get("t") || "0").replace(/s$/, "")));
+        player.seek(parseT(u.searchParams.get("t")));
         scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
