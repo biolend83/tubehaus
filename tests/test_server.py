@@ -6168,9 +6168,22 @@ class Engine(unittest.TestCase):
                           ("قبل عامين", 2 * 365 * 86400), ("تم البث المباشر قبل 3 ساعات", 3 * 3600)):
             self.assertEqual(now - ts.eng_ago(text, now), sec, text)
         for text, sec in (("18\u00a0min ago", 18 * 60), ("20h ago", 20 * 3600), ("13d ago", 13 * 86400), ("2w ago", 14 * 86400),
-                          ("3mo ago", 90 * 86400), ("1y ago", 365 * 86400)):     # the short ages next to a video
+                          ("3mo ago", 90 * 86400), ("1y ago", 365 * 86400),     # the short ages next to a video
+                          # the same with hl=es, fr, pt, de, pl, ru, id, tr, hi
+                          ("hace 5 d", 5 * 86400), ("hace 2 sem.", 14 * 86400), ("hace 4 m", 120 * 86400), ("hace 17 a", 17 * 365 * 86400),
+                          ("il y a 3\u00a0j", 3 * 86400), ("il y a 3 sem.", 21 * 86400), ("il y a 4 m.", 120 * 86400), ("il y a 15 a", 15 * 365 * 86400),
+                          ("há 3 sem.", 21 * 86400), ("Transmitido há 2 sem.", 14 * 86400), ("vor 16 Std.", 16 * 3600),
+                          ("3 tyg. temu", 21 * 86400), ("5 mies. temu", 150 * 86400),
+                          ("54 мин. назад", 54 * 60), ("2 ч назад", 7200), ("3 нед. назад", 21 * 86400), ("4 мес. назад", 120 * 86400),
+                          ("2 г. назад", 2 * 365 * 86400), ("18 л. назад", 18 * 365 * 86400),
+                          ("52 mnt lalu", 52 * 60), ("2 mgg lalu", 14 * 86400), ("1 bln lalu", 30 * 86400), ("17 thn lalu", 17 * 365 * 86400),
+                          ("51 dk. önce", 51 * 60), ("14 sa. önce", 14 * 3600), ("2 hf. önce yayınlandı", 14 * 86400),
+                          ("54 मि॰ पहले", 54 * 60), ("4 मि॰ पहले स्ट्रीम किया गया", 240), ("10 घं॰ पहले", 10 * 3600)):
             self.assertEqual(now - ts.eng_ago(text, now), sec, text)
         for text in ("297K", "310M", "1.2B", "7", "1D", "5W", "2Y"):             # the short view counts beside them, and channel names
+            self.assertEqual(ts.eng_ago(text, now), 0, text)
+        for text in ("3 sem", "5 a", "4 m", "2 г.", "3 tyg.", "hace 3 a 5 personas",     # no "ago" beside it, or a range
+                     "vor 3 J.", "vor 3 J", "hace 3 j", "il y a 3 d", "há 3 a", "3 sa. temu", "3 г. lalu"):     # another language's unit
             self.assertEqual(ts.eng_ago(text, now), 0, text)
         self.assertEqual(ts.eng_ago("214M views"), 0)
         for text in ("3 settembre 2024", "1 settore", "2 giornali", "6.5 ألف مشاهدة", "قبل الظهر"):     # Italian words that start like a unit

@@ -49,9 +49,18 @@ _AGO_UNITS = [(r"second|sec|초|秒|segundo|seconde|sekunde|секунд|detik|s
               (r"month|개월|달|か月|ヶ月|个月|個月|mes|mês|mois|monat|месяц|міс|bulan|ay|माह|महीन|মাস|tháng|miesi|شهر|أشهر|اشهر", 30 * 86400),
               (r"year|년|年|año|ano|an|jahr|год|лет|рік|рок|р\b|tahun|yıl|वर्ष|साल|বছর|năm|rok|lat|سن|عام|أعوام|اعوام", 365 * 86400)]
 # YouTube's short English ages, next to a video since December 2026: "13d ago", "2w ago", "3mo ago", "1y ago".
-# Only with the "ago": "1D" alone can be a channel's name
-_SHORT_AGO = re.compile(r"(\d+)\s*(d|w|mo|y)\s+ago\b", re.I)
-_SHORT_UNITS = {"d": 86400, "w": 7 * 86400, "mo": 30 * 86400, "y": 365 * 86400}
+# Only with the "ago": "1D" alone can be a channel's name. Other languages have them too,
+# each only with its own "ago": "3 нед. назад", "hace 2 sem.", "il y a 4 m." (months); "hace 3 a 5" is a range, not years
+_SHORT_AGO = re.compile(r"(\d+)\s*(d|w|mo|y)\s+ago\b"
+                        r"|(\d+)\s*((?:tyg|mies)(?=\.?\s+temu)|(?:мин|ч|нед|мес|г|л)(?=\.?\s+назад)|(?:mnt|mgg|bln|thn)(?=\.?\s+lalu)"
+                        r"|(?:dk|sa|hf)(?=\.?\s+önce)|(?:मि॰|घं॰)(?=\s+पहले))"
+                        r"|\b(?:hace\s+(\d+)\s*(sem|[dma])|il y a\s+(\d+)\s*(sem|[jma])|há\s+(\d+)\s*(sem)|vor\s+(\d+)\s*(std))\b"
+                        r"(?!\.?\s+\d)", re.I)
+_SHORT_UNITS = {"d": 86400, "w": 7 * 86400, "mo": 30 * 86400, "y": 365 * 86400,
+                "мин": 60, "mnt": 60, "dk": 60, "मि॰": 60, "std": 3600, "ч": 3600, "sa": 3600, "घं॰": 3600, "j": 86400,
+                "sem": 7 * 86400, "tyg": 7 * 86400, "нед": 7 * 86400, "mgg": 7 * 86400, "hf": 7 * 86400,
+                "m": 30 * 86400, "mies": 30 * 86400, "мес": 30 * 86400, "bln": 30 * 86400,
+                "a": 365 * 86400, "г": 365 * 86400, "л": 365 * 86400, "thn": 365 * 86400}
 # Arabic writes one and two without a digit: "قبل ساعة واحدة" (an hour ago), "منذ يومين" (two days ago)
 _AR_AGO = re.compile(r"(?:قبل|منذ)\s+(\S+)")
 
@@ -62,7 +71,8 @@ def eng_ago(text, now=None):
         return 0
     m = _SHORT_AGO.search(text)
     if m:
-        return int((now or time.time()) - int(m.group(1)) * _SHORT_UNITS[m.group(2).lower()])
+        n, unit = (g for g in m.groups() if g)
+        return int((now or time.time()) - int(n) * _SHORT_UNITS[unit.lower()])
     m = re.search(r"(\d+)\s*([^\d\s,.]+)", text)
     if m:
         n, word = int(m.group(1)), m.group(2).lower()
