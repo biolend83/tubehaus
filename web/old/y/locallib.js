@@ -85,7 +85,7 @@ function libPost(path, b) {
     d.pos[vid] = [Math.floor(+b.t || 0), Math.floor(+b.len || 0), t];
     trimPos(d);
     const m = b.meta ? meta(b.meta) : null, old = d.hist.find((h) => h.id === vid);
-    if (m || old) d.hist = [{ ...old || {}, ...m || {}, at: t, id: vid }, ...d.hist.filter((x) => x.id !== vid)].slice(0, 3e3);
+    if (m || old) d.hist = [mergeHistoryMeta(old, m, vid, t), ...d.hist.filter((x) => x.id !== vid)].slice(0, 3e3);
   } else if (path === "sub") {
     const cid = String(b.id || "");
     if (!UCID.test(cid)) fail(400, "bad channel");
@@ -169,7 +169,6 @@ function libPost(path, b) {
   return res;
 }
 function libMerge(p) {
-  var _a, _b, _c;
   const d = load(), t = now();
   const n = { format: p.format, subs: 0, hist: 0, playlists: 0, wl: 0, likes: 0 };
   for (const [cid, s] of Object.entries(p.subs || {})) if (!d.subs[cid]) {
@@ -201,14 +200,17 @@ function libMerge(p) {
     const seen = /* @__PURE__ */ new Set();
     return items.filter((x) => !seen.has(x.id) && seen.add(x.id));
   };
-  const byTitle = {};
-  for (const [k, have2] of Object.entries(d.playlists)) (_b = byTitle[_a = have2.title || "Imported"]) != null ? _b : byTitle[_a] = k;
+  const byTitle = /* @__PURE__ */ new Map();
+  for (const [k, have2] of Object.entries(d.playlists)) {
+    const t0 = have2.title || "Imported";
+    if (!byTitle.has(t0)) byTitle.set(t0, k);
+  }
   for (const pl of p.playlists || []) {
     const items = uniq(pl.items || []);
     if (!items.length) continue;
     const title = pl.title || "Imported";
     const pid = PLID.test(pl.id || "") ? pl.id : null;
-    const into = pid && Object.hasOwn(d.playlists, pid) ? pid : byTitle[title];
+    const into = pid && Object.hasOwn(d.playlists, pid) ? pid : byTitle.get(title);
     if (into) {
       const have2 = d.playlists[into], ids = new Set(have2.items.map((x) => x.id));
       const add = items.filter((x) => !ids.has(x.id));
@@ -220,7 +222,7 @@ function libMerge(p) {
     }
     const id = pid || "HP" + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
     d.playlists[id] = { title, items: items.slice(0, 5e3), updated: t };
-    (_c = byTitle[title]) != null ? _c : byTitle[title] = id;
+    if (!byTitle.has(title)) byTitle.set(title, id);
     n.playlists++;
   }
   save(d);
