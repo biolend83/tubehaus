@@ -47,6 +47,7 @@ function reachable() {
   return $$(FOCUSABLE, root).filter((el) => {
     if (root === document && el.closest("#guide, #modal, #popup, #mast, #mini")) return false;
     if (root === document && el.closest(".post")) return el.matches(".post");
+    if (el.matches(".h2-c-x")) return false;
     const card = el.closest(".card");
     if (card && !card.classList.contains("chan") && !el.matches(".th")) return false;
     if (el.closest(".ytp") && root === document) return false;
@@ -54,7 +55,7 @@ function reachable() {
   });
 }
 const candidates = () => reachable().filter(visible);
-const STRIPS = ".chips, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";
+const STRIPS = ".chips, .h2-cont-row, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 function move(dir, from, repeat = false) {
   var _a2;
@@ -241,7 +242,7 @@ function openCardMenu(el) {
   const v = known.get(card.dataset.vid);
   if (!v) return false;
   const ctx = ((_b2 = card.closest("[data-ctx]")) == null ? void 0 : _b2.dataset) || {};
-  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
+  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null, cont: !!card.closest(".h2-ci") });
   return true;
 }
 window.__tvBack = back;
@@ -657,12 +658,15 @@ function initTV() {
       if (!inBar() && !inTvBar() && !detailsOpen() && !player.menuOpen) player.root.classList.remove("ctl");
     }, 1500);
   });
-  const left = /* @__PURE__ */ new Map();
+  const left = /* @__PURE__ */ new Map(), same = (a) => {
+    var _a2;
+    return (a.closest(".h2-ci") ? "half " : "") + ((_a2 = a.getAttribute("href")) == null ? void 0 : _a2.replace(/&t=\d+$/, ""));
+  };
   let landT = 0;
   addEventListener("focusin", (e) => {
     var _a2, _b2, _c;
     const a = (_b2 = (_a2 = e.target).closest) == null ? void 0 : _b2.call(_a2, "#page a[href]"), k = (_c = history.state) == null ? void 0 : _c.k;
-    if (a && k) left.set(k, a.getAttribute("href"));
+    if (a && k) left.set(k, same(a));
   });
   addEventListener("routed", () => {
     var _a2;
@@ -698,7 +702,7 @@ function initTV() {
       const back2 = (n) => {
         var _a3;
         if (((_a3 = history.state) == null ? void 0 : _a3.k) !== key || document.activeElement !== at && !none()) return;
-        const el = candidates().find((x) => x.closest("#page") && x.getAttribute("href") === was);
+        const on2 = (k) => candidates().find((x) => x.closest("#page") && same(x) === k), el = on2(was) || was.startsWith("half ") && on2(was.slice(5));
         if (el) return focusEl(el, true);
         const y = JSON.parse(sessionStorage.getItem("yt.scroll") || "{}")[key] || 0;
         if (n) {

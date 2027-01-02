@@ -252,10 +252,20 @@ export function isWatched(id, inHist = false) {
 function removeContinueItem(id) {
   const sel = id ? `.h2-ci[data-id="${CSS.escape(id)}"]` : ".h2-ci";
   $$(sel).forEach((it) => {
-    const row = it.closest(".h2-cont");
+    const row = it.closest(".h2-cont"), at = document.activeElement, had = at === document.body || it.contains(at);
+    const to = (it.nextElementSibling || it.previousElementSibling)?.querySelector(".th");
     it.remove();
     if (row && !row.querySelector(".h2-ci")) row.remove();
+    // on a TV the choice goes on to the one beside it, or to the list below after the last
+    if (id && had && document.documentElement.classList.contains("tv")) (to || $("#page .vgrid .card .th"))?.focus({ preventScroll: true });
   });
+}
+/** out of "Continue watching": only the place it stopped at goes, the video stays in the history. False: not saved */
+export async function forgetPos(id) {
+  try { await lib("pos/del", { method: "POST", body: { ids: [id] } }); } catch { return false; }
+  dropPos(id);
+  removeContinueItem(id);
+  return true;
 }
 function paintCardProgress(c) {
   const id = c.dataset.vid;
@@ -602,6 +612,7 @@ export function videoMenu(anchor, v, ctx = {}) {
     tv ? "" : mi("share", "share", $t("공유")),
     PUBLIC || tv ? "" : mi("cast", "tv", $t("TV로 보내기")),
     "<hr>",
+    ctx.cont ? mi("uncont", "trash", esc($t("이어서 보기에서 삭제"))) : "",
     ctx.hist ? mi("unhist", "trash", $t("시청 기록에서 삭제")) : "",
     ctx.pl ? mi("unpl", "trash", $t("재생목록에서 삭제")) : "",
     ctx.home ? mi("hide", "close", $t("관심 없음")) : "",
@@ -629,6 +640,7 @@ export function videoMenu(anchor, v, ctx = {}) {
       document.querySelectorAll(".card[data-vid]").forEach((c) => { if (c.querySelector(`a.by[href="/channel/${CSS.escape(v.authorId)}"]`)) dropCard(c); });
       toast($t("이 채널 영상은 이제 보이지 않아요"), $t("실행취소"), () => { blockChannel(v.authorId, v.author, false); render(); });
     }
+    if (a === "uncont") await forgetPos(v.id);
     if (a === "unhist") {
       await lib("hist/del", { method: "POST", body: { id: v.id } }).catch(() => { });
       clearWatchedCache(v.id);

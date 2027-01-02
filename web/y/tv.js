@@ -56,6 +56,7 @@ function reachable() {
   return $$(FOCUSABLE, root).filter((el) => {
     if (root === document && el.closest("#guide, #modal, #popup, #mast, #mini")) return false;   // the header is not shown, and the mini player has its own keys
     if (root === document && el.closest(".post")) return el.matches(".post");              // one stop as well: openPost
+    if (el.matches(".h2-c-x")) return false;      // for the pointer; with the arrows it is in the menu (OK held)
     // one stop per card, on the thumbnail (stopping on title and channel links too means far too many presses)
     const card = el.closest(".card");
     if (card && !card.classList.contains("chan") && !el.matches(".th")) return false;
@@ -65,7 +66,7 @@ function reachable() {
   });
 }
 const candidates = () => reachable().filter(visible);
-const STRIPS = ".chips, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";    // rows that may go on beyond the screen
+const STRIPS = ".chips, .h2-cont-row, .hrow, .m-hrow, .sub-strip, .shorts-row, .ctabs";    // rows that may go on beyond the screen
 const mid = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 function move(dir, from, repeat = false) {
   const list = reachable(), sideways = dir === "left" || dir === "right", out = document.documentElement.dir === "rtl" ? "right" : "left";
@@ -179,7 +180,7 @@ function openCardMenu(el) {
   const v = known.get(card.dataset.vid);
   if (!v) return false;
   const ctx = card.closest("[data-ctx]")?.dataset || {};
-  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null });
+  videoMenu(card.querySelector(".th") || card, v, { home: ctx.ctx === "home", hist: ctx.ctx === "hist", pl: ctx.pl || null, cont: !!card.closest(".h2-ci") });
   return true;
 }
 // the TubeHaus TV app (Android) calls this when the remote's Back is pressed
@@ -475,11 +476,12 @@ export function initTV() {
     player.__tvHide = setTimeout(() => { if (!inBar() && !inTvBar() && !detailsOpen() && !player.menuOpen) player.root.classList.remove("ctl"); }, 1500);
   });
   // the item each page was left from, so that Back stands on it again (#578); kept while the app is open
-  const left = new Map();
+  // (a half-watched video is the same one with another &t= by then, and not the one in the list below)
+  const left = new Map(), same = (a) => (a.closest(".h2-ci") ? "half " : "") + a.getAttribute("href")?.replace(/&t=\d+$/, "");
   let landT = 0;
   addEventListener("focusin", (e) => {
     const a = e.target.closest?.("#page a[href]"), k = history.state?.k;
-    if (a && k) left.set(k, a.getAttribute("href"));
+    if (a && k) left.set(k, same(a));
   });
   addEventListener("routed", () => {
     // read now: the first item, chosen below while the page still loads, takes its place
@@ -504,7 +506,8 @@ export function initTV() {
       const at = document.activeElement;
       const back = (n) => {
         if (history.state?.k !== key || (document.activeElement !== at && !none())) return;
-        const el = candidates().find((x) => x.closest("#page") && x.getAttribute("href") === was);
+        // watched to its end it is no longer among the half-watched ones: the same video in the list below, then
+        const on = (k) => candidates().find((x) => x.closest("#page") && same(x) === k), el = on(was) || (was.startsWith("half ") && on(was.slice(5)));
         if (el) return focusEl(el, true);
         // further down a long list: down to where it was left, so that the list goes on loading. In vain: up again
         const y = JSON.parse(sessionStorage.getItem("yt.scroll") || "{}")[key] || 0;
