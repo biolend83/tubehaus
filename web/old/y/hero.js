@@ -56,9 +56,10 @@ async function continueRow(before, tv = null) {
     } catch (e) {
       return;
     }
+    const at = document.activeElement, had = row.isConnected && (at === document.body || row.contains(at));
     dropPos();
     row.remove();
-    if (tv) (_a = $("#page .vgrid .card .th")) == null ? void 0 : _a.focus({ preventScroll: true });
+    if (tv && had) (_a = $("#page .vgrid .card .th")) == null ? void 0 : _a.focus({ preventScroll: true });
   };
   before.before(row);
   if (tv) fillProgress(row);

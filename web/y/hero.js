@@ -54,9 +54,11 @@ export async function continueRow(before, tv = null) {
   row.querySelector(".h2-cont-clear").onclick = async () => {
     if (!(await confirmDialog($t("모든 기기의 이어보기 위치를 지울까요? (시청 기록은 그대로예요)"), $t("지우기")))) return;
     try { await lib("pos/del", { method: "POST", body: { all: true } }); } catch { return; }
+    // the button that had the focus goes: on to the list, unless the remote (or the page) has moved on meanwhile
+    const at = document.activeElement, had = row.isConnected && (at === document.body || row.contains(at));
     dropPos();
     row.remove();
-    if (tv) $("#page .vgrid .card .th")?.focus({ preventScroll: true });      // the button that had the focus is gone
+    if (tv && had) $("#page .vgrid .card .th")?.focus({ preventScroll: true });
   };
   before.before(row);
   if (tv) fillProgress(row);
