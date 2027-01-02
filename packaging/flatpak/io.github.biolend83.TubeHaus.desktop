@@ -5,6 +5,7 @@ GenericName=YouTube client
 Comment=Private YouTube client: no Google account, no ads, no tracking
 Exec=tubehaus %u
 Icon=io.github.biolend83.TubeHaus
+StartupWMClass=tubehaus-TubeHaus
 Terminal=false
 Categories=AudioVideo;Video;Player;
 Keywords=youtube;video;player;subscriptions;

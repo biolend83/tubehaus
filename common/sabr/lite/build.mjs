@@ -39,7 +39,7 @@ for (const f of Object.keys(r.metafile.inputs)) {
   if (pkgs.has(dir)) continue;
   const pj = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
   const lic = fs.readdirSync(dir).find((x) => /^(licen[cs]e|copying)/i.test(x));
-  pkgs.set(dir, { name: pj.name, version: pj.version, license: pj.license || "", text: lic ? fs.readFileSync(path.join(dir, lic), "utf8").trim() : "" });
+  pkgs.set(dir, { name: pj.name, version: pj.version, license: pj.license || "", text: lic ? fs.readFileSync(path.join(dir, lic), "utf8").replace(/\r\n/g, "\n").trim() : "" });
 }
 const list = [...pkgs.values()].sort((a, b) => a.name.localeCompare(b.name));
 fs.writeFileSync("../sabr-lite.LICENSES.txt", "The packages bundled in sabr-lite.js, and their licenses.\n\n" +

@@ -383,7 +383,7 @@ internal fun GuideOverlay(app: AppState, cur: Screen, root: Screen?, main: List<
             Row(Modifier.height(52.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = close) { Icon(Sym.Menu.fill, tr("Menu")) }
                 // as in the top bar under it, so the button and the logo don't move when the menu opens or closes
-                if (!app.store.settings.state.collectAsState().value.hideLogo) Logo(Modifier.clickable { close(); app.go(Screen.Home) })
+                if (!app.store.settings.state.collectAsState().value.hideLogo) Logo(Modifier.clickable { close(); app.go(Screen.Home) }, app)
             }
             Box(Modifier.heightIn(min = 0.dp).weight(1f)) {
                 DeskGuide(app, cur, root, main)

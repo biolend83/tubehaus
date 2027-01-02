@@ -1,13 +1,17 @@
 package app.tubehaus.desktop
 
+import java.awt.Desktop
+import java.net.URI
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * YouTube links opened in TubeHaus from anywhere on the computer (discussion #187). Windows gives a browser's
  * links only to the default browser, so TubeHaus answers its own scheme, tubehaus://, as FreeTube does
  * freetube://: a browser extension that redirects (Redirector, LibRedirect) turns youtube.com/watch?v=... into
  * tubehaus://youtube.com/watch?v=..., and a link given on the command line opens too. Windows: the scheme is set
- * under the user's own Classes key (no administrator needed) by the installed app; Linux: by its .desktop file.
+ * under the user's own Classes key (no administrator needed) by the installed app. macOS registers it in the
+ * app bundle, and Linux desktop integration uses the .desktop file.
  */
 object LinkHandler {
     /** a link that came in and isn't open yet (on start, or from a second start, through [SingleInstance]) */
@@ -30,8 +34,28 @@ object LinkHandler {
         return "https://$s"
     }
 
-    /** Windows, the installed app: tubehaus:// opens this TubeHaus.exe (set again on each start, so a moved app stays right) */
+    /** macOS delivers URLs to the application event handler even when the window is already open. */
+    internal fun openDesktopUri(uri: URI) {
+        val destination = clean(uri.toString()) ?: return
+        link.value = destination
+        SingleInstance.wakes.update { it + 1 }
+    }
+
     fun register() {
+        if (isMac) {
+            runCatching {
+                val desktop = Desktop.getDesktop()
+                if (desktop.isSupported(Desktop.Action.APP_OPEN_URI)) {
+                    desktop.setOpenURIHandler { openDesktopUri(it.uri) }
+                }
+            }
+            return
+        }
+        registerWindows()
+    }
+
+    /** Windows, the installed app: tubehaus:// opens this TubeHaus.exe (set again on each start, so a moved app stays right) */
+    private fun registerWindows() {
         if (!System.getProperty("os.name").startsWith("Windows")) return
         val exe = Autostart.exe ?: return
         Thread({

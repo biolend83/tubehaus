@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "builds yt.solver.lib.min.js and yt.solver.core.min.js from ./src (see build.mjs)",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "astring": "1.9.0",
+    "meriyah": "7.4.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

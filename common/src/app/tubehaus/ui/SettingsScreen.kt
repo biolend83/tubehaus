@@ -79,7 +79,7 @@ val UNDER_PARTS = listOf(
     "description" to "Description",
 )
 
-const val VERSION = "3.1.0"
+const val VERSION = "3.1.2"
 
 /** Settings' categories, as cards on its first page: key, icon, title, what is inside */
 private class Cat(val key: String, val icon: Symbol, val title: String, val sub: String)
@@ -498,7 +498,10 @@ private fun SettingsRows(
             Choice(tr("Default audio"), name(s.audioDefault), (listOf("original", "", "channel") + LANGS.map { it.first }).map { it to name(it) }) { c -> set { it.copy(audioDefault = c) } }
         }
         r.row("player", tr("Keep music apart") + " music songs history home recommendations") {
-            Toggle(tr("Keep music apart"), tr("Songs from the Music tab stay out of your video history and Home's recommendations"), s.musicApart) { b -> set { it.copy(musicApart = b) } }
+            Toggle(tr("Keep music apart"), tr("Songs from the Music tab stay out of your video history, your liked videos and Home's recommendations"), s.musicApart) { b ->
+                // Home at once without what the songs taught it, or with it again
+                set { it.copy(musicApart = b) }; app.rec.clearCache(); HomeCtl.changed()
+            }
         }
         if (s.channelSpeed.isNotEmpty()) r.row("player", tr("Channel speeds") + " speed") {
             SItem(tr("Forget the channel speeds"), tr("{n} channels have a speed of their own").replace("{n}", "${s.channelSpeed.size}")) { set { it.copy(channelSpeed = emptyMap()) }; app.toast(tr("Done")) }
@@ -602,8 +605,8 @@ private fun SettingsRows(
             Toggle(tr("Progress line under the video"), tr("A thin line shows how far the video has played while the controls are hidden"),
                 progressLine(s.progressLine, app.platform.touch)) { b -> set { it.copy(progressLine = b) } }
         }
-        if (android && !app.platform.tv) r.row("player", tr("Ambient mode")) {
-            Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambient) { b -> set { it.copy(ambient = b) } }
+        if (app.player.canFrame && !app.platform.tv) r.row("player", tr("Ambient mode")) {
+            Toggle(tr("Ambient mode"), tr("In the dark theme, the video's colours glow softly around it"), s.ambientOn(app)) { b -> set { it.withAmbient(app, b) } }
         }
         // a computer (#434): a row of its own; two switches in one row are drawn over each other (#483)
         if (!app.platform.touch && !app.platform.tv) r.row("player", tr("Only the video") + " up next comments focus") {
@@ -622,7 +625,7 @@ private fun SettingsRows(
             Toggle(tr("Read further ahead"), tr("About 20 minutes of the video instead of 5, for fewer stops on a fast connection. Uses more memory") +
                 if (android) " " + tr("(from the next start)") else "", s.longBuffer) { b -> set { it.copy(longBuffer = b) } }
         }
-        if (android) r.row("player", tr("Fast video connection") + " quic cronet network http3") {
+        if (app.platform.quic) r.row("player", tr("Fast video connection") + " quic cronet network http3") {
             Toggle(tr("Fast video connection"), tr("Video downloads over QUIC, as Chrome does: faster starts and seeks. Turn off if videos stall on your network"), !s.noQuic) { b -> set { it.copy(noQuic = !b) } }
         }
         if (app.platform.player.memoryLimit) r.row("player", tr("Memory for the video (MB)") + " memory buffer ram") {
@@ -977,10 +980,12 @@ private fun SettingsRows(
                 }
             }
         }
-        r.row("about", tr("Check for updates") + " update") {
+        if (!app.platform.updates) r.row("about", tr("Fixes from GitHub") + " update") {
+            Toggle(tr("Fixes from GitHub"), tr("Each time the app opens: what to ask YouTube for after it changed something. Nothing about you is sent. New versions come from F-Droid."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
+        } else r.row("about", tr("Check for updates") + " update") {
             Toggle(tr("Check for updates"), tr("Each time the app opens, on GitHub: a newer version, and fixes for when YouTube changes something. Nothing about you is sent."), s.checkUpdates) { b -> set { it.copy(checkUpdates = b) } }
         }
-        r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("See if a newer version is out")) { app.checkForUpdates(now = true, quiet = false) } }
+        if (app.platform.updates) r.row("about", tr("Check now") + " update") { SItem(tr("Check now"), tr("See if a newer version is out")) { app.checkForUpdates(now = true, quiet = false) } }
         app.platform.engineVersion()?.let { first ->
             r.row("about", tr("Update the YouTube engine") + " engine") {
                 var engine by remember { mutableStateOf(first) }

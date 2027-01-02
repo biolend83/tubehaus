@@ -60,7 +60,7 @@ private suspend fun autoSaveOnce(app: AppState) {
             .filter { it.publishedAt > since && !it.short && !it.live && !it.members }
             .filter { !app.offline.has(it.id) && !app.offline.downloading(it.id) }
             .sortedBy { it.publishedAt }.take(3)
-            .forEach { app.offline.start(it, s.offlineHeight) }
+            .forEach { app.offline.start(it, s.offlineHeight, byItself = true) }
     }
 }
 

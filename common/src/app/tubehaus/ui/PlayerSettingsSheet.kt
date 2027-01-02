@@ -68,10 +68,10 @@ internal fun ColumnScope.SettingsPages(app: AppState, pageState: androidx.compos
             if (st.audioTracks.size > 1) {
                 SheetRow(Sym.VolumeUp.outline, tr("Audio track"), st.audioTracks.firstOrNull { it.first == st.audioTrack }?.second ?: "") { page = "a" }
             }
-            if (app.platform.name == "android") {
-                val ambient = app.store.settings.state.collectAsState().value.ambient
+            if (app.player.canFrame) {
+                val ambient = app.store.settings.state.collectAsState().value.ambientOn(app)
                 SheetRow(Sym.BrightnessMedium.outline, tr("Ambient mode"), tr(if (ambient) "On" else "Off")) {
-                    app.store.settings.update { it.copy(ambient = !ambient) }
+                    app.store.settings.update { it.withAmbient(app, !ambient) }
                 }
             }
             if (!app.playback.stream?.captions.isNullOrEmpty()) {

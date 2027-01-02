@@ -364,7 +364,7 @@ suspend fun smartPass(app: AppState, force: Boolean = false) = smartLock.withLoc
     }
     for (v in want) {
         if (app.offline.has(v.id) || app.offline.downloading(v.id)) continue
-        app.offline.start(v, now.smartHeight)
+        app.offline.start(v, now.smartHeight, byItself = true)
         mine.add(v.id)
     }
     app.store.settings.update { it.copy(smartIds = mine.distinct(), smartPicks = (picks + fresh.map { v -> v.id }).distinct()) }

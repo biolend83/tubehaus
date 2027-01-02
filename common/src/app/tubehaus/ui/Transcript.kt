@@ -15,6 +15,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -103,7 +104,7 @@ fun TranscriptPanel(app: AppState, onClose: (() -> Unit)?) {
                 }
             }
             if (aiOn && (lines?.isNotEmpty() == true || ai)) IconButton(onClick = { ai = !ai }) {
-                Icon(if (ai) Sym.Sparkle.fill else Sym.Sparkle.outline, tr("Ask AI"), tint = if (ai) c.primary else androidx.compose.ui.graphics.Color.Unspecified)
+                Icon(if (ai) Sym.Sparkle.fill else Sym.Sparkle.outline, tr("Ask AI"), tint = if (ai) c.primary else LocalContentColor.current)
             }
             if (onClose != null) IconButton(onClick = onClose) { Icon(Sym.Close.fill, tr("Close")) }
         }

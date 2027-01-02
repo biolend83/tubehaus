@@ -1522,6 +1522,16 @@ class MpvPlayer internal constructor(
         } && java.io.File(path).length() > 0
     }
 
+    // (frames shared with the window's OpenGL can't be read here: no glow with Settings' "GPU video" on Linux)
+    override val canFrame: Boolean get() = renderer?.onGpu != true
+
+    /** the frame on screen at 32×18, softened, for Ambient mode's glow */
+    override suspend fun frame(): androidx.compose.ui.graphics.ImageBitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        // under the lock the frame can't be replaced, so it isn't freed while it is read
+        val px = synchronized(pictureLock) { front?.takeIf { frontWindow == null }?.let { tinyPicture(it) } }
+        px?.let { tinyBitmap(app.tubehaus.ui.softened(it, TINY_W, TINY_H)) }
+    }
+
     @Synchronized override fun setMuted(on: Boolean) {
         set("mute", if (on) "yes" else "no")
         st.update { it.copy(muted = on) }
