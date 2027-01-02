@@ -1,0 +1,40 @@
+name: prtest
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew --no-daemon :android:assembleRelease
+      - run: |
+          A=$(ls android/build/outputs/apk/release/*.apk); ls -l $A; unzip -l $A | grep "\.so"
+          unzip -l $A | grep -q libthv8.so
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: "android/build/outputs/apk/release/*.apk" }
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, tasks: ":desktop:test" }
+          - { os: windows-latest, tasks: ":desktop:test" }
+          - { os: ubuntu-latest, tasks: ":android:testDebugUnitTest" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew --no-daemon ${{ matrix.tasks }}
+        shell: bash
