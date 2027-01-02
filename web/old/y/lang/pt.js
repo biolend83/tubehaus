@@ -470,6 +470,7 @@ var stdin_default = {
   "이번 달": "Este mês",
   "이번 주": "Esta semana",
   "이어서 보기": "Retomar reprodução",
+  "이어서 보기에서 삭제": "Remover de “Retomar reprodução”",
   "이전 (Shift+P)": "Anterior (Shift+P)",
   "인기 급상승": "Em alta",
   "인기 댓글순": "Principais comentários",

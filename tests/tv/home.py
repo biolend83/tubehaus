@@ -2,8 +2,8 @@
 """The menu, Home and the search in TV mode, driven like a remote does it. Set up as watch.py, whose invented server it uses:
 
     python3 tests/tv/home.py             # under two minutes; pictures of the screens in tests/tv/.cache
-    python3 tests/tv/home.py lg arabic   # only these of: tv lg arabic others (at the same time, in shells of their own)"""
-import asyncio, os, sys, threading, urllib.parse
+    python3 tests/tv/home.py lg arabic   # only these of: tv lg arabic half others (at the same time, in shells of their own)"""
+import asyncio, json, os, re, sys, threading, urllib.parse
 from http.server import ThreadingHTTPServer
 from playwright.async_api import async_playwright
 import watch
@@ -13,9 +13,20 @@ VIDEOS.extend({**VIDEOS[i % 6], "videoId": "vid%08d" % i, "title": f"{VIDEOS[i %
 FEED = [{"id": v["videoId"], "title": v["title"], "author": v["author"], "authorId": CHANNEL, "published": NOW - 3600 * (i + 1), "len": 300} for i, v in enumerate(VIDEOS[:3])]
 
 
+# left half-watched: where each video stopped and its length; the last two were hardly begun and as good as over
+POS, DELETED = {}, []
+def half_watched(): POS.clear(); DELETED.clear(); POS.update({"vid%08d" % i: [300 - 20 * (i - 20), 600] for i in range(20, 26)}, vid00000026=[10, 600], vid00000027=[590, 600])
+
+
 class Server(watch.Server):
     def do_GET(self):
         p = urllib.parse.urlparse(self.path).path
+        if p == "/api/p/yt/hist" and POS: return self.out({"items": [{**FEED[0], "id": i, "title": "Half " + i, "at": NOW} for i in POS]})
+        if p == "/api/p/yt/pos" and self.command == "GET": return self.out(POS)
+        if p == "/api/p/yt/pos/del":
+            d = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); DELETED.append(d)
+            for i in list(POS) if d.get("all") else d["ids"]: POS.pop(i, None)
+            return self.out({"ok": True})
         if p == "/api/p/yt/feed": return self.out({"items": FEED, "at": NOW})
         if p == "/api/p/yt/hist": return self.out({"items": []})
         if p == "/api/v1/search/suggestions": return self.out({"suggestions": ["night train", "night sky"]})
@@ -158,8 +169,48 @@ async def way_back(r, down=2):
     ok("Back stands on it again", (await at(r))["vid"] == a["vid"] and await r.page.evaluate(order) == before, (a, await at(r)))
 
 
+ROW = "[...document.querySelectorAll('#page .h2-cont .card')].map((x) => x.dataset.vid)"
+IN_ROW = "!!document.activeElement.closest('.h2-cont-row')"
+
+
+async def half(r, name="", on="ArrowRight"):
+    """Home starts with what was left half-watched"""
+    row = lambda: r.page.evaluate(ROW); in_row = lambda: r.page.evaluate(IN_ROW); a = await at(r); v = await row()
+    ok(name + "what was left half-watched comes first", v == ["vid%08d" % i for i in range(20, 26)], v)
+    ok(name + "and has the focus", a["vid"] == v[0] and await in_row() and a["seen"], a); await r.shot("half" + name[:1])
+    ok(name + "how far each one got", await r.page.evaluate("[...document.querySelectorAll('.h2-cont .resume i')].map((x) => parseInt(x.style.width)).join()") == "50,46,43,40,36,33")
+    for i in range(1, 6): await r.key(on); await r.wait(350); a = await at(r); ok(f"{name}the next one, {i}", a["vid"] == v[i] and a["seen"], a)
+    await r.key(on); ok(name + "and no further", (await at(r))["vid"] == v[5], await at(r))
+    await r.key("ArrowDown"); await r.wait(400); ok(name + "down: the list", not await in_row() and (await at(r))["vid"], await at(r)); await r.key("ArrowUp"); await r.wait(400); ok(name + "up: the row again", await in_row(), await at(r))
+    if name: return
+    a = await at(r); await r.key("Enter"); await r.wait(2500); ok("OK: on from where it stopped", a["vid"] in r.page.url and "&t=%d" % POS[a["vid"]][0] in r.page.url, r.page.url)
+    await r.key("Escape"); await r.wait(2500)
+    if "/watch" in r.page.url: await r.key("Escape"); await r.wait(2500)
+    ok("Back stands on it again", (await at(r))["vid"] == a["vid"] and await in_row(), await at(r)); await r.page.evaluate("async () => (await import('/y/watch.js')).stopPlayer()")
+    # one of them out of it, by its menu and with the pointer
+    v = await row(); a = (await at(r))["vid"]; await r.key("ContextMenu"); await r.wait(300); n = await r.count("#popup.show .mi[data-a=uncont]")
+    for _ in range(14):
+        if await r.page.evaluate("document.activeElement.dataset.a === 'uncont'"): break
+        await r.key("ArrowDown")
+    await r.shot("half-menu"); await r.key("Enter"); await r.wait(600); i = v.index(a); v.remove(a); b = await at(r)
+    ok("its menu: out of the row, only the place it stopped at", n == 1 and await row() == v and DELETED == [{"ids": [a]}], (n, await row(), DELETED)); ok("the one beside it has the focus", b["vid"] == v[min(i, len(v) - 1)] and await in_row(), b)
+    await r.page.locator(".h2-ci").first.hover(); await r.page.locator(".h2-ci .h2-c-x").first.click(); await r.wait(400); ok("with the pointer: its button", await row() == v[1:] and DELETED[-1] == {"ids": v[:1]}, DELETED)
+    await r.page.evaluate("document.querySelector('.vgrid .card[data-vid] .dots').click()"); await r.wait(200); ok("not in the menu of other videos", await r.count("#popup.show .mi") > 3 and await r.count("#popup .mi[data-a=uncont]") == 0); await r.key("Escape")
+    # all of them
+    await r.page.evaluate("[...document.querySelectorAll('.h2-cont .th')].at(-1).focus()"); await r.wait(400); await r.key("ArrowUp"); ok("over the end of the row: clear all", await r.page.evaluate("document.activeElement.matches('.h2-cont-clear')"), await at(r)); await r.key("Enter"); await r.wait(400); await r.shot("half-clear")
+    await r.page.evaluate("[...document.querySelectorAll('#modal button')].at(-1).focus()"); await r.key("Enter"); await r.wait(600); b = await at(r)
+    ok("gone, and the list has the focus", await r.count(".h2-cont") == 0 and DELETED[-1] == {"all": True} and b["in"] == "page" and b["vid"], (DELETED, b))
+    # a server that takes its time, and the setting
+    slow = re.compile(r"/api/p/yt/pos\?"); half_watched()
+    async def late(x): await asyncio.sleep(4); await x.continue_()
+    await r.page.route(slow, late); await r.page.reload(); await r.wait(3800); a = await at(r); n = await r.count("#page .vgrid .card"); await r.wait(3000)
+    ok("a slow answer: the list is there, and nothing moves", n > 3 and a["vid"] and await r.count(".h2-cont") == 0 and (await at(r))["y"] == a["y"], (n, a, await at(r))); await r.page.unroute(slow)
+    await r.page.reload(); await r.wait(2500); n = await r.count(".h2-cont"); await r.page.evaluate("async () => { (await import('/y/util.js')).settings.homeContinue = false; }"); await r.wait(300); await r.page.reload(); await r.wait(2500)
+    ok("switched off it stays away", n == 1 and await r.count(".h2-cont") == 0, n)
+
+
 NAMES_OF = {"tv": NAMES, "lg": NAMES, "arabic": [None, None]}      # Arabic: read from the page
-PARTS = sys.argv[1:] or ["tv", "lg", "arabic", "others"]
+PARTS = sys.argv[1:] or ["tv", "lg", "arabic", "half", "others"]
 
 async def main():
     watch.media()
@@ -180,6 +231,10 @@ async def main():
             ok("the menu is on the right", await r.page.evaluate("document.querySelector('#mguide').getBoundingClientRect().right === innerWidth"))
             await grid(r, "arabic", "ArrowRight", "ArrowLeft"); await search(r, "ArrowRight")
         if "lg" in PARTS: await shorts(await open_page(b, origin, LG, "/"))
+        if "half" in PARTS:
+            print("== half-watched"); half_watched()
+            r = await open_page(b, origin, TV, "/", settings={"lang": "ar", "homeShorts": False}); await half(r, "Arabic: ", "ArrowLeft"); await r.page.context.close()
+            await half(await open_page(b, origin, TV, "/", settings={"homeShorts": False})); POS.clear()
         if "others" in PARTS: print("== not a TV")
         for name, ua, size in (("computer", None, (1440, 900)), ("phone", PHONE, (412, 915))) if "others" in PARTS else ():
             r = await open_page(b, origin, ua, "/", size)

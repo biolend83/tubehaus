@@ -471,6 +471,7 @@ export default {
  "이번 달": "Diesen Monat",
  "이번 주": "Diese Woche",
  "이어서 보기": "Wiedergabe fortsetzen",
+ "이어서 보기에서 삭제": "Aus „Wiedergabe fortsetzen“ entfernen",
  "이전 (Shift+P)": "Zurück (Umschalt+P)",
  "인기 급상승": "Trends",
  "인기 댓글순": "Top-Kommentare",

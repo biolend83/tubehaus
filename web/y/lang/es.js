@@ -471,6 +471,7 @@ export default {
  "이번 달": "Este mes",
  "이번 주": "Esta semana",
  "이어서 보기": "Reanudar reproducción",
+ "이어서 보기에서 삭제": "Quitar de «Reanudar reproducción»",
  "이전 (Shift+P)": "Anterior (Mayús+P)",
  "인기 급상승": "Tendencias",
  "인기 댓글순": "Comentarios destacados",

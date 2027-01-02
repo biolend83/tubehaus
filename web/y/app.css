@@ -2752,3 +2752,17 @@ html.tv #mini .ytp .ytp-err button { display: none; }
 /* the last row can be scrolled out from under it, and messages stand above it */
 html.tv body.tvmini #page { padding-bottom: calc(480 * var(--u)); }
 html.tv body.tvmini #toast { bottom: calc(450 * var(--u)); }
+
+/* ------------------------------------------------ Home: what was left half-watched, one row of smaller cards over the list */
+html.tv #page .h2-cont { margin: 0 0 calc(34 * var(--u)); }
+html.tv #page .h2-cont .shelf-h { margin: 0 0 calc(6 * var(--u)); }
+html.tv #page .h2-cont-row { grid-auto-columns: calc((100% - 108 * var(--u)) / 4); gap: calc(36 * var(--u)); margin: calc(-6 * var(--u)) calc(-20 * var(--u)) 0; padding: calc(20 * var(--u)); scroll-padding: calc(20 * var(--u)); }
+html.tv #page .h2-cont .card.grid .t { font-size: calc(24 * var(--u)); line-height: calc(31 * var(--u)); max-height: calc(31 * var(--u)); -webkit-line-clamp: 1; }
+html.tv #page .h2-cont .card.grid .th { border-radius: calc(18 * var(--u)); }
+html.tv #page .h2-cont .card.grid .s { display: none; }
+html.tv #page .h2-cont-clear { height: calc(52 * var(--u)); padding: 0 calc(22 * var(--u)); border-radius: calc(26 * var(--u)); font-size: calc(22 * var(--u)); }
+html.tv #page .h2-c-x { z-index: 3; top: calc(12 * var(--u)); right: calc(12 * var(--u)); width: calc(52 * var(--u)); height: calc(52 * var(--u)); opacity: 0; }
+html[dir="rtl"].tv #page .h2-c-x { right: auto; left: calc(12 * var(--u)); }
+html.tv #page .h2-c-x .ic { width: calc(30 * var(--u)); height: calc(30 * var(--u)); }
+html.tv #page .h2-ci:hover .h2-c-x { opacity: 1; }
+html.tv #page .h2-c-x:hover { background: #fff; color: #0f0f0f; }

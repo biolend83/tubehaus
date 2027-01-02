@@ -69,6 +69,10 @@ async function home(page, m, alive, restoring) {
   const later = [];
   let pool = [];
   let more = null;
+  const tv = document.documentElement.classList.contains("tv");
+  let drawn = false;
+  const half = tv && chip === "all" && !settings.calm && settings.homeContinue !== false ? import("./hero.js").then((h) => h.continueRow($(".shorts-shelf", page), () => alive() && !drawn)).catch(() => {
+  }) : null;
   if (CHIP_TOPIC[chip] && await topicShelves(box, CHIP_TOPIC[chip], alive, chip)) return;
   const key = (_a = window.history.state) == null ? void 0 : _a.k, was = restoring && key && (homeLeft == null ? void 0 : homeLeft.k) === key && homeLeft.set === homeSet() ? homeLeft : null;
   if (was) pool = was.pool;
@@ -89,6 +93,8 @@ async function home(page, m, alive, restoring) {
       return r.length > 0;
     };
   }
+  if (half) await Promise.race([half, new Promise((r) => setTimeout(r, 1500))]);
+  drawn = true;
   if (!alive()) return;
   box.innerHTML = "";
   if (!pool.length) {
@@ -99,7 +105,7 @@ async function home(page, m, alive, restoring) {
     box.outerHTML = chip === "recent" || chip === "all" && !settings.recLanguages.length ? empty("subs", $t("구독한 채널이 없어서 보여줄 영상이 아직 없어요. 검색해서 마음에 드는 채널을 구독해 보세요."), `<a class="pill" href="/feed/channels" data-nav>${$t("구독 가져오기")}</a>`) : empty("info", $t("영상이 없어요"));
     return;
   }
-  if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !document.documentElement.classList.contains("tv")) {
+  if (chip === "all" && !settings.calm && document.documentElement.dataset.look === "2" && !tv) {
     const { hero } = await import("./hero.js");
     if (!alive()) return;
     later.push(hero($(".shorts-shelf", page)));
