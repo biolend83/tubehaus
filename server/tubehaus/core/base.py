@@ -155,7 +155,7 @@ def _name(raw):
     return raw[:40] or None
 
 
-VERSION = "3.1.1"   # this server's release: health() tells it, the web app shows it at the end of its menu
+VERSION = "3.1.2"   # this server's release: health() tells it, the web app shows it at the end of its menu
 
 
 def _links(raw):

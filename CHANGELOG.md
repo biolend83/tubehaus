@@ -1,5 +1,28 @@
 # Changelog
 
+## v3.1.2 — 2027-01-02
+
+### Added
+- **Listen together:** the same songs at the same moment for everyone in a room, and guests can join a watch or listening room (#750)
+- **TV mode:** the menu, Home and every page work with the remote (#780), and the player has a bar for it (#759)
+- **Shared playlists in the bell:** invitations to answer, and what others added (#668)
+- **Libraries locked with the member's password** on public instances (`HT_ENCRYPT`, off unless you turn it on)
+- Related videos past the first 20, how many watch a live stream now, and emoji in live chat
+
+### Fixed
+- **Videos that stayed at 0:00** play, and videos start faster; 4K arrives at full speed
+- **A video cut off by a dropped connection** goes on from where it stopped
+- **"YouTube is blocking this address":** the built-in WARP gets a new address and the video is tried again (#734)
+- **Making YouTube's token** no longer takes over 1.5 GB of memory (#744)
+- **Live streams** start sooner, and ones that have just ended play
+- **Older TV browsers:** the playback engine loads again; LG's Magic Remote scrolls (#578)
+- **Shorts:** YouTube's next ones pass what you hid too, and one topic doesn't go on (#576)
+- **Automatic saving** takes a live stream once it has become a video (#700)
+- **Watch rooms:** members no longer get each other's ids, and are counted right (#735)
+- Videos from an imported history count as watched (#464), hidden channels come back from a backup (#765), a removed video leaves no empty row in a playlist (#747)
+- Dates, lengths and counts that were missing or wrong in some languages (#729, #756, #766, #777, #778)
+- Links that lead to another site by a trick in their address are refused (#762)
+
 ## v3.1.1 — 2026-12-25
 
 ### Fixed

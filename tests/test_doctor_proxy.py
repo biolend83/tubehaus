@@ -32,6 +32,8 @@ class DoctorProxy(unittest.TestCase):
             fakes = {
                 "env": lambda name, default: "1" if warp else "0",
                 "YT_PROXY": proxy,
+                "YT_WAY": proxy,
+                "YT_FROM": "",
                 "YT": opener,
                 "YTDLP": "",
                 "WHISPER_BIN": "",
