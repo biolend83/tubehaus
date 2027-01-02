@@ -1,6 +1,6 @@
 import { $, el, esc, fmtTime, thumb, lib, icon, settings, normVideo } from "./util.js";
 import { $t } from "./i18n.js";
-import { dropPos, forgetPos, confirmDialog, card, remember, fillProgress } from "./core.js";
+import { player, dropPos, forgetPos, confirmDialog, card, videoVisible, remember, fillProgress } from "./core.js";
 function greeting() {
   const h = (/* @__PURE__ */ new Date()).getHours();
   return h < 5 ? $t("늦은 밤이에요") : h < 12 ? $t("좋은 아침이에요") : h < 18 ? $t("좋은 오후예요") : $t("좋은 저녁이에요");
@@ -26,7 +26,7 @@ async function continueRow(before, tv = null) {
   } catch (e) {
     return;
   }
-  const left = items.map((h) => ({ h, p: pos[h.id] })).filter(({ p }) => p && p[1] && p[0] > 30 && p[0] / p[1] < 0.93).slice(0, 10);
+  const left = items.map((h) => ({ h, p: pos[h.id] })).filter(({ p }) => p && p[1] && p[0] > 30 && p[0] / p[1] < 0.93).filter(({ h }) => !tv || videoVisible(normVideo(h))).slice(0, 10);
   if (left.length < 1 || !before.isConnected) return;
   const x = `<button class="h2-c-x" title="${esc($t("삭제"))}" aria-label="${esc($t("삭제"))}">${icon("close")}</button>`;
   const small = ({ h, p }) => `
@@ -42,6 +42,11 @@ async function continueRow(before, tv = null) {
   if (!cards || tv && !tv()) return;
   const row = el(`<section class="h2-cont"><div class="shelf-h"><b>${esc($t("이어서 보기"))}</b>
       <button class="h2-cont-clear">${icon("trash")}<span>${esc($t("지우기"))}</span></button></div><div class="h2-cont-row">${cards}</div></section>`);
+  row.addEventListener("click", (e) => {
+    var _a;
+    const a = e.target.closest("a[href*='&t=']");
+    if (a && player.mode === "mini" && ((_a = player.info) == null ? void 0 : _a.videoId) === a.closest(".h2-ci").dataset.id) a.setAttribute("href", a.getAttribute("href").replace(/&t=\d+$/, ""));
+  });
   row.querySelectorAll(".h2-c-x").forEach((b) => b.onclick = () => forgetPos(b.closest(".h2-ci").dataset.id));
   row.querySelector(".h2-cont-clear").onclick = async () => {
     var _a;

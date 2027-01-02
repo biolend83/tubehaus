@@ -506,7 +506,8 @@ export function initTV() {
       const at = document.activeElement;
       const back = (n) => {
         if (history.state?.k !== key || (document.activeElement !== at && !none())) return;
-        const el = candidates().find((x) => x.closest("#page") && same(x) === was);
+        // watched to its end it is no longer among the half-watched ones: the same video in the list below, then
+        const on = (k) => candidates().find((x) => x.closest("#page") && same(x) === k), el = on(was) || (was.startsWith("half ") && on(was.slice(5)));
         if (el) return focusEl(el, true);
         // further down a long list: down to where it was left, so that the list goes on loading. In vain: up again
         const y = JSON.parse(sessionStorage.getItem("yt.scroll") || "{}")[key] || 0;

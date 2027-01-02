@@ -702,7 +702,7 @@ function initTV() {
       const back2 = (n) => {
         var _a3;
         if (((_a3 = history.state) == null ? void 0 : _a3.k) !== key || document.activeElement !== at && !none()) return;
-        const el = candidates().find((x) => x.closest("#page") && same(x) === was);
+        const on2 = (k) => candidates().find((x) => x.closest("#page") && same(x) === k), el = on2(was) || was.startsWith("half ") && on2(was.slice(5));
         if (el) return focusEl(el, true);
         const y = JSON.parse(sessionStorage.getItem("yt.scroll") || "{}")[key] || 0;
         if (n) {

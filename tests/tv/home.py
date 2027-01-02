@@ -13,19 +13,32 @@ VIDEOS.extend({**VIDEOS[i % 6], "videoId": "vid%08d" % i, "title": f"{VIDEOS[i %
 FEED = [{"id": v["videoId"], "title": v["title"], "author": v["author"], "authorId": CHANNEL, "published": NOW - 3600 * (i + 1), "len": 300} for i, v in enumerate(VIDEOS[:3])]
 
 
-# left half-watched: where each video stopped and its length; the last two were hardly begun and as good as over
-POS, DELETED = {}, []
-def half_watched(): POS.clear(); DELETED.clear(); POS.update({"vid%08d" % i: [300 - 20 * (i - 20), 600] for i in range(20, 26)}, vid00000026=[10, 600], vid00000027=[590, 600])
+# left half-watched: where each video stopped and its length; the last two were hardly begun and as good as over.
+# The history is a list of its own: taking a place out of POS leaves it alone, as on the server
+POS, HIST, DELETED = {}, [], []
+def half_watched(n=6):
+    POS.clear(); DELETED.clear()
+    POS.update({"vid%08d" % i: [300 - 20 * (i - 20), 600] for i in range(20, 20 + n)})
+    if n == 6: POS.update(vid00000026=[10, 600], vid00000027=[590, 600])
+    HIST[:] = list(POS)
+
+# these play the longer file, which goes beyond the places above
+video = watch.video
+watch.video = lambda i, fast: {**video(i, fast), **({"adaptiveFormats": []} if i >= 20 else {})}
 
 
 class Server(watch.Server):
     def do_GET(self):
-        p = urllib.parse.urlparse(self.path).path
-        if p == "/api/p/yt/hist" and POS: return self.out({"items": [{**FEED[0], "id": i, "title": "Half " + i, "at": NOW} for i in POS]})
+        u = urllib.parse.urlparse(self.path); p, q = u.path, urllib.parse.parse_qs(u.query)
+        if p == "/api/p/yt/hist" and HIST: return self.out({"items": [{**FEED[0], "id": i, "title": "Half " + i, "at": NOW} for i in HIST[:int(q.get("n", ["200"])[0])]]})
         if p == "/api/p/yt/pos" and self.command == "GET": return self.out(POS)
         if p == "/api/p/yt/pos/del":
             d = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); DELETED.append(d)
             for i in list(POS) if d.get("all") else d["ids"]: POS.pop(i, None)
+            return self.out({"ok": True})
+        if p == "/api/p/yt/hist/del":
+            d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            HIST[:] = [] if d.get("all") else [i for i in HIST if i != d.get("id")]
             return self.out({"ok": True})
         if p == "/api/p/yt/feed": return self.out({"items": FEED, "at": NOW})
         if p == "/api/p/yt/hist": return self.out({"items": []})
@@ -184,9 +197,16 @@ async def half(r, name="", on="ArrowRight"):
     await r.key("ArrowDown"); await r.wait(400); ok(name + "down: the list", not await in_row() and (await at(r))["vid"], await at(r)); await r.key("ArrowUp"); await r.wait(400); ok(name + "up: the row again", await in_row(), await at(r))
     if name: return
     a = await at(r); await r.key("Enter"); await r.wait(2500); ok("OK: on from where it stopped", a["vid"] in r.page.url and "&t=%d" % POS[a["vid"]][0] in r.page.url, r.page.url)
-    await r.key("Escape"); await r.wait(2500)
-    if "/watch" in r.page.url: await r.key("Escape"); await r.wait(2500)
-    ok("Back stands on it again", (await at(r))["vid"] == a["vid"] and await in_row(), await at(r)); await r.page.evaluate("async () => (await import('/y/watch.js')).stopPlayer()")
+    p = POS[a["vid"]][0]; t = await r.time(); await r.wait(1000); u = await r.time(); ok("and it plays from there", p - 1 <= t < p + 15 and u > t, (p, t, u))
+    async def leave():
+        await r.key("Escape"); await r.wait(2500)
+        if "/watch" in r.page.url: await r.key("Escape"); await r.wait(2500)
+    await r.player("player.video.currentTime = %d" % (p + 40)); await r.wait(600); await leave()
+    ok("Back stands on it again", (await at(r))["vid"] == a["vid"] and await in_row(), await at(r))
+    n = await r.player("player.mode"); await r.key("Enter"); await r.wait(1500); t = await r.time()
+    ok("OK on what goes on in the mini player: on from where that is", n == "mini" and a["vid"] in r.page.url and t >= p + 40, (n, r.page.url, t))
+    await leave()
+    await r.page.evaluate("async () => (await import('/y/watch.js')).stopPlayer()"); half_watched(); await r.page.reload(); await r.wait(2500)
     # one of them out of it, by its menu and with the pointer
     v = await row(); a = (await at(r))["vid"]; await r.key("ContextMenu"); await r.wait(300); n = await r.count("#popup.show .mi[data-a=uncont]")
     for _ in range(14):
@@ -200,6 +220,16 @@ async def half(r, name="", on="ArrowRight"):
     await r.page.evaluate("[...document.querySelectorAll('.h2-cont .th')].at(-1).focus()"); await r.wait(400); await r.key("ArrowUp"); ok("over the end of the row: clear all", await r.page.evaluate("document.activeElement.matches('.h2-cont-clear')"), await at(r)); await r.key("Enter"); await r.wait(400); await r.shot("half-clear")
     await r.page.evaluate("[...document.querySelectorAll('#modal button')].at(-1).focus()"); await r.key("Enter"); await r.wait(600); b = await at(r)
     ok("gone, and the list has the focus", await r.count(".h2-cont") == 0 and DELETED[-1] == {"all": True} and b["in"] == "page" and b["vid"], (DELETED, b))
+    ok("the history is as it was", len(HIST) == 8, HIST)
+    # more than the row holds, and some of them hidden
+    half_watched(13); await r.page.reload(); await r.wait(2500); v = await row(); ok("ten at most", v == HIST[:10], v)
+    # watched to its end it leaves the row. The list below has it, too (not the last six, and all of it loaded: its order is a new one each time)
+    await r.page.evaluate("scrollTo(0, 99999)"); await r.wait(800); await r.page.evaluate("scrollTo(0, 0)"); await r.wait(300)
+    await r.page.evaluate("document.querySelectorAll('.h2-cont .card .th')[7].focus()"); await r.key("Enter"); await r.wait(2500); n = v[7] in r.page.url; old = POS[v[7]]; POS[v[7]] = [590, 600]; await leave(); await r.wait(600); b = await at(r)
+    ok("watched to its end: Back stands on it in the list", n and b["vid"] == v[7] and not await in_row() and b["seen"] and v[7] not in await row(), b); POS[v[7]] = old
+    await r.page.evaluate("async () => (await import('/y/watch.js')).stopPlayer()")
+    await r.page.evaluate("async (ids) => { const c = await import('/y/core.js'); ids.forEach((i) => c.state.hidden.add(i)); c.navigate('/?'); }", HIST[:3]); await r.wait(2500); v = await row()
+    ok("the next ones take the place of hidden ones", v == HIST[3:], v)
     # a server that takes its time, and the setting
     slow = re.compile(r"/api/p/yt/pos\?"); half_watched()
     async def late(x): await asyncio.sleep(4); await x.continue_()
@@ -234,7 +264,7 @@ async def main():
         if "half" in PARTS:
             print("== half-watched"); half_watched()
             r = await open_page(b, origin, TV, "/", settings={"lang": "ar", "homeShorts": False}); await half(r, "Arabic: ", "ArrowLeft"); await r.page.context.close()
-            await half(await open_page(b, origin, TV, "/", settings={"homeShorts": False})); POS.clear()
+            await half(await open_page(b, origin, TV, "/", settings={"homeShorts": False})); POS.clear(); HIST.clear()
         if "others" in PARTS: print("== not a TV")
         for name, ua, size in (("computer", None, (1440, 900)), ("phone", PHONE, (412, 915))) if "others" in PARTS else ():
             r = await open_page(b, origin, ua, "/", size)
