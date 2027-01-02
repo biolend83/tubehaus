@@ -43,7 +43,7 @@ export const effectsOn = (f = fx()) => eqOn(f) || f.width !== 100 || f.balance !
 const levelOf = (db) => (settings.soundNorm !== false && Number.isFinite(db) && db > 0 ? 10 ** (-Math.min(db, 20) / 20) : 1);
 
 // ---------------------------------------------------------------- the audio context, once sound may start
-let ctx = null, waiting = false;
+let ctx = null, offResume = null;
 const pending = new Set();
 function context() {
   if (!ctx) {
@@ -57,13 +57,14 @@ function whenRunning(h) {
   if (!c) return;
   if (c.state === "running") return h.attach();
   pending.add(h);
-  c.resume().then(() => { if (c.state === "running") flush(); }, () => { });
-  if (waiting) return;
-  waiting = true;
-  // autoplay rules: a context may only start on a tap or a key
-  const go = () => c.resume().then(() => { if (c.state === "running") { flush(); off(); } }, () => { });
-  const off = () => { waiting = false; for (const ev of ["pointerdown", "keydown", "touchend"]) removeEventListener(ev, go, true); };
-  for (const ev of ["pointerdown", "keydown", "touchend"]) addEventListener(ev, go, true);
+  const go = () => c.resume().then(() => { if (c.state === "running") { flush(); offResume?.(); } }, () => { });
+  if (!offResume) {
+    // autoplay rules: a context may only start on a tap or a key
+    const evs = ["pointerdown", "keydown", "touchend"];
+    offResume = () => { offResume = null; for (const ev of evs) removeEventListener(ev, go, true); };
+    for (const ev of evs) addEventListener(ev, go, true);
+  }
+  go();
 }
 function flush() { for (const h of pending) h.attach(); pending.clear(); }
 
@@ -135,10 +136,11 @@ export function sound(el, kind) {
     wire() {
       const g = h.g, f = fx(), video = kind === "video" && !settings.soundVideo;
       const on = (x) => !video && x;
-      const sig = JSON.stringify([video, f.eq, f.width !== 100, f.balance !== 0, f.night]);
-      g.bands.forEach((b, i) => { b.gain.value = on(f.eq) ? f.gains[i] : 0; });
+      const eq = eqOn(f);
+      const sig = JSON.stringify([video, eq, f.width !== 100, f.balance !== 0, f.night]);
+      g.bands.forEach((b, i) => { b.gain.value = on(eq) ? f.gains[i] : 0; });
       // headroom for what the equalizer raises, so a raised band doesn't clip
-      g.pre.gain.value = on(eqOn(f)) ? 10 ** (-Math.max(0, ...f.gains) * 0.75 / 20) : 1;
+      g.pre.gain.value = on(eq) ? 10 ** (-Math.max(0, ...f.gains) * 0.75 / 20) : 1;
       const w = f.width / 100, a = (1 + w) / 2, b = (1 - w) / 2;
       g.m[0].gain.value = a; g.m[2].gain.value = a; g.m[1].gain.value = b; g.m[3].gain.value = b;
       if (g.pan) g.pan.pan.value = f.balance / 100;
@@ -147,7 +149,7 @@ export function sound(el, kind) {
       for (const n of [g.level, ...g.bands, g.pre, g.merge, g.pan, g.comp, g.makeup]) try { n?.disconnect(); } catch { }
       let at = g.level;
       const to = (n) => { at.connect(n); at = n; };
-      if (on(eqOn(f))) { for (const b of g.bands) to(b); to(g.pre); }
+      if (on(eq)) { for (const b of g.bands) to(b); to(g.pre); }
       if (on(f.width !== 100)) { at.connect(g.split); at = g.merge; }
       if (on(f.balance !== 0) && g.pan) to(g.pan);
       if (on(f.night)) { to(g.comp); to(g.makeup); }

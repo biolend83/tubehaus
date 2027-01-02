@@ -32,7 +32,7 @@ function setFx(patch) {
 const eqOn = (f) => f.eq && f.gains.some((g) => g);
 const effectsOn = (f = fx()) => eqOn(f) || f.width !== 100 || f.balance !== 0 || f.night;
 const levelOf = (db) => settings.soundNorm !== false && Number.isFinite(db) && db > 0 ? 10 ** (-Math.min(db, 20) / 20) : 1;
-let ctx = null, waiting = false;
+let ctx = null, offResume = null;
 const pending = /* @__PURE__ */ new Set();
 function context() {
   if (!ctx) {
@@ -50,24 +50,22 @@ function whenRunning(h) {
   if (!c) return;
   if (c.state === "running") return h.attach();
   pending.add(h);
-  c.resume().then(() => {
-    if (c.state === "running") flush();
-  }, () => {
-  });
-  if (waiting) return;
-  waiting = true;
   const go = () => c.resume().then(() => {
     if (c.state === "running") {
       flush();
-      off();
+      offResume == null ? void 0 : offResume();
     }
   }, () => {
   });
-  const off = () => {
-    waiting = false;
-    for (const ev of ["pointerdown", "keydown", "touchend"]) removeEventListener(ev, go, true);
-  };
-  for (const ev of ["pointerdown", "keydown", "touchend"]) addEventListener(ev, go, true);
+  if (!offResume) {
+    const evs = ["pointerdown", "keydown", "touchend"];
+    offResume = () => {
+      offResume = null;
+      for (const ev of evs) removeEventListener(ev, go, true);
+    };
+    for (const ev of evs) addEventListener(ev, go, true);
+  }
+  go();
 }
 function flush() {
   for (const h of pending) h.attach();
@@ -162,11 +160,12 @@ function sound(el, kind) {
     wire() {
       const g = h.g, f = fx(), video = kind === "video" && !settings.soundVideo;
       const on = (x) => !video && x;
-      const sig = JSON.stringify([video, f.eq, f.width !== 100, f.balance !== 0, f.night]);
+      const eq = eqOn(f);
+      const sig = JSON.stringify([video, eq, f.width !== 100, f.balance !== 0, f.night]);
       g.bands.forEach((b2, i) => {
-        b2.gain.value = on(f.eq) ? f.gains[i] : 0;
+        b2.gain.value = on(eq) ? f.gains[i] : 0;
       });
-      g.pre.gain.value = on(eqOn(f)) ? 10 ** (-Math.max(0, ...f.gains) * 0.75 / 20) : 1;
+      g.pre.gain.value = on(eq) ? 10 ** (-Math.max(0, ...f.gains) * 0.75 / 20) : 1;
       const w = f.width / 100, a = (1 + w) / 2, b = (1 - w) / 2;
       g.m[0].gain.value = a;
       g.m[2].gain.value = a;
@@ -184,7 +183,7 @@ function sound(el, kind) {
         at.connect(n);
         at = n;
       };
-      if (on(eqOn(f))) {
+      if (on(eq)) {
         for (const b2 of g.bands) to(b2);
         to(g.pre);
       }
