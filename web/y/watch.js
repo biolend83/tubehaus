@@ -334,7 +334,7 @@ export async function watch(page, m, alive, inMini) {
   const listId = sp.get("list");
   const index = Math.max(1, +sp.get("index") || 1) - 1;
   const seed = sp.has("index") ? "" : id;     // a mix opened from its first video (the related list's links)
-  const tParam = sp.get("t") ? parseT(sp.get("t").replace(/s$/, "")) : null;
+  const tParam = sp.get("t") ? parseT(sp.get("t")) : null;
   if (!inMini) {
     mini().classList.remove("show");
     player.root.classList.remove("mini", "shorts");
@@ -633,7 +633,7 @@ function renderInfo(page, info) {
       // time links inside this video's text (/watch?v=sameID&t=..)
       const u = new URL(a.href, location.origin);
       if (u.origin === location.origin && u.searchParams.get("v") === W.id && u.searchParams.get("t")) {
-        e.preventDefault(); e.stopPropagation(); player.seek(parseT(u.searchParams.get("t").replace(/s$/, ""))); scrollTo({ top: 0, behavior: "smooth" }); return;
+        e.preventDefault(); e.stopPropagation(); player.seek(parseT(u.searchParams.get("t"))); scrollTo({ top: 0, behavior: "smooth" }); return;
       }
       return;
     }
@@ -1050,7 +1050,7 @@ export async function renderComments(page, info, sortBy = "top", target) {
     const s = e.target.closest("a[href*='&t='], a[href*='?t=']");
     if (s) {
       const u = new URL(s.href, location.origin);
-      if (u.searchParams.get("v") === W.id || !u.searchParams.get("v")) { e.preventDefault(); e.stopPropagation(); player.seek(parseT((u.searchParams.get("t") || "0").replace(/s$/, ""))); scrollTo({ top: 0, behavior: "smooth" }); return; }
+      if (u.searchParams.get("v") === W.id || !u.searchParams.get("v")) { e.preventDefault(); e.stopPropagation(); player.seek(parseT(u.searchParams.get("t"))); scrollTo({ top: 0, behavior: "smooth" }); return; }
     }
     const rb = e.target.closest(".rep-btn");
     if (rb) {
