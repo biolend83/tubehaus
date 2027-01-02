@@ -48,7 +48,7 @@ export function parseT(t) {
   // "1h2m3s", "123", "1:02:03"
   if (!t) return 0;
   if (/^\d+$/.test(t)) return +t;
-  if (t.includes(":")) return t.split(":").reduce((a, b) => a * 60 + +b, 0);
+  if (t.includes(":")) return t.replace(/s$/, "").split(":").reduce((a, b) => a * 60 + +b, 0);
   let s = 0;
   t.replace(/(\d+)([hms])/g, (_, n, u) => (s += +n * { h: 3600, m: 60, s: 1 }[u]));
   return s;
