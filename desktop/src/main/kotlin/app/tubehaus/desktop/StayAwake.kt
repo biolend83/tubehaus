@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
  * Keeps the screen on (and the computer awake) while a video plays (#137). The picture is drawn by libmpv into
  * the app's own window, so mpv's own "stop-screensaver" does nothing here: the app asks the system itself.
  *  - Linux: an inhibitor on the session bus (GNOME's session manager, else org.freedesktop.ScreenSaver: KDE,
- *    Xfce, Cinnamon, ...). It holds as long as its connection stays open; closing the connection lifts it.
+ *    Cinnamon, ..., else xfce4-screensaver's own). It holds as long as its connection stays open; closing the connection lifts it.
  *  - Windows: SetThreadExecutionState on a thread of its own (the state belongs to the thread that set it).
  *  - macOS: caffeinate, for as long as it runs.
  */
@@ -79,6 +79,10 @@ object StayAwake {
                 "susu", listOf("TubeHaus", 0, "Playing a video", 8 or 4))
         }.getOrNull() ?: runCatching {
             DBus.call(c, "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver", "Inhibit",
+                "ss", listOf("TubeHaus", "Playing a video"))
+        }.getOrNull() ?: runCatching {
+            // xfce4-screensaver answers under its own name only (#791)
+            DBus.call(c, "org.xfce.ScreenSaver", "/org/xfce/ScreenSaver", "org.xfce.ScreenSaver", "Inhibit",
                 "ss", listOf("TubeHaus", "Playing a video"))
         }.getOrNull()
         if (ok == null) { runCatching { c.close() }; System.err.println("[awake] no screensaver inhibitor on the session bus"); return }
