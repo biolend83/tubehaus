@@ -69,6 +69,9 @@ jobs:
       - name: QR code tests
         run: node tests/test_qr.mjs
 
+      - name: Code sign-in tests
+        run: node tests/test_codesignin.mjs
+
       - name: Video aspect tests
         run: node tests/test_video_aspect.mjs
 

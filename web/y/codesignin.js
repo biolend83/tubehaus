@@ -193,23 +193,30 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
     if (d.state === "denied") return end($t("다른 기기에서 로그인을 거부했어요"), "bad");
     if (d.state === "ok") return signedIn(d.user);
   }
-  function signedIn(user) {
+  const onVis = () => {
+    if (!closed && !document.hidden && !isOff() && code) schedule(1100 - (Date.now() - last));
+  };
+  const stopView = () => {
+    closed = true;
     run++;
     clearTimeout(timer);
     clearInterval(tick);
+    document.removeEventListener("visibilitychange", onVis);
+  };
+  function signedIn(user) {
+    stopView();
     leftLine.textContent = "";
     say($t("{0} 으로 로그인했어요", user), "ok");      // a moment to see whose account it is
     setTimeout(() => location.replace(new URL(back, location.origin).href), 1500);
   }
 
-  document.addEventListener("visibilitychange", () => {
-    if (!closed && !document.hidden && !isOff() && code) schedule(1100 - (Date.now() - last));
-  });
+  document.addEventListener("visibilitychange", onVis);
   newBtn.onclick = () => {
     renewed = 0;
     start(true);
   };
   if (copyBtn) copyBtn.onclick = async () => {
+    if (!code || isOff()) return;
     // the clipboard API needs HTTPS, which a home server on its LAN address often isn't: then the old way
     const text = location.origin + "/activate?c=" + code;
     let ok = false;
@@ -225,10 +232,7 @@ export function codeView(card, { back = "/", tv = false, onClose } = {}) {
     if (ok) say($t("링크를 복사했어요"), "ok");
   };
   otherBtn.onclick = () => {
-    closed = true;
-    run++;
-    clearTimeout(timer);
-    clearInterval(tick);
+    stopView();
     post("cancel").catch(() => { });
     box.remove();
     card.classList.remove("cvwide", "cvtv");
