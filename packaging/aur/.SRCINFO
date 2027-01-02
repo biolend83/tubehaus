@@ -1,6 +1,6 @@
 pkgbase = tubehaus-bin
 	pkgdesc = Private YouTube client with no Google account, no ads and no tracking
-	pkgver = 3.1.0
+	pkgver = 3.1.2
 	pkgrel = 1
 	url = https://github.com/biolend83/tubehaus
 	arch = x86_64
@@ -19,12 +19,12 @@ pkgbase = tubehaus-bin
 	depends = xdg-utils
 	provides = tubehaus
 	conflicts = tubehaus
-	noextract = TubeHaus-3.1.0-linux-amd64.deb
-	noextract = TubeHaus-3.1.0-linux-arm64.deb
+	noextract = TubeHaus-3.1.2-linux-amd64.deb
+	noextract = TubeHaus-3.1.2-linux-arm64.deb
 	options = !strip
-	source_x86_64 = TubeHaus-3.1.0-linux-amd64.deb::https://github.com/biolend83/tubehaus/releases/download/app-v3.1.0/TubeHaus-3.1.0-linux-amd64.deb
-	sha256sums_x86_64 = 08aae8ae2a47c148bd842d709058bc9d05b1884d2b45e034dcdd59f2f01cd498
-	source_aarch64 = TubeHaus-3.1.0-linux-arm64.deb::https://github.com/biolend83/tubehaus/releases/download/app-v3.1.0/TubeHaus-3.1.0-linux-arm64.deb
-	sha256sums_aarch64 = 208d7aa5828244b9035fddc87c660b71d009000bbb73a2ae408b82fe170318df
+	source_x86_64 = TubeHaus-3.1.2-linux-amd64.deb::https://github.com/biolend83/tubehaus/releases/download/app-v3.1.2/TubeHaus-3.1.2-linux-amd64.deb
+	sha256sums_x86_64 = 58102ec048f85db2cc594bbd61e59dbff03188855601cdb917fc3b5862aa7480
+	source_aarch64 = TubeHaus-3.1.2-linux-arm64.deb::https://github.com/biolend83/tubehaus/releases/download/app-v3.1.2/TubeHaus-3.1.2-linux-arm64.deb
+	sha256sums_aarch64 = dde16ad48ac6d4fa0c8088afe644de0944db89a60165646107db57fcbcd96b66
 
 pkgname = tubehaus-bin
