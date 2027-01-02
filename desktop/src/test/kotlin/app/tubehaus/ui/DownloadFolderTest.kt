@@ -209,6 +209,22 @@ class DownloadFolderTest {
         assertEquals(0, mine.list()!!.size)
     }
 
+    /** the ones kept with a video saved by itself stay with the app: they show only once captions are on, and go with it */
+    @Test fun captionsKeptByThemselves() {
+        old()
+        val vtt = File(home, "captions/$a.vtt").apply { parentFile.mkdirs(); writeText("WEBVTT") }
+        val index = File(home, "index.json")
+        val was = storeJson.decodeFromString(OfflineIndex.serializer(), index.readText())
+        index.writeText(storeJson.encodeToString(OfflineIndex.serializer(), was.copy(items = was.items + (a to was.items.getValue(a).copy(ownCaption = SavedCaption("en", "English", "captions/$a.vtt"))))))
+        val app = start(dir)
+        assertTrue(runBlocking { app.offline.moveTo(tmp.newFolder().absolutePath) })
+        assertTrue(app.offline.stream(a)!!.captions.single().quiet)
+        ui { app.offline.remove(a) }
+        val end = System.currentTimeMillis() + 5_000
+        while (vtt.exists() && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertFalse(vtt.exists())
+    }
+
     /** a video's own folder picked: everything was moved into itself and gone */
     @Test fun aVideosOwnFolderIsRefused() {
         old()

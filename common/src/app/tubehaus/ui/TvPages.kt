@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -105,14 +106,15 @@ fun TvSearch(app: AppState, start: String) {
     }
     val chans = results.filterIsInstance<Channel>()
     val videos = tvSearchGridItems(results, app.noShorts)
+    val boxSrc = remember { MutableInteractionSource() }
+    val boxOn by boxSrc.collectIsFocusedAsState()
+    Box(Modifier.fillMaxSize()) {
     ItemGrid(
         videos, app, loading = loading,
         onEnd = next?.let { tok -> suspend { runCatching { YouTube.searchMore(tok) }.getOrNull()?.let { p -> results = results + p.items; next = p.next }; Unit } },
         header = {
             Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
                 // one rounded search bar: the sign, the words (the TV's keyboard or voice types into it)
-                val boxSrc = remember { MutableInteractionSource() }
-                val boxOn by boxSrc.collectIsFocusedAsState()
                 Row(
                     Modifier.fillMaxWidth(0.7f).height(68.dp).clip(Round(34.dp))
                         .background(if (boxOn) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -148,6 +150,17 @@ fun TvSearch(app: AppState, start: String) {
             }
         },
     )
+    // Fire TV's keyboard lies over the box and the row under it: while typing, the same words in sight at the bottom.
+    // Only to read; the keyboard's Next puts the remote on the row above (#685)
+    if (app.platform.keyboardOnTop && boxOn && sugg.isNotEmpty()) Row(
+        Modifier.align(Alignment.BottomStart).fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+            .clipToBounds().padding(horizontal = 24.dp, vertical = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        for (s in sugg) Text(s, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.clip(Round(22.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 20.dp, vertical = 10.dp))
+    }
+    }
 }
 
 /** a word to pick on a TV page: grey, white when the remote is on it; [strong] is the page's main action, in colour */

@@ -371,7 +371,7 @@ object ServerVideo {
             audioTrackName = f.at("audioTrack.displayName").str
                 ?: lang?.let { Sys.languageName(it, L.lang) + if (original) " " + tr("(original)") else "" },
             audioDefault = f.at("audioTrack.isDefault").str?.let { it == "true" } ?: true,
-            drc = "drc" in tags,
+            drc = "drc" in tags || "vb" in tags,
         )
     }
 }

@@ -23,9 +23,16 @@ TubeHaus is a YouTube client that needs no Google account and keeps what you wat
 <li>Black (AMOLED) theme</li>
 </ul>
 
+<b>Services besides YouTube</b>
+These are on at first, and each can be turned off in Settings:
+<ul>
+<li>SponsorBlock and DeArrow (ajay.app): skip sponsored parts, and show clearer titles and thumbnails. They are asked with a part of a video ID's hash; a DeArrow thumbnail with the ID</li>
+<li>Return YouTube Dislike: an estimate of the dislikes. It is sent the ID of each video you open</li>
+</ul>
+
 <b>Optional server</b>
 TubeHaus can also connect to your own self-hosted TubeHaus server to share one library across the household.
 
-TubeHaus checks GitHub for a new version when it opens and only tells you about it; it never installs anything by itself.
+When it opens, TubeHaus looks on GitHub for fixes for when YouTube changes something; nothing about you is sent, and it can be turned off. Copies from GitHub also look for a new version there and offer it. The F-Droid edition doesn't: its updates come from F-Droid.
 
 Not affiliated with YouTube or Google.

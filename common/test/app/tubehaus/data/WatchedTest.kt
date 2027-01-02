@@ -204,11 +204,11 @@ class WatchedTest {
             assertEquals("시청함", tr("Watched"))
 
             L.lang = "hi"
-            assertEquals("देखे गए के रूप में चिह्नित करें", watchedMenuLabel(false))
-            assertEquals("नहीं देखे गए के रूप में चिह्नित करें", watchedMenuLabel(true))
-            assertEquals("देखा गया", tr("Marked as watched").let {
-                assertEquals("देखे गए के रूप में चिह्नित किया गया", it)
-                assertEquals("नहीं देखे गए के रूप में चिह्नित किया गया", tr("Marked as not watched"))
+            assertEquals("देखा हुआ चिह्नित करें", watchedMenuLabel(false))
+            assertEquals("नहीं देखा हुआ चिह्नित करें", watchedMenuLabel(true))
+            assertEquals("देखा हुआ", tr("Marked as watched").let {
+                assertEquals("देखा हुआ चिह्नित किया गया", it)
+                assertEquals("नहीं देखा हुआ चिह्नित किया गया", tr("Marked as not watched"))
                 tr("Watched")
             })
 

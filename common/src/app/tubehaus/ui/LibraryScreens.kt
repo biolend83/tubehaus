@@ -843,7 +843,7 @@ fun LocalListScreen(app: AppState, key: String) {
                     if (canSave) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Save all for offline")) }, onClick = {
                         menu = false
                         val h = app.store.settings.value.offlineHeight
-                        videos.filter { !it.live && !app.offline.has(it.id) }.forEach { app.offline.start(it, h) }
+                        videos.filter { !it.live && !app.offline.has(it.id) }.forEach { app.offline.start(it, h, byItself = true) }
                     })
                     if (watched.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Remove watched videos")) }, onClick = {
                         menu = false; clean = true

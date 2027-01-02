@@ -147,16 +147,27 @@ internal fun OpeningIntro(app: AppState) {
 }
 
 @Composable
-fun Logo(modifier: Modifier = Modifier) {
+fun Logo(modifier: Modifier = Modifier, app: AppState? = null) {
+    // connected to a server with a name and picture of its own: those, as on its website (#753)
+    val set = app?.store?.settings?.state?.collectAsState()?.value?.takeIf { it.server.isNotEmpty() }
+    val name = set?.serverName.orEmpty().ifEmpty { "TubeHaus" }
+    val logo = set?.serverLogo.orEmpty()
+    // (one that can't be loaded or drawn leaves the house in its place)
+    var failed by remember(logo) { mutableStateOf(false) }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (logo.isNotEmpty() && !failed) coil3.compose.AsyncImage(logo, null, Modifier.height(26.dp).widthIn(min = 22.dp, max = 90.dp),
+            onError = { failed = true }, contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        else {
         // the computer: the house on its dark rounded square, as the app's icon in the taskbar and on the .exe
         val p = LocalPlatform.current
         if (!p.touch && !p.tv) Box(Modifier.size(28.dp).clip(Round(6.5.dp)).background(Color(0xFF14283F)), contentAlignment = Alignment.Center) {
             HouseMark(Modifier.fillMaxSize().padding(4.dp))
         }
         else HouseMark(Modifier.size(width = 26.dp, height = 22.dp))
+        }
         Spacer(Modifier.width(6.dp))
-        Text("TubeHaus", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp)
+        Text(name, Modifier.widthIn(max = 200.dp), fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, letterSpacing = (-0.6).sp,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -175,7 +186,7 @@ internal fun TopBar(app: AppState, onMenu: (() -> Unit)? = null, page: Screen = 
             if (depth > 1) {
                 IconButton(onClick = { app.back() }) { Icon(Sym.ArrowBack.fill, tr("Back")) }
             }
-            if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) })
+            if (!set.hideLogo) Logo(Modifier.clickable { app.go(Screen.Home) }, app)
             // a computer: a search box in the middle of the bar, as on YouTube's website (a click opens search)
             if (!LocalCompact.current && !app.platform.touch && !app.platform.tv) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {

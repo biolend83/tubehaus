@@ -29,6 +29,8 @@ interface Platform {
     val stillScreen: Boolean get() = false
     /** videos can be saved to watch without internet (every app does; a platform without it can say so) */
     val canDownload: Boolean get() = true
+    /** [n] downloads under way or waiting (0: none): Android keeps running with the screen off while there are any */
+    fun downloading(n: Int) {}
     /** Windows: TubeHaus has an icon by the clock it can stay in (desktop/TrayMenu.kt) */
     val hasTray: Boolean get() = false
     /** Windows: TubeHaus can start with Windows, in the tray (desktop/Autostart.kt) */
@@ -37,6 +39,10 @@ interface Platform {
     fun setAutostart(on: Boolean): Boolean = false
     /** new video notifications come while TubeHaus is closed: Android's job scheduler (android/UploadAlerts.kt) */
     val notifiesUploads: Boolean get() = false
+    /** someone can see the app: not with the phone locked or another app in front (Android) */
+    val inSight: Boolean get() = true
+    /** the TV's keyboard covers the top of the screen, search box and all, and not the bottom (Fire TV) */
+    val keyboardOnTop: Boolean get() = false
     val player: VideoPlayer
     /** a picture request whose pixels code can read (Android draws to the GPU by default, which software canvases refuse) */
     fun readableImage(b: coil3.request.ImageRequest.Builder): coil3.request.ImageRequest.Builder = b
@@ -90,6 +96,10 @@ interface Platform {
     fun setFullscreen(on: Boolean)
     /** the video about to go full screen is taller than wide: a phone stays upright for it (#158) */
     fun fullscreenPortrait(portrait: Boolean) {}
+    /** false: a store brings the new versions (F-Droid), so the app doesn't look for them */
+    val updates: Boolean get() = true
+    /** the videos' bytes can come over QUIC (Android, not in the F-Droid edition) */
+    val quic: Boolean get() = false
     /**
      * Downloads [url] (an app update) and opens the system installer; false when this platform
      * can't, and the release page is opened instead.

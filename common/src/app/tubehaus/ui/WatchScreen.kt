@@ -116,6 +116,9 @@ fun WatchScreen(app: AppState) {
         val narrow = maxWidth < 600.dp
         // tablets and TVs: a narrower panel, so the video gets most of the width
         val sideWidth = if (tablet || app.platform.tv) minOf(380.dp, maxWidth * 0.32f) else minOf(420.dp, maxWidth * 0.4f)
+        // a tablet held sideways: with room left under the video its details go there, as on the website; without, they
+        // are a tab beside it. By 16:9, the tallest the video gets, so nothing moves once its real shape is known (#754)
+        val roomUnder = tablet && maxHeight - (maxWidth - sideWidth - 24.dp) * 9f / 16f >= 200.dp
         // a computer: the comments go under the video (the side keeps up next); with up next hidden they stay beside it,
         // and with Settings' "Beside the video: Comments" they're a tab there, shown first (Discord: it did nothing here)
         val focus = set.watchFocus && !tablet && !app.platform.tv
@@ -144,7 +147,13 @@ fun WatchScreen(app: AppState) {
             }
             // tablets and the desktop: the video and its details on the left; up next or the comments on the right
             Row(Modifier.fillMaxWidth().weight(1f)) {
-                if (tablet) {
+                if (roomUnder) {
+                    // the video stays at the top, and what is under it scrolls
+                    Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+                        PlayerBox(app, sideGestures = true, round = 12.dp, glowTop = 12.dp)
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) { under(app, v, flush = true) }
+                    }
+                } else if (tablet) {
                     // tablets: the video as large as the screen allows, with only its title under it;
                     // the description, buttons and channel move into the panel (Details)
                     Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp), verticalArrangement = Arrangement.Center) {
@@ -207,7 +216,7 @@ fun WatchScreen(app: AppState) {
                     // with the count, as the phone's panel has it (Discord: a tablet never showed it)
                     if (token != null && !deskComments) add("comments" to (pb.details?.takeIf { it.commentsToken == token }?.commentsCount.orEmpty()
                         .takeIf { it.isNotEmpty() && !set.calm }?.let { tr("Comments") + " " + it } ?: tr("Comments")))
-                    if (tablet && set.underVideo != 2) add("details" to tr("Details"))
+                    if (tablet && !roomUnder && set.underVideo != 2) add("details" to tr("Details"))
                     // the transcript as a tab next to the others; alone (up next and comments hidden) only
                     // when asked for, or it would fill the side of every video with no way to close it
                     if (hasCaptions && (isNotEmpty() || transcriptOpen)) add("transcript" to tr("Transcript"))
