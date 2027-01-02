@@ -236,7 +236,7 @@ fun AutoplaySwitch(app: AppState, scale: Float = 1f) {
         // the track, and the knob with play or pause on it
         Box(Modifier.size((34 * scale).dp, (12 * scale).dp).clip(CircleShape).background(if (on) accent.copy(alpha = 0.6f) else Color(0x80FFFFFF)))
         Box(
-            Modifier.padding(start = knob * scale).size((20 * scale).dp).clip(CircleShape).background(if (on) Color.White else Color(0xFFE0E0E0)),
+            Modifier.padding(start = knob.coerceAtLeast(0.dp) * scale).size((20 * scale).dp).clip(CircleShape).background(if (on) Color.White else Color(0xFFE0E0E0)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(if (on) Sym.PlayArrow.fill else Sym.Pause.fill, tr("Autoplay"), tint = Color.Black, modifier = Modifier.size((14 * scale).dp))

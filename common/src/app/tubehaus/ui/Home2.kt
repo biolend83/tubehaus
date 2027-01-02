@@ -428,11 +428,12 @@ private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun ShortsRow(app: AppState, list: List<Video>, edge: androidx.compose.ui.unit.Dp) {
+internal fun ShortsRow(app: AppState, list: List<Video>, edge: androidx.compose.ui.unit.Dp) {
     if (list.isEmpty()) return
     val phone = LocalCompact.current
     // the Shorts row as YouTube's: its red mark, then tall cards two and a bit across
-    Row(Modifier.fillMaxWidth().padding(start = edge, end = edge - 8.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    // (a tablet's grid has its own margin and gives 0 dp here: a padding below 0 ends the app, #812)
+    Row(Modifier.fillMaxWidth().padding(start = edge, end = (edge - 8.dp).coerceAtLeast(0.dp), top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Sym.Bolt.fill, null, Modifier.size(24.dp), tint = Red)
         Text("Shorts", fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp,
             modifier = Modifier.padding(start = 6.dp).weight(1f))
