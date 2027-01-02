@@ -10770,5 +10770,59 @@ class MoreWorkers(unittest.TestCase):
         self.assertEqual(m.compose(30, True).count("../server"), 30)
 
 
+class LiveCorsHeaders(unittest.TestCase):
+    """Live endpoints emit a single Access-Control-Allow-Origin header."""
+
+    def _serve(self):
+        import http.client
+        srv = ts.Server(("127.0.0.1", 0), ts.H)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close(), t.join(5)))
+
+        def req(method, path):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+            c.request(method, path)
+            r = c.getresponse()
+            body = r.read()
+            c.close()
+            return r.status, body, r
+        return req
+
+    def test_live_responses_send_cors_once(self):
+        class FakeResp:
+            headers = {"Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-cache"}
+            def read(self):
+                return b"#EXTM3U\n"
+
+        saved = ts.sabr_get, ts.LIVECC_ENGINES, ts.WORKER_ID
+        ts.sabr_get = lambda *a, **k: FakeResp()
+        ts.LIVECC_ENGINES = []
+        ts.WORKER_ID = ""
+        self.addCleanup(lambda: setattr(ts, "sabr_get", saved[0]) or setattr(ts, "LIVECC_ENGINES", saved[1]) or setattr(ts, "WORKER_ID", saved[2]))
+
+        req = self._serve()
+
+        st, _, r = req("GET", "/api/p/live/sabr/master.m3u8?v=abcdefghijk")
+        self.assertEqual(st, 200)
+        self.assertEqual(r.headers.get_all("Access-Control-Allow-Origin"), ["*"])
+
+        st, _, r = req("GET", "/api/p/live/abcdefghijk/cc.json")
+        self.assertEqual(st, 200)
+        self.assertEqual(r.headers.get_all("Access-Control-Allow-Origin"), ["*"])
+
+        st, _, r = req("OPTIONS", "/api/p/live/abcdefghijk.m3u8")
+        self.assertEqual(st, 204)
+        self.assertEqual(r.headers.get_all("Access-Control-Allow-Origin"), ["*"])
+
+        st, _, r = req("GET", "/api/p/live/bad")
+        self.assertEqual(st, 400)
+        self.assertEqual(r.headers.get_all("Access-Control-Allow-Origin"), ["*"])
+
+        st, _, r = req("HEAD", "/api/p/live/abcdefghijk.m3u8")
+        self.assertEqual(st, 200)
+        self.assertEqual(r.headers.get_all("Access-Control-Allow-Origin"), ["*"])
+
+
 if __name__ == "__main__":
     unittest.main()
