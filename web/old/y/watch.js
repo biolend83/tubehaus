@@ -292,7 +292,8 @@ function miniText() {
 }
 const mini = () => $("#mini");
 function dockMini() {
-  if (!player.info || !W.id || !settings.miniplayer) {
+  const over = document.documentElement.classList.contains("tv") && (player.video.paused || player.ended || /^\/(watch|shorts)/.test(location.pathname));
+  if (!player.info || !W.id || !settings.miniplayer || over) {
     stopPlayer();
     return;
   }
@@ -321,6 +322,7 @@ function expandMini() {
 function stopPlayer() {
   saveProgress(true);
   flushRecSig();
+  player.hideEnd();
   player.stop();
   player.mode = "default";
   player.root.classList.remove("mini", "shorts");

@@ -978,4 +978,5 @@ export default {
  "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "The server can't be reached. Check the network and try again",
  "모두 읽음으로 표시": "Mark all as read",
  "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Hold OK on a video to open its menu",
+ "동영상이 작은 화면으로 계속 재생돼요. 줄의 오른쪽 끝에서 오른쪽을 누르면 그리로 가요": "The video goes on in a small window. Press right at the right end of a row to get to it",
 };

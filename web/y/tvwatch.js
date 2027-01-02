@@ -6,7 +6,7 @@ import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, ex
 import { LG_TV } from "./player.js";
 import { player, state, card, videoVisible, navigate, pageCleanup, inList, setList, avatar, subBtn, saveDialog, downloadDialog, fillProgress, popup, mi, queue, isWatched, setWatched, hasPos, ensurePos, syncWatchedMenuItem } from "./core.js";
 import { matchesLanguage } from "./recommendation-language.js";
-import { watchState as W, vote, fillOwner, renderComments, relatedCards, relatedMore, renderPlaylistPanel, transcriptInto, renderChat } from "./watch.js";
+import { watchState as W, stopPlayer, vote, fillOwner, renderComments, relatedCards, relatedMore, renderPlaylistPanel, transcriptInto, renderChat } from "./watch.js";
 
 const STAY = 5000;             // how long the bar stays after the last key
 const root = () => player.root;
@@ -289,7 +289,7 @@ export function closeDetails(gone) {
   D.el.remove();
   D = null;
   document.body.classList.remove("tvdet");
-  hideBar();
+  if (player.mode === "mini") root().classList.remove("ctl"); else hideBar();      // gone on into the mini player: the focus is the page's
   if (gone || !player.ended) return;                     // the video ended meanwhile
   const next = root().querySelector(".ytp-end.show .go");
   if (next) next.focus({ preventScroll: true }); else showRecs();
@@ -528,8 +528,15 @@ function showRecs() {
   if (!covered()) (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
+// it ended in the mini player while its list was still loading, and now that is done: on with the list, or the end after all
+function miniOn(id, failed) {
+  if (player.mode !== "mini" || W.id !== id || W.plEnded !== id || !player.ended || player.yielded) return;
+  W.plEnded = null;
+  if (failed) stopPlayer(); else player.on.ended();
+}
 // its next one became known, or left the queue, while this is on the screen (not during a countdown)
 function endChanged(ev) {
+  if (player.mode === "mini") { if (ev.type === "watchlist" && !W.plWait) miniOn(W.id); return; }
   const e = root().querySelector(".ytp-end.show");
   // nothing was there to show when it ended, and now there is
   if (!e) { if (ev.type === "watchlist" && player.ended && !player.yielded && !player.menuOpen && !W.plEnded && upNext()) showRecs(); return; }
@@ -610,6 +617,7 @@ export function initTvWatch() {
   player.on.chapters = () => { openDetails(); if (D && player.chapters.length) { showTab("chapters"); go(tabBtn()); } };
   const showEnd = player.showEnd.bind(player);
   player.showEnd = (next, s, onGo, onCancel) => {
+    if (player.mode === "mini") return showEnd(next, s, onGo, onCancel);      // only the countdown (app.css), and the focus stays in the page
     showEnd(next, s, onGo, () => { onCancel?.(); if (!D && !showRecs()) showBar(); });
     const end = root().querySelector(".ytp-end.show");
     if (!end) return;
@@ -632,7 +640,18 @@ export function initTvWatch() {
   // no next one, or autoplay is off: the related videos (not when a list goes on, or waits for its next page)
   const ended = player.on.ended;
   player.on.ended = () => {
+    const id = W.id;
     ended();
+    // in the mini player: nothing follows, so it goes
+    if (player.mode === "mini") {
+      if (W.id !== id || player.yielded || root().querySelector(".ytp-end.show")) return;
+      if (!W.plEnded) stopPlayer();
+      else if (!W.plWait) {                                // (its place in the list: "watchlist")
+        const pl = W.pl, on = (failed) => { if (W.pl === pl) miniOn(id, failed); };      // not when it plays out of another list by now
+        pl.more().then(() => on(), () => on(true));
+      }
+      return;
+    }
     if (W.plEnded || player.yielded || new URLSearchParams(location.search).get("v") !== W.id || root().querySelector(".ytp-end.show")) return;
     showRecs();
   };
@@ -649,6 +668,6 @@ export function initTvWatch() {
   }
   // a menu closes by a choice, too: the button it came from has the focus again
   const close = player.closeMenu.bind(player);
-  player.closeMenu = () => { const was = player.menuOpen; close(); if (was && player.mode !== "shorts") menuClosed(); };
+  player.closeMenu = () => { const was = player.menuOpen; close(); if (was && player.mode !== "shorts" && player.mode !== "mini") menuClosed(); };
   addEventListener("routed", () => { closeDetails(true); paint(); if (early) state.libReady?.then(settle); });
 }

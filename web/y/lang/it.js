@@ -978,4 +978,5 @@ export default {
  "서버에 연결할 수 없어요. 네트워크를 확인하고 다시 시도하세요": "Il server non è raggiungibile. Controlla la rete e riprova",
  "모두 읽음으로 표시": "Segna tutto come letto",
  "동영상에서 확인을 길게 누르면 메뉴가 열려요": "Tieni premuto OK su un video per aprirne il menu",
+ "동영상이 작은 화면으로 계속 재생돼요. 줄의 오른쪽 끝에서 오른쪽을 누르면 그리로 가요": "Il video continua in piccolo. Premi destra alla fine di una riga per raggiungerlo",
 };

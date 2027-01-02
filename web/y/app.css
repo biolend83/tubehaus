@@ -2717,3 +2717,38 @@ html[dir="rtl"].tv #page .sp-top .pill .ic { margin-right: 0; margin-left: calc(
 html[dir="rtl"].tv body.tvsearch .sg .ic { margin-right: 0; margin-left: calc(10 * var(--u)); }
 html[dir="rtl"].tv #toast { right: auto; left: calc(48 * var(--u)); }
 html[dir="rtl"].tv body.tvfull.tvctl:not(.tvdet) #toast { right: auto; left: calc(80 * var(--u)); }
+
+/* ------------------------------------------------ the mini player (y/tvmini.js): the video that was left goes on at the bottom right */
+html.tv #mini { right: calc(48 * var(--u)); bottom: calc(40 * var(--u)); left: auto; width: calc(500 * var(--u)); border-radius: calc(24 * var(--u)); background: var(--box); box-shadow: 0 0 0 calc(2 * var(--u)) rgba(255,255,255,.14), 0 calc(12 * var(--u)) calc(48 * var(--u)) rgba(0,0,0,.6); }
+html.tv #mini.show { display: block; }
+html.tv[dir="rtl"] #mini { right: auto; left: calc(48 * var(--u)); }
+html.tv body.has-mbar #mini { bottom: calc(90px + 24 * var(--u)); }
+html.tv #mini .mp-video { width: 100%; }
+html.tv #mini .mp-row { gap: 0; padding: calc(12 * var(--u)) calc(12 * var(--u)) calc(12 * var(--u)) calc(20 * var(--u)); }
+html.tv[dir="rtl"] #mini .mp-row { padding: calc(12 * var(--u)) calc(20 * var(--u)) calc(12 * var(--u)) calc(12 * var(--u)); }
+html.tv #mini .mp-t { font-size: calc(22 * var(--u)); line-height: calc(30 * var(--u)); }
+html.tv #mini .mp-a { font-size: calc(19 * var(--u)); line-height: calc(26 * var(--u)); }
+html.tv #mini .ib { display: flex !important; align-items: center; justify-content: center; flex: none; width: calc(60 * var(--u)); height: calc(60 * var(--u)); margin: 0 0 0 calc(4 * var(--u)); padding: 0; border-radius: 50%; }
+html.tv #mini .mp-next[style*="none"] { display: none !important; }
+html.tv #mini .ib .ic { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+html.tv #mini .ib:focus { outline: none; background: var(--on); color: var(--on-fg); }
+html.tv #mini .ib:hover:not(:focus) { background: var(--chip-h); }
+html.tv #mini:focus-within { box-shadow: 0 0 0 calc(5 * var(--u)) var(--acc), 0 calc(12 * var(--u)) calc(48 * var(--u)) rgba(0,0,0,.6); }
+/* of the player only the picture and a thin line of how far it is */
+html.tv #mini .ytp :is(.tvb, .tvb-h, .tvb-tm, .tvb-hint, .ytp-scrub, .ytp-heat, .ytp-tip, .ytp-sbmarks, .ytp-tvhint) { display: none !important; }
+html.tv #mini .ytp .ytp-bottom { padding: 0; opacity: 1; }
+html.tv #mini .ytp .ytp-bottom::before { display: none; }
+html.tv #mini .ytp .ytp-prog { padding: 0; height: calc(6 * var(--u)); }
+html.tv #mini .ytp .ytp-segs { height: calc(6 * var(--u)) !important; }
+html.tv #mini .ytp .ytp-caption { bottom: 4% !important; }
+html.tv #mini .ytp .ytp-skipbtn { right: calc(12 * var(--u)); bottom: calc(20 * var(--u)); padding: calc(8 * var(--u)) calc(16 * var(--u)); font-size: calc(19 * var(--u)); }
+html.tv #mini .ytp .ytp-end.show { padding: calc(16 * var(--u)); align-items: center; }
+html.tv #mini .ytp .nx { width: auto; }
+html.tv #mini .ytp :is(.nx-card, .nx-b) { display: none; }
+html.tv #mini .ytp .nx-h { margin: 0; font-size: calc(26 * var(--u)); }
+html.tv #mini .ytp .ytp-err .ic { width: calc(44 * var(--u)); height: calc(44 * var(--u)); }
+html.tv #mini .ytp .ytp-err p { font-size: calc(20 * var(--u)); line-height: calc(28 * var(--u)); }
+html.tv #mini .ytp .ytp-err button { display: none; }
+/* the last row can be scrolled out from under it, and messages stand above it */
+html.tv body.tvmini #page { padding-bottom: calc(480 * var(--u)); }
+html.tv body.tvmini #toast { bottom: calc(450 * var(--u)); }

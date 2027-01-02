@@ -3,7 +3,7 @@ import { $, $$, esc, icon, settings, fmtTime, fmtViews, fmtCount, ago, epoch, ex
 import { LG_TV } from "./player.js";
 import { player, state, card, videoVisible, navigate, pageCleanup, inList, setList, avatar, subBtn, saveDialog, downloadDialog, fillProgress, popup, mi, queue, isWatched, setWatched, hasPos, ensurePos, syncWatchedMenuItem } from "./core.js";
 import { matchesLanguage } from "./recommendation-language.js";
-import { watchState as W, vote, fillOwner, renderComments, relatedCards, relatedMore, renderPlaylistPanel, transcriptInto, renderChat } from "./watch.js";
+import { watchState as W, stopPlayer, vote, fillOwner, renderComments, relatedCards, relatedMore, renderPlaylistPanel, transcriptInto, renderChat } from "./watch.js";
 const STAY = 5e3;
 const root = () => player.root;
 let bar = null, prog = null, lastKey = 0, menuFrom = null;
@@ -315,7 +315,8 @@ function closeDetails(gone) {
   D.el.remove();
   D = null;
   document.body.classList.remove("tvdet");
-  hideBar();
+  if (player.mode === "mini") root().classList.remove("ctl");
+  else hideBar();
   if (gone || !player.ended) return;
   const next = root().querySelector(".ytp-end.show .go");
   if (next) next.focus({ preventScroll: true });
@@ -621,8 +622,18 @@ function showRecs() {
   if (!covered()) (e.querySelector(".on") || e.querySelector(".card .th")).focus({ preventScroll: true });
   return true;
 }
+function miniOn(id, failed) {
+  if (player.mode !== "mini" || W.id !== id || W.plEnded !== id || !player.ended || player.yielded) return;
+  W.plEnded = null;
+  if (failed) stopPlayer();
+  else player.on.ended();
+}
 function endChanged(ev) {
   var _a, _b, _c, _d, _e;
+  if (player.mode === "mini") {
+    if (ev.type === "watchlist" && !W.plWait) miniOn(W.id);
+    return;
+  }
   const e = root().querySelector(".ytp-end.show");
   if (!e) {
     if (ev.type === "watchlist" && player.ended && !player.yielded && !player.menuOpen && !W.plEnded && upNext()) showRecs();
@@ -724,6 +735,7 @@ function initTvWatch() {
   };
   const showEnd = player.showEnd.bind(player);
   player.showEnd = (next, s, onGo, onCancel) => {
+    if (player.mode === "mini") return showEnd(next, s, onGo, onCancel);
     showEnd(next, s, onGo, () => {
       onCancel == null ? void 0 : onCancel();
       if (!D && !showRecs()) showBar();
@@ -750,7 +762,19 @@ function initTvWatch() {
   });
   const ended = player.on.ended;
   player.on.ended = () => {
+    const id = W.id;
     ended();
+    if (player.mode === "mini") {
+      if (W.id !== id || player.yielded || root().querySelector(".ytp-end.show")) return;
+      if (!W.plEnded) stopPlayer();
+      else if (!W.plWait) {
+        const pl = W.pl, on = (failed) => {
+          if (W.pl === pl) miniOn(id, failed);
+        };
+        pl.more().then(() => on(), () => on(true));
+      }
+      return;
+    }
     if (W.plEnded || player.yielded || new URLSearchParams(location.search).get("v") !== W.id || root().querySelector(".ytp-end.show")) return;
     showRecs();
   };
@@ -772,7 +796,7 @@ function initTvWatch() {
   player.closeMenu = () => {
     const was = player.menuOpen;
     close();
-    if (was && player.mode !== "shorts") menuClosed();
+    if (was && player.mode !== "shorts" && player.mode !== "mini") menuClosed();
   };
   addEventListener("routed", () => {
     var _a;

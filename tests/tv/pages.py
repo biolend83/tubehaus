@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The other pages in TV mode, driven like a remote does it: playlists, history, trends, a channel and its posts, the
-filters, the notifications, Shorts, and what the details and the end of a video offer. Set up as watch.py and home.py:
+filters, the notifications, Shorts, the mini player, and what the details and the end of a video offer. Set up as watch.py and home.py:
 
-    python3 tests/tv/pages.py               # about three minutes; pictures of the screens in tests/tv/.cache
-    python3 tests/tv/pages.py lists shorts  # only these of: lists search posts shorts details end arabic pointer"""
+    python3 tests/tv/pages.py               # about five minutes; pictures of the screens in tests/tv/.cache
+    python3 tests/tv/pages.py lists shorts  # only these of: lists search posts shorts details end late arabic bell mini miniempty minis minilist pointer"""
 import asyncio, re, sys, threading, urllib.parse
 from http.server import ThreadingHTTPServer
 from playwright.async_api import async_playwright
@@ -29,7 +29,8 @@ class Server(home.Server):
             return self.out({"subs": subs, "wl": LIST["items"], "likes": LIST["items"][:3], "dislikes": [], "playlists": {"HP1": {**LIST, "count": len(lib)}}, "groups": []})
         if p == "/api/p/yt/feed": return self.out({"items": [{**x, "published": NOW - 3600 * (i + 1)} for i, x in enumerate(LIST["items"])], "at": NOW})
         if p == "/api/p/yt/pl": return self.out(LIST)
-        if p == "/api/p/yt/hist": return self.out({"items": [{**x, "at": NOW - 40000 * i} for i, x in enumerate(LIST["items"])]})
+        # three on each day, whatever time it is now
+        if p == "/api/p/yt/hist": return self.out({"items": [{**x, "at": NOW - 86400 * (i // 3) - i % 3} for i, x in enumerate(LIST["items"])]})
         if p.endswith("/community"): return self.out({"comments": POSTS})
         if p.endswith("/playlists") and "/channels/" in p: return self.out({"playlists": [{"type": "playlist", "playlistId": "PL%d" % i, "title": f"Line {i}", "videoCount": 9, "videos": []} for i in range(5)]})
         if p.startswith("/api/v1/channels/") and p.count("/") == 4:
@@ -300,6 +301,147 @@ async def bell(r):
     await r.key("Escape")
 
 
+FOCUS = """() => { const a = document.activeElement; return a.closest('#mini') ? 'mini:' + a.className.split(' ')[0] : a.closest('#mguide') ? 'menu' : a.closest('.card')?.dataset.vid || a.className || a.tagName; }"""
+foc = lambda r: r.page.evaluate(FOCUS)
+small = lambda r: r.page.evaluate("document.querySelector('#mini').classList.contains('show')")
+plays = lambda r: r.player("!player.video.paused && player.video.currentTime > 0")
+playing = lambda r: r.player("player.info && player.info.videoId")
+
+
+async def start(r, v):
+    await r.page.focus(f"#page .card[data-vid={v}] .th"); await r.key("Enter"); await r.wait(3000)
+
+
+async def leave(r): await r.key("Escape"); await r.wait(1300)
+
+
+async def into(r, on="ArrowRight"):
+    """on until the row ends, and once more"""
+    for _ in range(6):
+        await r.key(on)
+        if (await foc(r)).startswith("mini"): return True
+    return False
+
+
+async def mini(r):
+    """the mini player: a video that is left goes on in it, and the remote gets there and back"""
+    await go(r, "/feed/history"); await start(r, "vid00000004"); ok("it plays, large", await plays(r) and path(r) == "/watch"); t = await r.time(); await leave(r)
+    ok("Back: it goes on, small", await small(r) and await plays(r) and await r.time() > t); ok("the video left is in focus", await foc(r) == "vid00000004", await foc(r))
+    ok("the page is there again", not await r.page.evaluate("document.body.classList.contains('tvfull')"))
+    b = await r.page.evaluate("(() => { const r = document.querySelector('#mini').getBoundingClientRect(), v = document.querySelector('#mini video').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, v.width]; })()")
+    ok("at the bottom right", b[0] > 1200 and b[1] > 500 and b[2] <= 1920 and b[3] <= 1080 and b[4] > 400, b); await r.shot("mini-hint")
+    seen = []
+    for k in ("ArrowDown", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"): await r.key(k); seen.append(await foc(r))
+    ok("the arrows stay in the page", all(x.startswith("vid") for x in seen), seen)
+    for _ in range(4): await r.key("ArrowUp")
+    under = []
+    for _ in range(5):                                   # down the last column
+        await r.key("ArrowRight", "ArrowRight")
+        if (await foc(r)).startswith("mini"): await r.key("Escape")
+        await r.wait(450)
+        o = await r.page.evaluate("""() => { const a = document.activeElement.closest('.card'); if (!a) return 0; const r = a.getBoundingClientRect(), m = document.querySelector('#mini').getBoundingClientRect();
+            return r.right > m.left && r.left < m.right && r.bottom > m.top && r.top < m.bottom ? [a.dataset.vid, r.top, r.bottom, m.top] : 0; }""")
+        if o: under.append(o)
+        await r.key("ArrowDown")
+    ok("what is in focus is never under it", not under, under); await r.shot("mini-browse")
+    ok("on where the row ends: the mini player, first to make it large", await into(r) and await foc(r) == "mini:mp-exp", await foc(r)); await r.shot("mini-focus")
+    await r.key("ArrowDown"); ok("down: into the page", (await foc(r)).startswith("vid"), await foc(r))
+    await into(r)
+    for _ in range(3):
+        if await foc(r) != "mini:mp-play": await r.key("ArrowLeft")
+    ok("its buttons, one after the other", await foc(r) == "mini:mp-play", await foc(r)); await r.key("Enter"); await r.wait(200); ok("OK: paused", not await plays(r)); await r.key("Enter"); await r.wait(300); ok("OK: on again", await plays(r))
+    await r.key("ArrowLeft"); ok("beyond the first one: the page", (await foc(r)).startswith("vid"), await foc(r)); await into(r); await r.key("Escape"); ok("Back: the page, too", (await foc(r)).startswith("vid") and await small(r), await foc(r))
+    await r.key("ContextMenu"); await r.wait(200); ok("the menu key: the card's menu", await r.count("#popup.show") == 1); await r.key("Escape")
+    t = await r.time(); await into(r); await r.key("Enter"); await r.wait(1500)
+    ok("OK: large again, where it was", "v=vid00000004" in r.page.url and not await small(r) and await plays(r) and 0 < await r.time() - t < 5, r.page.url)
+    await r.key("ArrowDown"); ok("with its bar as ever", await r.bar()); await r.key("Escape")
+    await go(r, "/channel/" + CHANNEL); ok("over a channel", await small(r) and await plays(r) and "ytp" not in await foc(r), await foc(r)); await r.shot("mini-channel")
+    await r.page.evaluate("""() => { const c = document.querySelector('#page .card'), s = document.createElement('div'); s.className = 'shorts-row'; s.id = 'strip';
+        for (let i = 0; i < 12; i++) { const x = c.cloneNode(true); x.classList.add('short'); x.querySelector('.th').style.aspectRatio = '9 / 16'; s.append(x); }
+        const box = document.querySelector('#page .ch-body') || c.closest('.vgrid').parentElement; box.append(s); s.querySelector('.th').focus({ preventScroll: true }); s.scrollIntoView(); }"""); under = []
+    for _ in range(11):
+        await r.key("ArrowRight"); await r.wait(450)
+        o = await r.page.evaluate("""() => { const a = document.activeElement, r = a.getBoundingClientRect(), m = document.querySelector('#mini').getBoundingClientRect();
+            return a.closest('#strip') && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= m.top ? 0 : [r.left, r.right, r.top, r.bottom, m.top, a.className]; }""")
+        if o: under.append(o)
+    ok("nor in a row that goes on beyond the screen", not under, under); await r.shot("mini-strip")
+    await go(r, "/settings"); ok("and over the settings", await small(r) and await plays(r)); await r.shot("mini-settings")
+    await go(r, "/feed/history"); await start(r, "vid00000003"); ok("another video: large, in its place", await playing(r) == "vid00000003" and not await small(r) and path(r) == "/watch", await playing(r))
+    await r.key("Escape"); await r.wait(1300); await setting(r, "miniStay", True); u = r.page.url; await start(r, "vid00000005")
+    ok("a setting: chosen videos play in it", await small(r) and await playing(r) == "vid00000005" and r.page.url == u and not await r.page.evaluate("document.body.classList.contains('tvfull')"), await playing(r)); await setting(r, "miniStay", False)
+    await go(r, "/shorts", 2500); ok("a Short ends it", not await small(r))
+
+
+async def nothing(r, name="", on="ArrowRight"):
+    """a page with nothing on it to choose: the mini player all the same, from nowhere and out of the menu"""
+    back = "ArrowLeft" if on == "ArrowRight" else "ArrowRight"
+    api = re.compile(r"/api/p/yt/saved"); await r.page.route(api, lambda x: x.fulfill(json={"items": [], "used": 0, "max": 1}))
+    await go(r, "/feed/saved"); await r.page.unroute(api); n = await r.count("#page a, #page button"); await r.page.evaluate("document.activeElement.blur()")
+    await r.key(on); ok(name + "a page with nothing to choose: to the mini player", not n and await small(r) and await foc(r) == "mini:mp-exp", (n, await foc(r)))
+    await r.key("Escape"); ok(name + "Back: out of it", await small(r) and not await foc_in(r, "#mini"), await foc(r))
+    await r.key(back); m = await foc_in(r, "#mguide"); await r.key(on); ok(name + "and out of the menu to it", m and await foc(r) == "mini:mp-exp", (m, await foc(r)))
+    await r.key("Escape"); ok(name + "Back: the menu again", await foc_in(r, "#mguide"), await foc(r))
+    # left alone the page gives the focus to the menu by itself
+    await r.page.evaluate("document.activeElement.blur()"); await go(r, "/feed/history", 1200); await r.page.evaluate("document.activeElement.blur()")
+    await r.page.route(api, lambda x: x.fulfill(json={"items": [], "used": 0, "max": 1})); await go(r, "/feed/saved", 600); await r.page.unroute(api); early = await foc_in(r, "#mguide")
+    for _ in range(40):
+        if await foc_in(r, "#mguide"): break
+        await r.wait(200)
+    m = await foc_in(r, "#mguide"); await r.key(on); ok(name + "and when the menu got it by itself", not early and m and await foc(r) == "mini:mp-exp", (m, await foc(r))); await r.key("Escape")
+
+
+async def foc_in(r, sel): return await r.page.evaluate("(s) => !!document.activeElement.closest(s)", sel)
+
+
+async def miniempty(r):
+    """the mini player over a page with nothing on it, left to right and right to left"""
+    await go(r, "/feed/history"); await start(r, "vid00000004"); await leave(r); await nothing(r)
+    u = urllib.parse.urlparse(r.page.url); f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"lang": "ar"}); await f.wait(1000)
+    await start(f, "vid00000004"); await leave(f); await nothing(f, "Arabic: ", "ArrowLeft"); await f.page.context.close()
+
+
+async def minis(r):
+    """how the mini player ends: paused, at the end of its video, closed, on the first screen, switched off"""
+    await go(r, "/feed/history"); await start(r, "vid00000003"); await r.key("Enter"); await r.wait(200)
+    if await r.bar(): await r.key("Escape")
+    await leave(r); ok("paused and left: no mini player", not await small(r) and not await playing(r) and path(r) == "/feed/history", r.page.url)
+    await setting(r, "autoplay", True); await start(r, "vid00000002"); await leave(r); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(2800); f = await foc(r)
+    ok("its end: the next one counts down in it, the focus stays", await r.count("#mini .ytp-end.show") == 1 and f.startswith("vid"), f); await r.shot("mini-next"); await r.wait(10000)
+    ok("and plays in it", await small(r) and await playing(r) != "vid00000002" and await plays(r) and path(r) == "/feed/history", await playing(r))
+    await setting(r, "autoplay", False); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(3000); ok("Autoplay off: gone at the end", not await small(r))
+    await setting(r, "autoplay", True); await start(r, "vid00000003"); await leave(r); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(2500)
+    a = await r.count("#mini .ytp-end.show"); await r.page.evaluate("document.querySelector('#mini .mp-close').click()"); await r.wait(9000); ok("closed while it counts down: the next one does not come", a and path(r) == "/feed/history" and not await playing(r), r.page.url)
+    await start(r, "vid00000001"); await leave(r); await into(r); await r.key("ArrowRight"); ok("beside it: close", await foc(r) == "mini:mp-close", await foc(r)); await r.key("Enter"); await r.wait(300)
+    ok("closed, the page has the focus", not await small(r) and not await playing(r) and (await foc(r)).startswith("vid"), await foc(r)); ok("and the row ends as ever", not await into(r), await foc(r))
+    # opened on a list: Back there ends the video first, then the app
+    u = urllib.parse.urlparse(r.page.url); f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"miniplayer": False}); await f.wait(1000)
+    ok("a TV has it on, once", await f.page.evaluate("async () => (await import('/y/util.js')).settings.miniplayer")); await start(f, "vid00000005"); await leave(f)
+    a = await small(f); n = await f.page.evaluate("window.__tvBack()"); ok("Back on the first screen: the video ends", a and n == "ok" and not await small(f), (a, n)); ok("then the app", await f.page.evaluate("window.__tvBack()") == "exit")
+    await setting(f, "miniplayer", False); await f.page.reload(); await f.wait(2500); await start(f, "vid00000006"); await leave(f); ok("switched off it stays off", not await small(f)); await f.page.context.close()
+    # right to left it is on the other side
+    f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"lang": "ar", "tvThemed": True, "theme": "light"}); await f.wait(1000); await start(f, "vid00000004"); await leave(f)
+    ok("Arabic: at the bottom left", await small(f) and await f.page.evaluate("document.querySelector('#mini').getBoundingClientRect().right") < 700); ok("Arabic: left leads to it", await into(f, "ArrowLeft"), await foc(f)); await f.shot("mini-arabic")
+    for _ in range(4): await f.key("ArrowRight")
+    ok("Arabic: and right out of it", not (await foc(f)).startswith("mini"), await foc(f)); await f.page.context.close()
+
+
+async def minilist(r):
+    """the mini player at the end of a video whose list is still loading"""
+    await setting(r, "autoplay", True); await go(r, "/feed/history")
+    # the last page of its list is still loading when it ends, and there is nothing on it; or the server is away
+    for name, way in (("empty", "pl.next = null; return false;"), ("not to be had", "throw new Error('away');")):
+        await go(r, "/watch?v=vid00000003&list=HP1&index=4", 3500)
+        await r.page.evaluate("async () => { const { watchState: W } = await import('/y/watch.js'), pl = W.pl; pl.videos = pl.videos.slice(0, W.plIndex + 1); pl.next = 'x'; pl.more = async () => { await new Promise((f) => setTimeout(f, 2500)); %s }; }" % way)
+        await leave(r); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(2200); a = await small(r); await r.wait(3000)
+        ok(f"the list's next page is {name}: it waits, then goes", a and not await small(r), a); await r.page.evaluate("async () => { const { watchState: W } = await import('/y/watch.js'); W.pl = null; }")
+    # the same video out of another list meanwhile: the first list's answer is not about that one
+    await go(r, "/watch?v=vid00000003&list=HP1&index=4", 3500)
+    await r.page.evaluate("async () => { const { watchState: W } = await import('/y/watch.js'), pl = W.pl; pl.videos = pl.videos.slice(0, W.plIndex + 1); pl.next = 'x'; pl.more = async () => { await new Promise((f) => setTimeout(f, 2500)); throw new Error('away'); }; }")
+    await leave(r); await r.player("(player.video.currentTime = player.video.duration - 1)"); await r.wait(2000); a = await small(r)
+    await r.page.evaluate("async () => { const { watchState: W } = await import('/y/watch.js'); W.pl = { ...W.pl, more: () => new Promise(() => { }) }; }"); await r.wait(3000)
+    ok("another list by now: the first one's failure does not end it", a and await small(r), a); await r.page.evaluate("async () => { (await import('/y/watch.js')).stopPlayer(); }")
+
+
 async def pointer(r):
     """the pointer of an LG remote: held on a video it opens the menu, and letting go opens nothing"""
     await go(r, "/feed/history"); b = await r.page.locator("#page .card .th").first.bounding_box(); x, y = b["x"] + 90, b["y"] + 60; m = r.page.mouse
@@ -310,7 +452,7 @@ async def pointer(r):
     await m.move(x, y); await m.down(); await m.up(); await r.wait(1500); ok("a short press: the video", path(r) == "/watch", r.page.url)
 
 
-PARTS = {"lists": lists, "search": search, "posts": posts, "shorts": shorts, "details": details, "end": end, "late": late, "arabic": arabic, "bell": bell, "pointer": pointer}
+PARTS = {"lists": lists, "search": search, "posts": posts, "shorts": shorts, "details": details, "end": end, "late": late, "arabic": arabic, "bell": bell, "mini": mini, "miniempty": miniempty, "minis": minis, "minilist": minilist, "pointer": pointer}
 
 async def main():
     watch.media()
