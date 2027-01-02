@@ -209,7 +209,8 @@ fun OfflineDialog(app: AppState, v: Video) {
             best = s.video.maxOfOrNull { f -> if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else f.height } ?: 0
             // the choice from last time, if this video doesn't have it: the best it has
             if (best > 0 && pick > best) pick = all.firstOrNull { it <= best } ?: all.last()
-            if (app.offline.pickTracks) { tracks = audioChoices(s.audio); caps = s.captions }
+            tracks = audioChoices(s.audio)
+            if (app.offline.pickTracks) caps = s.captions
             audioRates = s.audio.filter { !it.drc && it.bitrate > 0 }.map { it.bitrate / 1000 }.distinct().sortedDescending()
         }
     }
