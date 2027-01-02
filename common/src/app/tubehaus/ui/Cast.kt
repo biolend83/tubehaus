@@ -125,6 +125,7 @@ class SwitchPlayer(val local: VideoPlayer, scope: CoroutineScope) : VideoPlayer 
     // the player playing now: a TV being cast to has none
     override fun nerdStats() = p.nerdStats()
     override suspend fun frame() = p.frame()
+    override val canFrame: Boolean get() = local.canFrame
     override fun stop() = p.stop()
     override val hasVolume: Boolean get() = p.hasVolume
     override fun setVolume(v: Float) = p.setVolume(v)

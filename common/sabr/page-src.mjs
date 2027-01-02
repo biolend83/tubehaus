@@ -13,6 +13,7 @@ import { BotGuardClient } from "bgutils-js/botguard";
 import { WebPoMinter } from "bgutils-js/webpo";
 import { getHeaders, buildURL, parseLooseJSON } from "bgutils-js/utils";
 import { SabrStream } from "googlevideo/sabr-stream";
+import { resumable } from "./resume.mjs";
 import { buildSabrFormat, decodePart, concatenateChunks, buildMediaCapabilities, base64ToU8, getStartMs, getDurationMs } from "googlevideo/utils";
 import { UmpReader } from "googlevideo/ump";
 import { VideoPlaybackAbrRequest, UMPPartId, SabrError, FormatInitializationMetadata, MediaHeader, NextRequestPolicy, SabrRedirect, SabrSeek,
@@ -275,7 +276,7 @@ function playOpen(sid, vid, ai, vi, startMs) {
     sid, vid, ai, vi, closed: false, playhead: Math.max(0, startMs | 0), seekAt: Date.now(), startAt: Date.now(),
     audioOnly: vi < 0, ep: [0, 0], ranges: [[], []], have: [new Set(), new Set()], initSent: [false, false], ended: [false, false],
     lastSeq: [0, 0], inited: new Map(), ctx: new Map(), active: new Set(), cookie: undefined, policy: undefined, rn: 0,
-    pot: undefined, minter: null, refused: 0, reloads: 0, fails: 0, wake: null, ctl: null, lastReq: 0, seeking: false,
+    cut: null, pot: undefined, minter: null, refused: 0, reloads: 0, fails: 0, wake: null, ctl: null, lastReq: 0, seeking: false,
   };
   plays.set(sid, P);
   playLoop(P).catch((e) => { if (!P.closed) send({ t: "serr", sid, error: String(e?.message || e).slice(0, 200) }); plays.delete(sid); });
@@ -376,6 +377,36 @@ function merge(rs) {
   }
 }
 
+// A segment that was cut off halfway (the connection dropped) goes on from where it stopped: the next request says how
+// many of its bytes came and YouTube sends only the rest, as its own player does. Asked twice, then for all of it again
+function keepCut(P, pending) {
+  let best = null;
+  for (const p of pending.values()) {
+    const n = p.chunks.reduce((a, c) => a + c.length, 0);      // (len only counts whole parts)
+    // (without its length nothing could tell whether it came whole)
+    if (p.h.isInitializationSegment || !(p.h.segmentNum > 0) || !n || !(+(p.h.segmentLengthBytes || 0) > n)) continue;
+    if (!best || getStartMs(p.h) < getStartMs(best.h)) best = { ...p, len: n, asked: 0 };
+  }
+  if (best) P.cut = best;
+}
+function cutPart(P, formats) {
+  const c = P.cut;
+  if (!c || c.ep !== P.ep[c.t] || c.asked++ >= 2 || !formats.some((f) => f && keyOf(f) === keyOf(c.h))) { P.cut = null; return []; }
+  const h = c.h;
+  return [{ formatId: h.formatId ?? { itag: h.itag, lastModified: h.lmt, xtags: h.xtags }, lmt: h.segmentLmt, sequenceNumber: h.segmentNum,
+    timeRange: { startTicks: String(getStartMs(h)), durationTicks: String(getDurationMs(h)), timescale: 1000 }, offsetFromStartOfSegment: c.len }];
+}
+/** a segment's header came: what it starts with (nothing, or what was kept of it); null when its beginning isn't here */
+function headOf(P, h, t, ep) {
+  const from = +(h.offsetFromStartOfSegment || 0), c = P.cut;
+  const mine = c && !h.isInitializationSegment && c.t === t && c.ep === ep && keyOf(c.h) === keyOf(h) && c.h.segmentNum === h.segmentNum;
+  if (mine) P.cut = null;                              // the rest of it, or all of it again
+  if (!from) return { h, t, ep, chunks: [], len: 0 };
+  if (!mine || c.len !== from) return null;
+  send({ t: "log", run: P.sid, msg: "segment " + h.segmentNum + " went on after " + from + " of " + c.h.segmentLengthBytes + " bytes" });
+  return { h: c.h, t, ep, chunks: [...c.chunks], len: from };
+}
+
 async function playRequest(P) {
   const now = Date.now();
   const ao = soundOnly(P), af = P.af, vf = ao ? undefined : P.vf;
@@ -391,6 +422,7 @@ async function playRequest(P) {
       visibility: ao ? 0 : 2, enableSabrHostFallback: true, supportsChangeType: false, enabledTrackTypesBitfield: ao ? 1 : 0,
     },
     bufferedRanges: abrRanges(P),
+    partialSegments: cutPart(P, [af, vf]),
     ssapPlaybackInfos: [],
     initializationFormatIds: inited,
     selectedAudioFormatIds: [af],
@@ -445,7 +477,8 @@ async function playRequest(P) {
             const k = keyOf(h);
             const t = k === keyOf(af) ? 0 : vf && k === keyOf(vf) ? 1 : -1;
             if (t < 0) break;
-            pending.set(h.headerId ?? 0, { h, t, ep: ep[t], chunks: [], len: 0 });
+            const p = headOf(P, h, t, ep[t]);
+            if (p) pending.set(h.headerId ?? 0, p); else pending.delete(h.headerId ?? 0);
             break;
           }
           case UMPPartId.MEDIA: {
@@ -511,8 +544,9 @@ async function playRequest(P) {
         clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 30e3);
         if (value.length) await ump.feed(value);
       }
-    } finally { rd.cancel().catch(() => {}); ump.dispose?.(); }
+    } finally { rd.cancel().catch(() => {}); ump.dispose?.(); keepCut(P, pending); }
     if (reload) {
+      P.cut = null;
       // a fresh player answer, the same place: what is held is told again from scratch
       if (++P.reloads > 4) throw new Error("reload asked too often");
       send({ t: "log", run: P.sid, msg: "reload asked" });
@@ -658,6 +692,7 @@ window.__thSabr = {
         if (refused >= 3) { r.bad = true; m.good = false; turnedDown(m); stream.abort().catch(() => {}); }
       });
       stream.on("error", (e) => send({ t: "log", run, msg: "error " + String(e?.message || e).slice(0, 200) }));
+      resumable(stream, (h, n) => send({ t: "log", run, msg: "segment " + h.segmentNum + " went on after " + n + " of " + h.segmentLengthBytes + " bytes" }));
       const kind = video ? "video" : "audio";
       const heads = [];
       const sb = stream.segmentBuffer, fin = sb.finalizeSegment.bind(sb);
@@ -721,7 +756,7 @@ window.__thSabr = {
             return { serverAbrStreamingUrl: f.sabrUrl, videoPlaybackUstreamerConfig: f.ustreamer };
           },
         },
-        // at the live edge the library asks again at once: at most one request a second
+        // straight on after an answer with a new piece, as YouTube's own player (it holds the next one back until it is made); else at most one request a second
         fetchFunction: async (u, o = {}) => {
           const gap = 1000 - (Date.now() - last);
           if (gap > 0) await new Promise((ok) => setTimeout(ok, gap));
@@ -745,6 +780,7 @@ window.__thSabr = {
       sb.finalizeSegment = (id) => {
         const p = sb.pendingSegments.get(id);
         cur = p ? { ...p.mediaHeader, num: p.segmentNumber, start: p.startTimeMs } : null;
+        if (p?.segmentNumber > 0) last = 0;   // a new piece: no pause before the next request (fetchFunction)
         try { return fin(id); } finally { cur = null; }
       };
       for (const kind of ["video", "audio"]) {

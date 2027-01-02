@@ -177,6 +177,25 @@ fun ShortsScreen(app: AppState) {
         if (liked || spent >= 0.8 * s.lengthSec) { seeds.remove(v.id); seeds.add(0, v.id) }
     }
 
+    // a Short played to its end is in the history, and its channel's new-upload ring goes, as with a video (#733)
+    LaunchedEffect(Unit) {
+        var at = 0L
+        var id: String? = null
+        var kept: String? = null
+        player.state.collect { st ->
+            if (st.videoId != id) { id = st.videoId; at = 0L; kept = null }
+            val v = current?.takeIf { it.id == st.videoId } ?: return@collect
+            val before = at
+            at = st.positionMs
+            if (kept == v.id || !shortEnded(before, at, st.durationMs) || app.store.people.value.current != person) return@collect
+            val s = streams[v.id] ?: return@collect
+            kept = v.id
+            val len = (st.durationMs / 1000).coerceAtLeast(1)
+            app.store.savePosition(v.copy(title = v.title.ifEmpty { s.title }, channelId = s.channelId.ifEmpty { v.channelId },
+                author = s.author.ifEmpty { v.author }, lengthSec = v.lengthSec.takeIf { it > 0 } ?: len.toInt()), len, len)
+        }
+    }
+
     fun go(by: Int) {
         val to = (pager.currentPage + by).coerceIn(0, maxOf(0, list.size - 1))
         if (to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
@@ -269,6 +288,13 @@ fun ShortsScreen(app: AppState) {
         }
     }
 }
+
+/**
+ * A Short reached its end: played on to nearly there, or started over since [before] (they play in a loop), in ms.
+ * A place that doesn't move doesn't count: the player may still report the last one's for a moment.
+ */
+internal fun shortEnded(before: Long, now: Long, length: Long): Boolean =
+    length > 0 && (before in 1 until now && now >= length * 0.93 || before >= length * 0.75 && now < length * 0.25)
 
 /** a swipe moves one Short on (or back), however fast: no run on through several */
 private fun onePage(lazy: LazyListState): SnapLayoutInfoProvider {
