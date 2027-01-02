@@ -37,6 +37,15 @@
       },
       "versions": [
         {
+          "version": "3.1.2",
+          "buildVersion": "71",
+          "date": "2027-01-02T10:28:54+00:00",
+          "localizedDescription": "3.1.2: videos go on after a dropped connection, saved videos keep their original language, and many fixes.",
+          "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.1.2/TubeHaus-3.1.2-ipad.ipa",
+          "size": 27276716,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.1.0",
           "buildVersion": "70",
           "date": "2026-12-25T11:05:58+00:00",
@@ -419,11 +428,11 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "3.1.0",
-      "versionDate": "2026-12-25T11:05:58+00:00",
-      "versionDescription": "3.1.0: less battery while playing, hidden videos on every device, sound with the screen locked, and many fixes.",
-      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.1.0/TubeHaus-3.1.0-ipad.ipa",
-      "size": 27213149
+      "version": "3.1.2",
+      "versionDate": "2027-01-02T10:28:54+00:00",
+      "versionDescription": "3.1.2: videos go on after a dropped connection, saved videos keep their original language, and many fixes.",
+      "downloadURL": "https://github.com/biolend83/tubehaus/releases/download/app-v3.1.2/TubeHaus-3.1.2-ipad.ipa",
+      "size": 27276716
     }
   ],
   "news": [],
