@@ -175,7 +175,7 @@ routes.forEach((r) => {
 
 // ---------------------------------------------------------------- header: search
 const q = $("#q"), sugg = $("#sugg"), form = $("#sform");
-let sTimer, sIdx = -1, sItems = [];
+let sTimer, sIdx = -1, sItems = [], sTyped = "";
 function showSugg(items, hist = false) {
   sItems = items;
   sIdx = -1;
@@ -185,6 +185,7 @@ function showSugg(items, hist = false) {
 }
 q.addEventListener("input", () => {
   clearTimeout(sTimer);
+  sTyped = q.value;
   const v = q.value.trim();
   $(".sclear").hidden = !q.value;
   if (!v) return showSugg(local.get("sh", []).slice(0, 12), true);
@@ -202,10 +203,12 @@ q.addEventListener("keydown", (e) => {
   if (sugg.hidden || !sItems.length) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
+    if (sIdx < 0) sTyped = q.value;
+    $(".sg-x.on", sugg)?.classList.remove("on");
     sIdx = (sIdx + (e.key === "ArrowDown" ? 1 : -1) + sItems.length + 1) % (sItems.length + 1) - (0);
     if (sIdx >= sItems.length) sIdx = -1;
     $$(".sg", sugg).forEach((x, i) => x.classList.toggle("on", i === sIdx));
-    if (sIdx >= 0) q.value = sItems[sIdx];
+    q.value = sIdx >= 0 ? sItems[sIdx] : sTyped;
   }
   // a remote: towards its Delete on an old search, OK deletes it, the other way goes back to it
   if (document.documentElement.classList.contains("tv") && sIdx >= 0) {

@@ -120,6 +120,13 @@ async def search(r, out="ArrowLeft"):
     ok("the search opens, ready to type", (await at(r))["id"] == "q" and await shown(r, "#mast"), await at(r))
     await r.page.keyboard.type("night"); await r.wait(500); await r.shot("search")
     await r.key("ArrowDown"); ok("down goes into the suggestions", await r.page.locator("#q").input_value() == "night train")
+    await r.key("ArrowUp"); ok("up past the first suggestion restores what was typed", await r.page.locator("#q").input_value() == "night")
+    # Edit the preview back to the same text before new suggestions arrive.
+    suggestions = "**/api/v1/search/suggestions?*"
+    await r.page.route(suggestions, lambda x: x.abort())
+    await r.key("ArrowDown", "Backspace", "n", "ArrowUp")
+    ok("up keeps the edited search", await r.page.locator("#q").input_value() == "night train")
+    await r.page.unroute(suggestions)
     await r.key("Escape"); a = await at(r)
     ok("Back: the menu, nothing searched", a["menu"] and not await shown(r, "#mast") and "/results" not in r.page.url and await r.page.locator("#q").input_value() == "", a)
     await r.key("Enter"); await r.page.keyboard.type("ridge"); await r.key("Enter"); await r.wait(1800)
