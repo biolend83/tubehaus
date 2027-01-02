@@ -60,6 +60,10 @@ import app.tubehaus.engine.YouTube
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 
+// Channels have their own row. Apply Hide Shorts to the grid, including later pages.
+internal fun tvSearchGridItems(results: List<Item>, noShorts: Boolean): List<Item> =
+    results.filter { it !is Channel && !(noShorts && it is Video && it.short) }
+
 /**
  * Search on a TV: a large box (the TV's own keyboard or voice types into it), what YouTube suggests as a
  * row of words to pick with the remote, then channels as circles and the videos as a grid of large cards.
@@ -100,7 +104,7 @@ fun TvSearch(app: AppState, start: String) {
         if (sugg.isNotEmpty()) focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
     }
     val chans = results.filterIsInstance<Channel>()
-    val videos = results.filter { it !is Channel }
+    val videos = tvSearchGridItems(results, app.noShorts)
     ItemGrid(
         videos, app, loading = loading,
         onEnd = next?.let { tok -> suspend { runCatching { YouTube.searchMore(tok) }.getOrNull()?.let { p -> results = results + p.items; next = p.next }; Unit } },
