@@ -46,7 +46,7 @@ export async function bellDialog() {
       <img class="bl-th" src="${esc(thumb(v.id, "mqdefault"))}" alt=""><span class="bl-tx"><b dir="auto">${esc(v.title)}</b>
       <span class="bl-by"><img src="${esc(state.lib.subs[v.authorId]?.thumb || "")}" alt=""><span><bdi>${esc(v.author)}</bdi> · ${esc(ago(v.published))}</span></span></span><i class="dot"></i></a>`).join("") || `<p class="sub">${esc($t("새 소식이 없어요"))}</p>`;
     $$(".bl-it", list).forEach((a) => a.addEventListener("click", () => { markRead(a.dataset.id); setTimeout(close, 0); }));
-    const first = () => ($(".bl-it.new", list) || $(".bl-it", list) || x).focus({ preventScroll: true });
+    const first = () => ($(".bl-it.new", list) || $(".bl-it", list) || x).focus();
     // counted over all of them, as at the bell: an unread one may be further down than the list goes
     if (feed.some(unread)) {
       x.insertAdjacentHTML("beforebegin", `<button class="pill allread">${icon("check")}<span>${esc($t("모두 읽음으로 표시"))}</span></button>`);

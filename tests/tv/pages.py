@@ -289,6 +289,15 @@ async def bell(r):
     ok("a slow answer: the box is there at once", await r.count("#modal.show .bell .spinner") == 1); await r.key("Escape")
     ok("Back closes it", await r.count("#modal.show") == 0); await r.wait(1800); ok("and the answer does not open it again", await r.count("#modal.show") == 0)
     await r.page.unroute(feed)
+    # The first unread video can be below the visible part of the list.
+    await r.page.evaluate("async ids => (await import('/y/util.js')).local.set('bellRead', ids)", a[:8])
+    await press(); await r.page.wait_for_selector(".bl-it.new")
+    visible = lambda: r.page.evaluate("""() => { const a = document.activeElement, row = a.getBoundingClientRect(), list = document.querySelector('.bl').getBoundingClientRect();
+        return row.top >= list.top && row.bottom <= list.bottom && a.dataset.id; }""")
+    ok("the first unread video is in focus and in view", await visible() == a[8])
+    await r.page.locator(".allread").focus(); await r.key("Enter")
+    ok("after Mark all as read the first video is in view again", await visible() == a[0])
+    await r.key("Escape")
 
 
 async def pointer(r):
