@@ -60,7 +60,7 @@ jobs:
         run: node tests/test_home_rec.mjs
 
       - name: Link filter tests
-        run: node tests/test_safe_href.mjs
+        run: node tests/test_safe_href.mjs && node tests/test_linkify.mjs
 
       - name: QR code tests
         run: node tests/test_qr.mjs
