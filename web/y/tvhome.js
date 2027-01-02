@@ -12,7 +12,7 @@ const popupShown = () => !!$("#popup")?.classList.contains("show");
 
 let from = null;                // where in the page the focus was before it went into the menu
 export function toMenu() {
-  from = document.activeElement;
+  from = document.activeElement === document.body ? null : document.activeElement;
   ($("a.act", menu()) || $("a", menu())).focus({ preventScroll: true });
 }
 /** back into the page: to where it was, if that can still be seen */

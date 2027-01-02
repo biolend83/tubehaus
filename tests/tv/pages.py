@@ -3,7 +3,7 @@
 filters, the notifications, Shorts, the mini player, and what the details and the end of a video offer. Set up as watch.py and home.py:
 
     python3 tests/tv/pages.py               # about five minutes; pictures of the screens in tests/tv/.cache
-    python3 tests/tv/pages.py lists shorts  # only these of: lists search posts shorts details end late arabic bell mini minis minilist pointer"""
+    python3 tests/tv/pages.py lists shorts  # only these of: lists search posts shorts details end late arabic bell mini miniempty minis minilist pointer"""
 import asyncio, re, sys, threading, urllib.parse
 from http.server import ThreadingHTTPServer
 from playwright.async_api import async_playwright
@@ -368,9 +368,23 @@ async def nothing(r, name="", on="ArrowRight"):
     await r.key("Escape"); ok(name + "Back: out of it", await small(r) and not await foc_in(r, "#mini"), await foc(r))
     await r.key(back); m = await foc_in(r, "#mguide"); await r.key(on); ok(name + "and out of the menu to it", m and await foc(r) == "mini:mp-exp", (m, await foc(r)))
     await r.key("Escape"); ok(name + "Back: the menu again", await foc_in(r, "#mguide"), await foc(r))
+    # left alone the page gives the focus to the menu by itself
+    await r.page.evaluate("document.activeElement.blur()"); await go(r, "/feed/history", 1200); await r.page.evaluate("document.activeElement.blur()")
+    await r.page.route(api, lambda x: x.fulfill(json={"items": [], "used": 0, "max": 1})); await go(r, "/feed/saved", 600); await r.page.unroute(api); early = await foc_in(r, "#mguide")
+    for _ in range(40):
+        if await foc_in(r, "#mguide"): break
+        await r.wait(200)
+    m = await foc_in(r, "#mguide"); await r.key(on); ok(name + "and when the menu got it by itself", not early and m and await foc(r) == "mini:mp-exp", (m, await foc(r))); await r.key("Escape")
 
 
 async def foc_in(r, sel): return await r.page.evaluate("(s) => !!document.activeElement.closest(s)", sel)
+
+
+async def miniempty(r):
+    """the mini player over a page with nothing on it, left to right and right to left"""
+    await go(r, "/feed/history"); await start(r, "vid00000004"); await leave(r); await nothing(r)
+    u = urllib.parse.urlparse(r.page.url); f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"lang": "ar"}); await f.wait(1000)
+    await start(f, "vid00000004"); await leave(f); await nothing(f, "Arabic: ", "ArrowLeft"); await f.page.context.close()
 
 
 async def minis(r):
@@ -386,7 +400,6 @@ async def minis(r):
     a = await r.count("#mini .ytp-end.show"); await r.page.evaluate("document.querySelector('#mini .mp-close').click()"); await r.wait(9000); ok("closed while it counts down: the next one does not come", a and path(r) == "/feed/history" and not await playing(r), r.page.url)
     await start(r, "vid00000001"); await leave(r); await into(r); await r.key("ArrowRight"); ok("beside it: close", await foc(r) == "mini:mp-close", await foc(r)); await r.key("Enter"); await r.wait(300)
     ok("closed, the page has the focus", not await small(r) and not await playing(r) and (await foc(r)).startswith("vid"), await foc(r)); ok("and the row ends as ever", not await into(r), await foc(r))
-    await start(r, "vid00000004"); await leave(r); await nothing(r)
     # opened on a list: Back there ends the video first, then the app
     u = urllib.parse.urlparse(r.page.url); f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"miniplayer": False}); await f.wait(1000)
     ok("a TV has it on, once", await f.page.evaluate("async () => (await import('/y/util.js')).settings.miniplayer")); await start(f, "vid00000005"); await leave(f)
@@ -396,7 +409,7 @@ async def minis(r):
     f = await open_page(r.page.context.browser, f"{u.scheme}://{u.netloc}", TV, "/feed/history", settings={"lang": "ar", "tvThemed": True, "theme": "light"}); await f.wait(1000); await start(f, "vid00000004"); await leave(f)
     ok("Arabic: at the bottom left", await small(f) and await f.page.evaluate("document.querySelector('#mini').getBoundingClientRect().right") < 700); ok("Arabic: left leads to it", await into(f, "ArrowLeft"), await foc(f)); await f.shot("mini-arabic")
     for _ in range(4): await f.key("ArrowRight")
-    ok("Arabic: and right out of it", not (await foc(f)).startswith("mini"), await foc(f)); await nothing(f, "Arabic: ", "ArrowLeft"); await f.page.context.close()
+    ok("Arabic: and right out of it", not (await foc(f)).startswith("mini"), await foc(f)); await f.page.context.close()
 
 
 async def minilist(r):
@@ -426,7 +439,7 @@ async def pointer(r):
     await m.move(x, y); await m.down(); await m.up(); await r.wait(1500); ok("a short press: the video", path(r) == "/watch", r.page.url)
 
 
-PARTS = {"lists": lists, "search": search, "posts": posts, "shorts": shorts, "details": details, "end": end, "late": late, "arabic": arabic, "bell": bell, "mini": mini, "minis": minis, "minilist": minilist, "pointer": pointer}
+PARTS = {"lists": lists, "search": search, "posts": posts, "shorts": shorts, "details": details, "end": end, "late": late, "arabic": arabic, "bell": bell, "mini": mini, "miniempty": miniempty, "minis": minis, "minilist": minilist, "pointer": pointer}
 
 async def main():
     watch.media()

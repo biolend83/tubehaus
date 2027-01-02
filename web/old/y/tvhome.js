@@ -10,7 +10,7 @@ const popupShown = () => {
 };
 let from = null;
 function toMenu() {
-  from = document.activeElement;
+  from = document.activeElement === document.body ? null : document.activeElement;
   ($("a.act", menu()) || $("a", menu())).focus({ preventScroll: true });
 }
 function fromMenu() {
