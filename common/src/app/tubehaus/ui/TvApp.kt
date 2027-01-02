@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +65,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -130,7 +132,12 @@ fun TvApp(app: AppState) {
         BackHook(app, true) { app.whoAgain = false }
         return
     }
-    val cur = app.current
+    val current = app.current
+    val watching = current is Screen.Watch
+    // Keep only the page the video opened over. Never keep a second player running underneath.
+    val cur = if (watching) app.stack.getOrNull(app.stack.lastIndex - 1)?.takeUnless {
+        it == Screen.Shorts || it == Screen.NowPlaying
+    } else current
     val root = app.stack.firstOrNull()
     val rail = remember { FocusRequester() }
     val content = remember { FocusRequester() }
@@ -139,7 +146,6 @@ fun TvApp(app: AppState) {
     var leaveAt by remember { mutableLongStateOf(0L) }
     var enter by remember { mutableLongStateOf(0L) }
     var enterPending by remember { mutableStateOf(false) }
-    val watching = cur is Screen.Watch
     val focus = LocalFocusManager.current
     val desktop = app.platform.name == "desktop"
     NearbyAsk(app)
@@ -159,7 +165,7 @@ fun TvApp(app: AppState) {
     // a new page: the remote's focus goes into it as soon as there is something to stand on (its
     // items may still be loading), and never stays lost
     // (picked on the menu: the cursor leaves the menu for the page, even while the page is still empty)
-    LaunchedEffect(cur, enter) {
+    LaunchedEffect(current, enter) {
         if (watching) return@LaunchedEffect
         // Opening a category removes the focused card. Enter its rows even if focus fell back to the rail.
         val settingsCategory = cur is Screen.SettingsPage
@@ -192,13 +198,17 @@ fun TvApp(app: AppState) {
                     }
                 },
         ) {
-            if (watching) {
-                TvWatch(app)
-            } else {
+            if (cur != null) {
                 // the page, beside the closed menu (the open menu lies over it)
                 Box(
                     Modifier.fillMaxSize().padding(start = RAIL)
-                        .focusRequester(content).focusGroup(),
+                        // Keep the search and list state in composition, but leave the page unplaced
+                        // while the player has the remote. Each list restores its own focused child.
+                        .layout { child, constraints ->
+                            val page = if (watching) null else child.measure(constraints)
+                            layout(constraints.maxWidth, constraints.maxHeight) { page?.place(0, 0) }
+                        }
+                        .focusRequester(content).focusRestorer().focusGroup(),
                 ) {
                     // each page its own, as on a phone and a computer (App.kt): a channel opened from a channel, or a
                     // second search, otherwise went on with the last one's header, tab, words and place in the list
@@ -236,6 +246,10 @@ fun TvApp(app: AppState) {
                         }
                     }
                 }
+            }
+            if (watching) {
+                TvWatch(app)
+            } else {
                 TvRail(app, root, rail, inRail, onFocus = { inRail = it }, toContent = { enterPending = true; enter++; runCatching { content.requestFocus() } })
             }
             SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))

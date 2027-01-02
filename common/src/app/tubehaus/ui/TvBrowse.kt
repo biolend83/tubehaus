@@ -51,6 +51,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -166,7 +167,7 @@ internal fun TvShelf(
         // the focused card sits where the row's title starts, the first one too
         TvPinned(lead = TV_EDGE) {
             LazyRow(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().focusRestorer(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(start = TV_EDGE, end = 120.dp, top = 8.dp, bottom = 8.dp),
             ) {
@@ -293,6 +294,9 @@ fun TvHome(app: AppState) {
         // and on as far as you go down: more rows come as the last ones show (a feed, not a page with an end)
         for (part in rec.drop(32).chunked(12)) add(Triple(tr("More to watch"), part, all))
     }
+    // Continue watching can appear or disappear during playback. Keep each other row's key
+    // stable, including the repeated "More to watch" rows.
+    val offset = cont.size
     var more by remember { mutableStateOf(false) }
     suspend fun loadMore() {
         if (more || loading || settings.homeOff || TvHomeCache.rec.size >= 400) return
@@ -351,12 +355,12 @@ fun TvHome(app: AppState) {
             // a row comes up to the top with its title still showing
             TvPinned(lead = 44.dp) {
                 LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
+                    Modifier.fillMaxWidth().weight(1f).focusRestorer(),
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(22.dp),
                     contentPadding = PaddingValues(bottom = 200.dp),
                 ) {
-                    items(shelves.size, key = { shelves[it].first + it }) { i ->
+                    items(shelves.size, key = { "${it - offset}:${shelves[it].first}" }) { i ->
                         val (t, l, more) = shelves[i]
                         TvShelf(t, l, app, first = if (i == 0) first else null, onFocus = { hero = it }, more = more,
                             open = if (l === cont) ({ v: Video -> continueVideo(app, v) }) else null)
@@ -486,6 +490,8 @@ fun TvLibrary(app: AppState) {
             if (p.items.isNotEmpty()) add(Triple(p.title, p.items.take(24).map { it.video() }, { app.go(Screen.Local(id)) }))
         }
     }
+    // The first video watched adds History above the existing rows.
+    val offset = if (lib.hist.isEmpty()) 0 else 1
     Column(Modifier.fillMaxSize()) {
         Text(tr("Library"), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = TV_EDGE, top = 28.dp, bottom = 12.dp))
         if (rows.isEmpty()) {
@@ -493,8 +499,8 @@ fun TvLibrary(app: AppState) {
             return@Column
         }
         TvPinned(lead = 44.dp) {
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(24.dp), contentPadding = PaddingValues(bottom = 240.dp)) {
-                items(rows.size, key = { rows[it].first + it }) { i ->
+            LazyColumn(Modifier.fillMaxSize().focusRestorer(), verticalArrangement = Arrangement.spacedBy(24.dp), contentPadding = PaddingValues(bottom = 240.dp)) {
+                items(rows.size, key = { "${it - offset}:${rows[it].first}" }) { i ->
                     val (t, l, more) = rows[i]
                     TvShelf(t, l, app, first = if (i == 0) first else null, more = more)
                 }
