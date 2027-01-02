@@ -309,7 +309,11 @@ playing = lambda r: r.player("player.info && player.info.videoId")
 
 
 async def start(r, v):
-    await r.page.focus(f"#page .card[data-vid={v}] .th"); await r.key("Enter"); await r.wait(3000)
+    await r.page.focus(f"#page .card[data-vid={v}] .th"); await r.key("Enter")
+    for _ in range(60):                                  # a slow computer takes longer than others until it plays
+        await r.wait(500)
+        if await playing(r) == v and await plays(r): break
+    await r.wait(1000)
 
 
 async def leave(r): await r.key("Escape"); await r.wait(1300)
