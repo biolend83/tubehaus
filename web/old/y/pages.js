@@ -1319,7 +1319,7 @@ function settingsPage(page) {
     ["home", "home", $t("홈 화면"), `
       ${row(esc($t("추천 영상 언어")), '<button class="pill ghost rec-languages" aria-haspopup="dialog"></button>', esc($t("홈, 관련 영상, 쇼츠에 적용돼요. 제목과 설명으로 언어를 추정해요.")), "rec-prefs")}
       ${tog("homeShorts", $t("쇼츠 줄"), $t("홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요"))}
-      ${tog("homeContinue", $t("이어서 보기"), $t("인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)"))}
+      ${tog("homeContinue", $t("이어서 보기"), esc(document.documentElement.classList.contains("tv") ? $t("홈 맨 위의 보다 만 영상") : $t("인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)")))}
       ${tog("homeRelated", $t("본 영상과 비슷한 영상"))}
       ${tog("homeTrending", $t("인기 영상"))}
       ${tog("homeMusic", $t("음악"), $t("끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요"))}`],

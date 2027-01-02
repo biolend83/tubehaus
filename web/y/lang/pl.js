@@ -77,6 +77,7 @@ export default {
  "쇼츠 줄": "Rząd Shorts",
  "홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요": "Rząd Shorts na górze strony głównej · karta Shorts zostaje",
  "인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)": "Do połowy obejrzane filmy pod powitaniem (wygląd TubeHaus 1.5)",
+ "홈 맨 위의 보다 만 영상": "Do połowy obejrzane filmy na górze strony głównej",
  "본 영상과 비슷한 영상": "Filmy podobne do obejrzanych",
  "인기 영상": "Popularne filmy",
  "끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요": "Wył.: piosenki, teledyski i kanały muzyczne nie trafiają na stronę główną",

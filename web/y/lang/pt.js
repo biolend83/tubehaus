@@ -77,6 +77,7 @@ export default {
  "쇼츠 줄": "Fileira de Shorts",
  "홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요": "A fileira de Shorts no topo do Início · a aba Shorts continua",
  "인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)": "Vídeos vistos pela metade sob a saudação (design TubeHaus 1.5)",
+ "홈 맨 위의 보다 만 영상": "Vídeos vistos pela metade no topo do Início",
  "본 영상과 비슷한 영상": "Vídeos parecidos com os que você viu",
  "인기 영상": "Vídeos em alta",
  "끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요": "Desligado: músicas, clipes e canais de música ficam fora do Início",

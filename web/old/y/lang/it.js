@@ -76,6 +76,7 @@ var stdin_default = {
   "쇼츠 줄": "Riga degli Shorts",
   "홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요": "La riga degli Shorts in cima alla Home · la scheda Shorts resta",
   "인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)": "Video guardati a metà sotto il saluto (design di TubeHaus 1.5)",
+  "홈 맨 위의 보다 만 영상": "Video guardati a metà in cima alla Home",
   "본 영상과 비슷한 영상": "Video simili a quelli che hai guardato",
   "인기 영상": "Video di tendenza",
   "끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요": "Disattivato: brani, video musicali e canali musicali restano fuori dalla Home",

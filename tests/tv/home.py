@@ -220,12 +220,17 @@ async def half(r, name="", on="ArrowRight"):
     await r.page.evaluate("[...document.querySelectorAll('.h2-cont .th')].at(-1).focus()"); await r.wait(400); await r.key("ArrowUp"); ok("over the end of the row: clear all", await r.page.evaluate("document.activeElement.matches('.h2-cont-clear')"), await at(r)); await r.key("Enter"); await r.wait(400); await r.shot("half-clear")
     await r.page.evaluate("[...document.querySelectorAll('#modal button')].at(-1).focus()"); await r.key("Enter"); await r.wait(600); b = await at(r)
     ok("gone, and the list has the focus", await r.count(".h2-cont") == 0 and DELETED[-1] == {"all": True} and b["in"] == "page" and b["vid"], (DELETED, b))
-    # again, with an answer that takes its time and the remote going on meanwhile
-    async def late(x): await asyncio.sleep(2); await x.continue_()
-    half_watched(); await r.page.reload(); await r.wait(2500); await r.page.route("**/api/p/yt/pos/del", late); await r.page.evaluate("document.querySelector('.h2-cont-clear').focus()"); await r.key("Enter"); await r.wait(400)
-    await r.page.evaluate("[...document.querySelectorAll('#modal button')].at(-1).focus()"); await r.key("Enter"); await r.wait(300); await r.page.evaluate("document.querySelectorAll('#page .vgrid .card .th')[2].focus()"); a = await at(r); n = await r.count(".h2-cont"); await r.wait(2500); b = await at(r)
-    ok("a slow answer: the focus stays where the remote went", n == 1 and await r.count(".h2-cont") == 0 and a["vid"] and b["vid"] == a["vid"], (n, a, b)); await r.page.unroute("**/api/p/yt/pos/del")
     ok("the history is as it was", len(HIST) == 8, HIST)
+    # again, with an answer that comes only once the remote has gone on
+    asked, answer = asyncio.Event(), asyncio.Event()
+    async def held(x): asked.set(); await answer.wait(); await x.continue_()
+    half_watched(); await r.page.reload(); await r.page.wait_for_selector(".h2-cont"); await r.wait(1500); await r.page.route("**/api/p/yt/pos/del", held)
+    await r.page.evaluate("document.querySelector('.h2-cont-clear').focus()"); await r.key("Enter"); await r.page.wait_for_selector("#modal button")
+    await r.page.evaluate("[...document.querySelectorAll('#modal button')].at(-1).focus()"); await r.key("Enter"); await asyncio.wait_for(asked.wait(), 10); await r.wait(300)
+    await r.page.evaluate("document.querySelectorAll('#page .vgrid .card .th')[2].focus()"); a = await at(r); n = await r.count(".h2-cont"); answer.set()
+    await r.page.wait_for_selector(".h2-cont", state="detached", timeout=10000); await r.wait(200); b = await at(r)
+    ok("a slow answer: the focus stays where the remote went", n == 1 and a["vid"] and b["vid"] == a["vid"], (n, a, b)); await r.page.unroute("**/api/p/yt/pos/del")
+    ok("and the history as it was", len(HIST) == 8, HIST)
     # more than the row holds, and some of them hidden
     half_watched(13); await r.page.reload(); await r.wait(2500); v = await row(); ok("ten at most", v == HIST[:10], v)
     # watched to its end it leaves the row. The list below has it, too (not the last six, and all of it loaded: its order is a new one each time)
@@ -242,6 +247,8 @@ async def half(r, name="", on="ArrowRight"):
     ok("a slow answer: the list is there, and nothing moves", n > 3 and a["vid"] and await r.count(".h2-cont") == 0 and (await at(r))["y"] == a["y"], (n, a, await at(r))); await r.page.unroute(slow)
     await r.page.reload(); await r.wait(2500); n = await r.count(".h2-cont"); await r.page.evaluate("async () => { (await import('/y/util.js')).settings.homeContinue = false; }"); await r.wait(300); await r.page.reload(); await r.wait(2500)
     ok("switched off it stays away", n == 1 and await r.count(".h2-cont") == 0, n)
+    await r.page.evaluate("async () => (await import('/y/core.js')).navigate('/settings')"); await r.wait(1000); t = await r.page.evaluate("document.querySelector('[data-k=homeContinue]').closest('.sx-row').textContent")
+    ok("the setting says where it is on a TV", "at the top of Home" in t, t)
 
 
 NAMES_OF = {"tv": NAMES, "lg": NAMES, "arabic": [None, None]}      # Arabic: read from the page

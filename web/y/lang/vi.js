@@ -77,6 +77,7 @@ export default {
  "쇼츠 줄": "Hàng Shorts",
  "홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요": "Hàng Shorts trên đầu Trang chủ · thẻ Shorts vẫn giữ",
  "인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)": "Video xem dở dưới lời chào (giao diện TubeHaus 1.5)",
+ "홈 맨 위의 보다 만 영상": "Video xem dở ở đầu Trang chủ",
  "본 영상과 비슷한 영상": "Video giống những video bạn đã xem",
  "인기 영상": "Video thịnh hành",
  "끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요": "Tắt: bài hát, MV và kênh âm nhạc không hiện trên Trang chủ",

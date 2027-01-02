@@ -77,6 +77,7 @@ export default {
  "쇼츠 줄": "Rangée Shorts",
  "홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요": "La rangée Shorts en haut de l'accueil · l'onglet Shorts reste",
  "인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)": "Vidéos à moitié vues sous le message d'accueil (design TubeHaus 1.5)",
+ "홈 맨 위의 보다 만 영상": "Vidéos à moitié vues en haut de l'accueil",
  "본 영상과 비슷한 영상": "Vidéos proches de celles que vous avez vues",
  "인기 영상": "Vidéos tendance",
  "끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요": "Désactivé : chansons, clips et chaînes musicales restent hors de l'accueil",

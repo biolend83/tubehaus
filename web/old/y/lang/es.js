@@ -76,6 +76,7 @@ var stdin_default = {
   "쇼츠 줄": "Fila de Shorts",
   "홈 위쪽의 쇼츠 줄 · 쇼츠 탭은 그대로예요": "La fila de Shorts arriba en Inicio · la pestaña Shorts se queda",
   "인사말 아래 보다 만 영상 (TubeHaus 1.5 디자인)": "Vídeos a medio ver bajo el saludo (diseño TubeHaus 1.5)",
+  "홈 맨 위의 보다 만 영상": "Vídeos a medio ver en la parte superior de Inicio",
   "본 영상과 비슷한 영상": "Vídeos parecidos a los que viste",
   "인기 영상": "Vídeos en tendencia",
   "끄면 노래·뮤직비디오와 음악 채널 영상이 홈에 안 나와요": "Desactivado: canciones, videoclips y canales de música no salen en Inicio",
