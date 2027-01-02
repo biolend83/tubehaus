@@ -67,6 +67,26 @@ assert.equal(
   linkify("Visit https://example.com/docs, or https://example.org/faq!"),
   `Visit ${aTag("https://example.com/docs")}, or ${aTag("https://example.org/faq")}!`,
 );
+assert.equal(
+  linkify("https://example.com/?x=1&"),
+  aTag("https://example.com/?x=1&amp;"),
+);
+assert.equal(
+  linkify("https://example.com/?x=1&;"),
+  `${aTag("https://example.com/?x=1&amp;")};`,
+);
+assert.equal(
+  linkify("https://example.com/Foo_(bar!)"),
+  aTag("https://example.com/Foo_(bar!)"),
+);
+assert.equal(
+  linkify("(https://example.com/Foo_(bar!))."),
+  `(${aTag("https://example.com/Foo_(bar!)")}).`,
+);
+assert.equal(
+  linkify("(https://example.com/a!)"),
+  `(${aTag("https://example.com/a")}!)`,
+);
 
 // safeHtml() rewrites youtu.be and youtube.com links without stray "&" and case-insensitively.
 const rewrite = (href) => safeHtml(`<a href="${href}">x</a>`).match(/href="([^"]*)"/)[1];

@@ -470,17 +470,17 @@ export function linkify(text) {
   return esc(text)
     .replace(/https?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s<])+/g, (u) => {
       let tail = "";
-      const m = u.match(/[.,;:!?)]+$/);
-      if (m) {
-        const trim = m[0];
-        const body = u.slice(0, -trim.length);
-        let open = (body.match(/\(/g) || []).length - (body.match(/\)/g) || []).length;
-        let keep = "";
-        for (const ch of trim) {
-          if (ch === ")" && open > 0) { keep += ch; open--; }
-          else { tail = trim.slice(keep.length); break; }
+      while (u.length) {
+        const ch = u[u.length - 1];
+        if (ch === ")") {
+          const open = (u.match(/\(/g) || []).length;
+          const close = (u.match(/\)/g) || []).length;
+          if (close > open) { tail = ch + tail; u = u.slice(0, -1); continue; }
+          break;
         }
-        u = body + keep;
+        if (ch === ";" && /&amp;$/.test(u)) break;
+        if (/[.,;:!?]/.test(ch)) { tail = ch + tail; u = u.slice(0, -1); continue; }
+        break;
       }
       return `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${tail}`;
     })
