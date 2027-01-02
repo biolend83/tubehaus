@@ -301,6 +301,7 @@ class Offline(private val app: AppState) {
         fun feedback(message: String) = (origin.get()?.takeIf { it.scope.isActive } ?: app).toast(message)
         progress[v.id] = 0f
         pending[v.id] = v
+        app.platform.downloading(progress.size)
         queue.update { it.copy(items = it.items + (v.id to QueuedDownload(v.meta(), maxHeight, track, audioOnly, h264, audioKbps, byItself))) }
         // Enter the cancellation handler before the caller can cancel in the same UI event.
         jobs[v.id] = app.scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -344,6 +345,7 @@ class Offline(private val app: AppState) {
                     }
                 } finally {
                     progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id)
+                    app.platform.downloading(progress.size)
                 }
             }
         }
