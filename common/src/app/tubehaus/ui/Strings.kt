@@ -9584,7 +9584,7 @@ private val HI by lazy { mapOf(
     "Recommendation profile" to "सुझाव प्रोफ़ाइल",
     "Saved to Downloads: {t}" to "Downloads में सहेजा गया: {t}",
     "Screen off" to "स्क्रीन बंद",
-    "Separate topics with commas. \"no …\" keeps a word out; \"no shorts\" and \"long videos\" work too." to "विषयों को कॉमा से अलग करें। "no …" किसी शब्द को बाहर रखता है; "no shorts" और "long videos" भी काम करते हैं।",
+    "Separate topics with commas. \"no …\" keeps a word out; \"no shorts\" and \"long videos\" work too." to "विषयों को कॉमा से अलग करें। \"no …\" किसी शब्द को बाहर रखता है; \"no shorts\" और \"long videos\" भी काम करते हैं।",
     "Sync phrase" to "सिंक वाक्यांश",
     "Tap twice to turn the screen back on" to "स्क्रीन फिर चालू करने के लिए दो बार टैप करें",
     "The server didn't answer" to "सर्वर से जवाब नहीं मिला",
