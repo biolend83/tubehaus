@@ -494,6 +494,8 @@ private fun NowTop(app: AppState, s: Song, drag: Modifier) {
             Text(tr("Now playing"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(s.album.ifEmpty { s.artist }, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // here too, not only on a video: a speaker is chosen while the music is open (#645)
+        CastButton(app, tint = androidx.compose.material3.LocalContentColor.current)
         Box {
             IconButton(onClick = { more = true }) { Icon(Sym.MoreVert.fill, tr("More")) }
             DropdownMenu(more, { more = false }) {

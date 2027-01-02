@@ -328,7 +328,26 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
         }
     }
 
+    /** the server's own name and logo, as its website shows them (#753): asked for with the library, once in a while */
+    private suspend fun looks(base: String) {
+        if (Sys.nowMs() - looksAt < 600_000 && looksOf == base) return
+        val h = try {
+            storeJson.parseToJsonElement(PersonNet.get("$base/api/p/health", headers())) as? JsonObject ?: return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        looksAt = Sys.nowMs(); looksOf = base
+        val name = h.at("name").str.orEmpty().trim().take(60)
+        val logo = logoUrl(base, h.at("logo").str.orEmpty())
+        store.settings.update { if (it.serverName == name && it.serverLogo == logo) it else it.copy(serverName = name, serverLogo = logo) }
+    }
+    private var looksAt = 0L
+    private var looksOf = ""
+
     private suspend fun pull(base: String) {
+        looks(base)
         val asOf = RecSync.answers()
         val text = PersonNet.get("$base/api/p/yt/export?format=tubehaus", headers())
         // a library with years of history is megabytes: on a weak TV (a Fire TV stick) reading it took long enough on
@@ -634,12 +653,14 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
         val s = store.settings.value
         problem.value = if (s.server.isEmpty()) null else ""
         useSettings(s)
+        looksAt = 0L
         syncedAt.value = 0
     }
 
     /** this device keeps its copy of the library and goes back to being on its own */
     fun disconnect() {
-        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", serverPublic = false, recHome = false, recLearn = true, recMerged = false, recAccount = null, blockedSentTo = "", hiddenSentTo = "") }
+        store.settings.update { it.copy(server = "", serverUser = "", serverPass = "", serverToken = "", serverHeaders = "", serverPublic = false, recHome = false, recLearn = true, recMerged = false, recAccount = null, blockedSentTo = "", hiddenSentTo = "", serverName = "", serverLogo = "") }
+        looksAt = 0L
         RecSync.restore(store)
         store.queue.update { emptyList() }
         problem.value = null
@@ -687,6 +708,13 @@ class ServerSync(private val store: Store, private val scope: CoroutineScope,
                 count++
             }
             return if (sides.size == 2) count < 8 else count == 8
+        }
+
+        /** where the server's logo is: a whole address, or a path on the server itself; "" for anything else */
+        fun logoUrl(base: String, logo: String): String = when {
+            logo.startsWith("https://", true) || logo.startsWith("http://", true) -> logo
+            logo.startsWith("/") && !logo.startsWith("//") -> base + logo
+            else -> ""
         }
 
         /** "tube.example.com" or "https://tube.example.com/" → "https://tube.example.com"; null when it isn't an address */

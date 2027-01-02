@@ -140,6 +140,7 @@ class Offline(private val app: AppState) {
         takeFolder()
         if (index.value.dir == null) return@withLock
         val gone = index.value.items.values.filter { s -> s.id !in progress && place(s).let { it.isDirectory && !File(it, s.video.file).isFile } }.map { it.id }
+        for (id in gone) index.value.items[id]?.ownCaption?.let { File(home, it.file).delete() }
         if (gone.isNotEmpty()) index.update { it.copy(items = it.items - gone.toSet()) }
     } }
 
@@ -150,7 +151,7 @@ class Offline(private val app: AppState) {
             kotlinx.coroutines.delay(5_000)
             for (q in queue.value.items.values.toList()) {
                 if (has(q.v.id)) { queue.update { it.copy(items = it.items - q.v.id) }; continue }
-                start(q.v.video(), q.height, q.track, null, q.audioOnly, q.h264, q.kbps)
+                start(q.v.video(), q.height, q.track, null, q.audioOnly, q.h264, q.kbps, q.byItself)
             }
         }
         // saved videos from before the index (MuxIndex) are given one, once each, a little after start
@@ -267,6 +268,7 @@ class Offline(private val app: AppState) {
         val af = File(dir, s.audio.file)
         if (!vf.isFile || !af.isFile) return null
         val caps = s.caption?.let { c -> File(dir, c.file).takeIf { it.isFile }?.let { listOf(Caption(c.lang, c.name, it.toURI().toString(), false)) } }
+            ?: s.ownCaption?.let { c -> File(home, c.file).takeIf { it.isFile }?.let { listOf(Caption(c.lang, c.name, it.toURI().toString(), false, quiet = true)) } }
             ?: emptyList()
         // one file with the picture and the sound (every download since 1.8.1): the players open it as it is
         if (s.video.file == s.audio.file) return Stream(
@@ -278,29 +280,29 @@ class Offline(private val app: AppState) {
             id = s.id, title = s.title, author = s.author, channelId = s.channelId, lengthSec = s.lengthSec, views = 0,
             description = "", keywords = emptyList(), live = false, hls = null,
             video = listOf(s.video.format(vf)), audio = listOf(s.audio.format(af)),
-            captions = s.caption?.let { c -> File(dir, c.file).takeIf { it.isFile }?.let { listOf(Caption(c.lang, c.name, it.toURI().toString(), false)) } }
-                ?: emptyList(),
+            captions = caps,
             expiresAt = Long.MAX_VALUE, client = "offline",
         )
     }
 
     /** [track] = an audio track other than the original; [caption] = captions to keep with it */
     /** [audioOnly] a song: only its sound, one small .m4a (the music player's save button) */
+    /** [byItself] nobody was asked about captions: the ones the captions button would show are kept with it (Discord) */
     fun start(v: Video, maxHeight: Int, track: String? = null, caption: Caption? = null, audioOnly: Boolean = false, h264: Boolean = app.store.settings.value.offlineH264,
-              audioKbps: Int = app.store.settings.value.offlineAudioKbps) {
+              audioKbps: Int = app.store.settings.value.offlineAudioKbps, byItself: Boolean = false) {
         if (has(v.id) || downloading(v.id)) return
         app.toast(tr("Downloading: {t}").replace("{t}", v.title))
         // Only the dialog belongs to this window. Run the transfer and its progress reports
         // on the owner of the queue, without keeping the initiating window alive.
-        (main ?: this).enqueue(WeakReference(app), v, maxHeight, track, caption, audioOnly, h264, audioKbps)
+        (main ?: this).enqueue(WeakReference(app), v, maxHeight, track, caption, audioOnly, h264, audioKbps, byItself)
     }
 
-    private fun enqueue(origin: WeakReference<AppState>, v: Video, maxHeight: Int, track: String?, caption: Caption?, audioOnly: Boolean, h264: Boolean, audioKbps: Int) {
+    private fun enqueue(origin: WeakReference<AppState>, v: Video, maxHeight: Int, track: String?, caption: Caption?, audioOnly: Boolean, h264: Boolean, audioKbps: Int, byItself: Boolean) {
         fun feedback(message: String) = (origin.get()?.takeIf { it.scope.isActive } ?: app).toast(message)
         progress[v.id] = 0f
         pending[v.id] = v
         app.platform.downloading(progress.size)
-        queue.update { it.copy(items = it.items + (v.id to QueuedDownload(v.meta(), maxHeight, track, audioOnly, h264, audioKbps))) }
+        queue.update { it.copy(items = it.items + (v.id to QueuedDownload(v.meta(), maxHeight, track, audioOnly, h264, audioKbps, byItself))) }
         // Enter the cancellation handler before the caller can cancel in the same UI event.
         jobs[v.id] = app.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var work: File? = null
@@ -312,7 +314,7 @@ class Offline(private val app: AppState) {
                     val folder = workFolder(v.id)
                     work = folder
                     val s = if (audioOnly) downloadSound(folder, v, audioKbps)
-                        else download(folder, v, maxHeight, track, caption, h264, audioKbps)
+                        else download(folder, v, maxHeight, track, caption, h264, audioKbps, byItself)
                     val name = flatten(s.video.file)
                     if (name != s.video.file) {
                         // its folder only stays for the captions
@@ -339,6 +341,7 @@ class Offline(private val app: AppState) {
                     if (!has(v.id) && work != null) withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                         moved?.delete()
                         work?.deleteRecursively()
+                        File(home, "captions/${v.id}.vtt").delete()
                     }
                 } finally {
                     progress.remove(v.id); pending.remove(v.id); jobs.remove(v.id)
@@ -435,6 +438,7 @@ class Offline(private val app: AppState) {
         index.update { it.copy(items = it.items - id) }
         io.launch {
             s?.subfolder()?.let { File(dir, it).deleteRecursively() }
+            s?.ownCaption?.let { File(home, it.file).delete() }
             // one put straight in the user's folder
             if (s != null && !s.video.file.contains('/')) File(dir, s.video.file).let { f -> if (f.delete()) app.platform.mediaChanged(f.absolutePath) }
         }
@@ -442,7 +446,7 @@ class Offline(private val app: AppState) {
 
     // ------------------------------------------------------------------ downloading
 
-    private suspend fun download(folder: File, v: Video, maxHeight: Int, track: String?, caption: Caption?, h264: Boolean = false, audioKbps: Int = 0): SavedVideo {
+    private suspend fun download(folder: File, v: Video, maxHeight: Int, track: String?, caption: Caption?, h264: Boolean = false, audioKbps: Int = 0, byItself: Boolean = false): SavedVideo {
         val s = YouTube.stream(v.id)
         if (s.live) error(tr("Live streams can't be downloaded"))
         val video = pickVideo(s.video, maxHeight, h264) ?: error(tr("This video can't be downloaded"))
@@ -458,6 +462,14 @@ class Offline(private val app: AppState) {
                 SavedCaption(c.lang, c.name, name)
             }.getOrNull()
         }
+        val own = if (byItself && caption == null) runCatching {
+            val c = app.playback.captionChoice(s)?.first ?: return@runCatching null
+            val text = Vtt.clean(Net.get(YouTube.captionUrl(c)))
+            require("-->" in text)
+            val name = "captions/${v.id}.vtt"
+            File(home, name).apply { parentFile?.mkdirs() }.writeText(text)
+            SavedCaption(c.lang, c.name, name)
+        }.getOrNull() else null
         val vName = "${folder.name}/video.${ext(video)}"
         val aName = "${folder.name}/audio.${ext(audio)}"
         val total = (video.contentLength + audio.contentLength).coerceAtLeast(1)
@@ -476,7 +488,7 @@ class Offline(private val app: AppState) {
             channelId = s.channelId.ifEmpty { v.channelId }, lengthSec = s.lengthSec.takeIf { it > 0 } ?: v.lengthSec,
             video = saved(video, size, oneName).copy(init = null, index = null), audio = saved(audio, size, oneName).copy(init = null, index = null), at = System.currentTimeMillis() / 1000,
             audioName = if (track != null && audio.audioTrack == track) audio.audioTrackName ?: audio.audioLang ?: "" else "",
-            caption = cap,
+            caption = cap, ownCaption = own,
         )
     }
 

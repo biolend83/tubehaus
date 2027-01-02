@@ -31,19 +31,19 @@ class DownloadService : Service() {
             if (n <= 0) {
                 // stopped between its start and its first call, Android ends the whole app
                 // (ForegroundServiceDidNotStartInTime): then it goes by itself as soon as it has begun
-                if (starting) unwanted = true else if (running) runCatching { ctx.stopService(i) }
+                if (starting > 0) unwanted = true else if (running) runCatching { ctx.stopService(i) }
                 return
             }
             i.putExtra("n", n)
             unwanted = false
             // a download that starts with the app in the background (AutoSave) may not be allowed one: it goes on as before
-            val ok = runCatching { ContextCompat.startForegroundService(ctx, i) }.isSuccess
-            if (ok && !running) starting = true
+            if (runCatching { ContextCompat.startForegroundService(ctx, i) }.isSuccess) starting++
         }
 
-        @Volatile private var starting = false
-        @Volatile private var unwanted = false
-        @Volatile private var running = false
+        // started and not begun yet: every start has to, also one that only changes the number (all of it on the main thread)
+        private var starting = 0
+        private var unwanted = false
+        private var running = false
     }
 
     private var wifi: WifiManager.WifiLock? = null
@@ -52,6 +52,7 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (starting > 0) starting--
         val n = intent?.getIntExtra("n", 1) ?: 1
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("Downloads"), NotificationManager.IMPORTANCE_LOW))
@@ -72,13 +73,11 @@ class DownloadService : Service() {
             else startForeground(ID, note)
         } catch (_: Exception) {
             // not allowed just now: the downloads go on while the app is open
-            starting = false
             stopSelf()
             return START_NOT_STICKY
         }
-        starting = false
         running = true
-        if (unwanted) { unwanted = false; stopSelf(); return START_NOT_STICKY }
+        if (unwanted && starting == 0) { unwanted = false; stopSelf(); return START_NOT_STICKY }
         if (wifi == null) wifi = runCatching {
             @Suppress("DEPRECATION")
             (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)

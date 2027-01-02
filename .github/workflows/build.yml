@@ -13,6 +13,18 @@ permissions:
   contents: read
 
 jobs:
+  # the scripts the apps carry are what their sources make, byte for byte
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          (cd common/ejs/lite && npm ci --ignore-scripts && node build.mjs)
+          (cd common/sabr/lite && npm ci --ignore-scripts && node build.mjs && cp -r node_modules .. && cd .. && node buildpage.mjs && rm -rf node_modules)
+          git diff --stat --exit-code
+
   android:
     runs-on: ubuntu-latest
     steps:
