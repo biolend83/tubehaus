@@ -114,15 +114,15 @@ class TvPageTest {
         sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary)
     }
 
-    /** the menu says who uses the TV, above Settings, and asks "Who's watching?" again from there (#671) */
+    /** the menu says who uses the TV, at its top, and asks "Who's watching?" again from there (#671) */
     @Test fun theMenuSwitchesPeople() = drawn(2, "rail2") { app, scene, frames ->
-        scene.click(120f, 628f); frames()
+        scene.click(120f, 108f); frames()
         assertEquals(true, app.whoAgain)
         File("build/shots/who.png").writeBytes(scene.render(9_000_000_000L).encodeToData()!!.bytes)
     }
 
     @Test fun withOnePersonTheMenuIsAsBefore() = drawn(1, "rail1") { app, scene, frames ->
-        scene.click(120f, 628f); frames()
+        scene.click(120f, 108f); frames()
         assertEquals(false, app.whoAgain)
     }
 

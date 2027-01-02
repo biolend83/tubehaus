@@ -105,7 +105,26 @@ fun HomeFeed(
     // a computer: YouTube's website's home, a grid of videos with Shorts in one row across it
     if (app.desk && !app.discover) DeskFeed(app, items, loading, onEnd, header, refresh)
     else if (LocalLook.current == 3 && !app.discover && !app.platform.tv) Home2(app, items, loading, onEnd, header, refresh)
+    // the other designs on a phone or tablet: a card or two, then the Shorts in a row (YouTube, the design everyone starts
+    // with, had no such row: somebody added to a device where the first person uses TubeHaus 1.5 saw no Shorts on Home, Discord)
+    else if (app.platform.touch && !app.platform.tv && !app.discover) TouchFeed(app, items, loading, onEnd, hero, header, refresh)
     else ItemGrid(items, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh)
+}
+
+@Composable
+private fun TouchFeed(app: AppState, items: List<Item>, loading: Boolean, onEnd: suspend () -> Unit, hero: Boolean, header: @Composable () -> Unit, refresh: (suspend () -> Unit)?) {
+    val s = app.store.settings.state.collectAsState().value
+    val show = "shorts" !in s.homeHidden && !s.hideShorts && !s.calm && !s.kids
+    val videos = withoutShorts(items)
+    // asked for here, not in the row: scrolled out of view and back it would come in anew and push the page down
+    val shorts = if (show) rememberShortsRow(app) else emptyList()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // after two whole rows of [ItemGrid]'s cards, or the first two videos on a phone
+        val least = if (LocalMid.current) 280.dp else 320.dp
+        val cols = if (LocalCompact.current) 1 else ((maxWidth - 48.dp + 20.dp) / (least + 20.dp)).toInt().coerceAtLeast(1)
+        ItemGrid(videos, app, loading = loading, onEnd = onEnd, hero = hero, header = header, refresh = refresh,
+            shelf = if (shorts.isNotEmpty()) ({ ShortsRow(app, shorts, if (LocalCompact.current) 12.dp else 0.dp) }) else null, shelfAt = cols * 2)
+    }
 }
 
 /**
@@ -405,7 +424,11 @@ internal fun rememberShortsRow(app: AppState): List<Video> {
 private fun ShortsShelf(app: AppState, edge: androidx.compose.ui.unit.Dp) {
     val s = app.store.settings.value
     if (s.hideShorts || s.calm || s.kids) return
-    val list = rememberShortsRow(app)
+    ShortsRow(app, rememberShortsRow(app), edge)
+}
+
+@Composable
+private fun ShortsRow(app: AppState, list: List<Video>, edge: androidx.compose.ui.unit.Dp) {
     if (list.isEmpty()) return
     val phone = LocalCompact.current
     // the Shorts row as YouTube's: its red mark, then tall cards two and a bit across

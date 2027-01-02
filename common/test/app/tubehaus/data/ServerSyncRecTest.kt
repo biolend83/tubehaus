@@ -41,6 +41,8 @@ class ServerSyncRecTest {
     private class Mock(private val token: Boolean = true) : AutoCloseable {
         val routes = HashMap<String, Pair<Int, String>>()
         val requests = CopyOnWriteArrayList<Pair<String, String>>()
+        /** ... without the server's name and logo, which are asked for besides (ServerLogoTest) */
+        fun asked() = requests.map { it.first }.filter { it != "GET /api/p/health" }
         @Volatile var seen: ((String) -> Unit)? = null
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val url get() = "http://127.0.0.1:${socket.localPort}"
@@ -151,7 +153,7 @@ class ServerSyncRecTest {
         assertEquals(before, store.settings.value)
         watch(store)
         assertTrue(store.queue.value.isEmpty())
-        assertEquals(listOf(export, "GET /api/p/yt/mstate"), srv.requests.map { it.first })
+        assertEquals(listOf(export, "GET /api/p/yt/mstate"), srv.asked())
         assertNull(RecSync.get(store, sync))
         assertFalse(RecSync.set(store, sync, home = true))
         assertFalse(store.settings.value.recHome)
@@ -208,7 +210,7 @@ class ServerSyncRecTest {
             store.queue.update { RecSync.append(emptyList(), e) + sub }
             sync.sync(pull = false)
             assertTrue("$code", store.queue.value.isEmpty())
-            assertEquals(listOf(sig, "POST /api/p/yt/sub"), srv.requests.map { it.first })
+            assertEquals(listOf(sig, "POST /api/p/yt/sub"), srv.asked())
         }
         // a sign-in problem still stops the queue
         srv.routes[sig] = 401 to RecFixtures.REC_NOAUTH
@@ -216,7 +218,7 @@ class ServerSyncRecTest {
         store.queue.update { RecSync.append(emptyList(), e) + sub }
         assertTrue(runCatching { sync.sync(pull = false) }.isFailure)
         assertEquals(2, store.queue.value.size)
-        assertEquals(listOf(sig), srv.requests.map { it.first })
+        assertEquals(listOf(sig), srv.asked())
         assertEquals("login", sync.problem.value)
     }
 
@@ -231,7 +233,7 @@ class ServerSyncRecTest {
             sync.sync()
             assertEquals(obj(RecFixtures.MERGE_REQUEST), obj(srv.sent(merge).single().second))
             // read again at once: what the server made of it is used here
-            assertEquals(listOf(export, merge, export, "GET /api/p/yt/mstate"), srv.requests.map { it.first })
+            assertEquals(listOf(export, merge, export, "GET /api/p/yt/mstate"), srv.asked())
             assertTrue(store.settings.value.recMerged)
             assertEquals(scores(shorts(after), "ch"), store.taste.value.ch)
             assertEquals(scores(shorts(after), "kw"), store.taste.value.kw)
@@ -268,7 +270,7 @@ class ServerSyncRecTest {
             store.ownTaste.update { null }
             store.taste.update { mine }
             sync.sync()
-            assertEquals("$code", listOf(export, merge, "GET /api/p/yt/mstate"), srv.requests.map { it.first })
+            assertEquals("$code", listOf(export, merge, "GET /api/p/yt/mstate"), srv.asked())
             assertTrue("$code", store.settings.value.recMerged)
             assertEquals(account, store.taste.value.ch)
             sync.sync()

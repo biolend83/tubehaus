@@ -91,7 +91,11 @@ object YouTube {
     private fun chatLine(a: JsonElement, offsetMs: Long): ChatMessage? {
         val item = a.at("addChatItemAction.item") ?: return null
         val r = item.at("liveChatTextMessageRenderer") ?: item.at("liveChatPaidMessageRenderer") ?: return null
-        val text = r.at("message.runs").arr.joinToString("") { run -> run.at("text").str ?: run.at("emoji.shortcuts").arr.firstOrNull()?.str ?: "" }
+        // an ordinary emoji's id is the emoji itself; a channel's or YouTube's own is a picture: its short name
+        val text = r.at("message.runs").arr.joinToString("") { run ->
+            run.at("text").str ?: run.at("emoji.emojiId").str?.takeIf { !run.at("emoji.isCustomEmoji").bool }
+                ?: run.at("emoji.shortcuts").arr.firstOrNull()?.str ?: ""
+        }
         return ChatMessage(r.at("id").str ?: "", r.at("authorName").text ?: "", text, bestImage(r.at("authorPhoto")), offsetMs,
             r.at("purchaseAmountText").text ?: "")
     }

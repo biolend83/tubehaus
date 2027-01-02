@@ -374,6 +374,13 @@ fun NearbyBanner(app: AppState) {
 fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
     val list by app.near.devices.collectAsState()
     val d = list.firstOrNull { it.id == id }
+    // the first command of a device waits there until someone presses Allow, which nobody sees from here (#114):
+    // said when a press changed nothing for longer than two of its hellos
+    val playing = d?.now?.playing
+    var pressed by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var stuck by androidx.compose.runtime.remember { mutableStateOf(false) }
+    LaunchedEffect(playing) { pressed = false; stuck = false }
+    LaunchedEffect(pressed) { if (pressed) { delay(7000); stuck = true } }
     AlertDialog(
         onDismissRequest = close,
         icon = { Icon(kindIcon(d?.kind ?: "").outline, null) },
@@ -390,7 +397,7 @@ fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
                     TimeLtr { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalIconButton(onClick = { app.near.send(d, "seek", mapOf("vp" to "${now.posMs - 10_000}")) }) { Icon(Sym.Replay.outline, tr("Back 10 seconds")) }
-                        FilledTonalIconButton(onClick = { app.near.send(d, "toggle") }, modifier = Modifier.size(56.dp)) {
+                        FilledTonalIconButton(onClick = { app.near.send(d, "toggle"); pressed = true }, modifier = Modifier.size(56.dp)) {
                             Icon(if (now.playing) Sym.Pause.fill else Sym.PlayArrow.fill, tr("Play or pause"), Modifier.size(30.dp))
                         }
                         FilledTonalIconButton(onClick = { app.near.send(d, "seek", mapOf("vp" to "${now.posMs + 10_000}")) }) {
@@ -398,6 +405,8 @@ fun RemoteDialog(app: AppState, id: String, close: () -> Unit) {
                         }
                         FilledTonalIconButton(onClick = { app.near.send(d, "next") }) { Icon(Sym.SkipNext.outline, tr("Next")) }
                     } }
+                    if (stuck) Text(tr("Nothing happens? Allow this device on {d} if it asks there").replace("{d}", d.name), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp))
                 }
             }
         },

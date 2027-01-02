@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,8 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +74,9 @@ fun TvSearch(app: AppState, start: String) {
     var next by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val box = remember { FocusRequester() }
+    val firstWord = remember { FocusRequester() }
+    val words = rememberLazyListState()
+    fun firstShown() = sugg.isNotEmpty() && words.layoutInfo.visibleItemsInfo.firstOrNull()?.index == 0
     LaunchedEffect(Unit) { if (start.isEmpty()) runCatching { box.requestFocus() } }
     LaunchedEffect(q) {
         if (q.isBlank() || q == asked) { sugg = emptyList(); return@LaunchedEffect }
@@ -89,18 +96,21 @@ fun TvSearch(app: AppState, start: String) {
     fun typed() {
         asked = q.trim()
         keyboard?.hide()
+        // the first of them, not the one that happens to lie under the middle of the box
+        if (firstShown() && runCatching { firstWord.requestFocus() }.isSuccess) return
         if (sugg.isNotEmpty()) focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
     }
     val chans = results.filterIsInstance<Channel>()
     val videos = results.filter { it !is Channel }
+    val boxSrc = remember { MutableInteractionSource() }
+    val boxOn by boxSrc.collectIsFocusedAsState()
+    Box(Modifier.fillMaxSize()) {
     ItemGrid(
         videos, app, loading = loading,
         onEnd = next?.let { tok -> suspend { runCatching { YouTube.searchMore(tok) }.getOrNull()?.let { p -> results = results + p.items; next = p.next }; Unit } },
         header = {
             Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
                 // one rounded search bar: the sign, the words (the TV's keyboard or voice types into it)
-                val boxSrc = remember { MutableInteractionSource() }
-                val boxOn by boxSrc.collectIsFocusedAsState()
                 Row(
                     Modifier.fillMaxWidth(0.7f).height(68.dp).clip(Round(34.dp))
                         .background(if (boxOn) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -111,7 +121,8 @@ fun TvSearch(app: AppState, start: String) {
                     Box(Modifier.weight(1f).padding(start = 16.dp), contentAlignment = Alignment.CenterStart) {
                         if (q.isEmpty()) Text(tr("Search YouTube"), fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         BasicTextField(
-                            q, { q = it }, Modifier.fillMaxWidth().focusRequester(box).tvField(), singleLine = true,
+                            q, { q = it }, Modifier.fillMaxWidth().focusRequester(box)
+                                .focusProperties { if (firstShown()) down = firstWord }.tvField(), singleLine = true,
                             interactionSource = boxSrc,
                             textStyle = MaterialTheme.typography.headlineSmall.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -121,8 +132,8 @@ fun TvSearch(app: AppState, start: String) {
                     }
                 }
                 if (sugg.isNotEmpty()) TvPinned {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-                        items(sugg) { s -> TvWordPill(s) { go(s) } }
+                    LazyRow(state = words, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                        itemsIndexed(sugg) { i, s -> TvWordPill(s, modifier = if (i == 0) Modifier.focusRequester(firstWord) else Modifier) { go(s) } }
                     }
                 }
                 if (chans.isNotEmpty()) TvPinned {
@@ -135,20 +146,31 @@ fun TvSearch(app: AppState, start: String) {
             }
         },
     )
+    // Fire TV's keyboard lies over the box and the row under it: while typing, the same words in sight at the bottom.
+    // Only to read; the keyboard's Next puts the remote on the row above (#685)
+    if (app.platform.keyboardOnTop && boxOn && sugg.isNotEmpty()) Row(
+        Modifier.align(Alignment.BottomStart).fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+            .clipToBounds().padding(horizontal = 24.dp, vertical = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        for (s in sugg) Text(s, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.clip(Round(22.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 20.dp, vertical = 10.dp))
+    }
+    }
 }
 
 /** a word to pick on a TV page: grey, white when the remote is on it; [strong] is the page's main action, in colour */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TvWordPill(label: String, icon: ImageVector? = null, strong: Boolean = false, shape: androidx.compose.ui.graphics.Shape? = null,
-                        height: Dp = 44.dp, onClick: () -> Unit) {
+                        height: Dp = 44.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val bg = when { focused -> Color.White; strong -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.surfaceVariant }
     val fg = when { focused -> Color.Black; strong -> MaterialTheme.colorScheme.onPrimary; else -> MaterialTheme.colorScheme.onSurface }
     val sh = shape ?: Round(height / 2)
     Row(
-        Modifier.height(height).clip(sh).background(bg)
+        modifier.height(height).clip(sh).background(bg)
             .combinedClickable(src, indication = null, onClick = onClick).padding(horizontal = if (icon != null) 22.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -92,6 +92,21 @@ compose.desktop {
             macOS {
                 bundleID = "io.github.biolend83.tubehaus"
                 appCategory = "public.app-category.video"
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>io.github.biolend83.tubehaus</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>tubehaus</string>
+                                </array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
                 // macOS wants the first number above 0: 0.3.3 becomes 1.3.3 inside the bundle only (files keep 0.3.3)
                 packageVersion = "1." + appVersion.substringAfter('.')
                 project.layout.projectDirectory.file("icon.icns").asFile.takeIf { it.exists() }?.let { iconFile.set(it) }

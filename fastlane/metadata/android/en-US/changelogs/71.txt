@@ -1,0 +1,6 @@
+- Videos cut off by a dropped connection go on from where they stopped
+- Live streams start sooner and play closer to live
+- Locked phone: the next video starts at once
+- Tablets held sideways: the details are under the video
+- A cast button on the Now playing screen
+- Many fixes

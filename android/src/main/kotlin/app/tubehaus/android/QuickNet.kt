@@ -7,10 +7,8 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
-import androidx.media3.datasource.cronet.CronetDataSource
 import app.tubehaus.engine.Ahead
 import app.tubehaus.engine.Onesie
-import org.chromium.net.CronetEngine
 import java.io.IOException
 import java.util.concurrent.Executors
 
@@ -18,7 +16,7 @@ import java.util.concurrent.Executors
  * The video's bytes over Chrome's own network stack (Cronet: QUIC / HTTP/3, as YouTube's servers prefer), which starts
  * and seeks faster than OkHttp on most networks. Only YouTube's video servers go this way: everything that needs the
  * app's OkHttp (the TubeHaus server's login and certificates, captions cleaned on the way, the fast-start bytes kept in
- * memory by [Onesie] and [Ahead]) stays on it. A network where QUIC stalls or fails gets OkHttp for a while.
+ * memory by [Onesie] and [Ahead]) stays on it, and the F-Droid edition has no Cronet ([Edition]). A network where QUIC stalls or fails gets OkHttp for a while.
  */
 @UnstableApi
 object QuickNet {
@@ -28,17 +26,16 @@ object QuickNet {
     @Volatile private var restUntil = 0L
     private const val REST_MS = 2 * 60_000L
 
-    @Volatile private var engine: CronetEngine? = null
+    /** makes a connection over Cronet; null: there is none */
+    @Volatile private var engine: (() -> DataSource)? = null
     @Volatile private var tried = false
     private val exec by lazy { Executors.newFixedThreadPool(4) { r -> Thread(r, "quicknet").apply { isDaemon = true } } }
 
-    private fun engine(ctx: Context): CronetEngine? {
+    private fun engine(ctx: Context): (() -> DataSource)? {
         if (tried) return engine
         synchronized(this) {
             if (!tried) {
-                engine = runCatching {
-                    CronetEngine.Builder(ctx.applicationContext).enableQuic(true).enableHttp2(true).enableBrotli(true).build()
-                }.getOrNull()
+                engine = runCatching { Edition.quic(ctx, exec) }.getOrNull()
                 tried = true
             }
         }
@@ -60,9 +57,7 @@ object QuickNet {
 
     /** OkHttp's factory, with YouTube's video servers reached through Cronet when it is there */
     fun factory(ctx: Context, ok: DataSource.Factory): DataSource.Factory = DataSource.Factory {
-        Routed(ok.createDataSource()) {
-            engine(ctx)?.let { e -> CronetDataSource.Factory(e, exec).setConnectionTimeoutMs(8_000).setReadTimeoutMs(15_000).createDataSource() }
-        }
+        Routed(ok.createDataSource()) { engine(ctx)?.invoke() }
     }
 
     private class Routed(private val ok: DataSource, makeQuick: () -> DataSource?) : DataSource {

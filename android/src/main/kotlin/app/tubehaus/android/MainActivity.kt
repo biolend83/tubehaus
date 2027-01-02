@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
         state.scope.launch {
             val r = runCatching { YouTube.resolve(url) }.getOrNull() ?: return@launch
             when (r.first) {
-                "video" -> state.watch(Video(r.second, ""))
+                "video" -> state.watch(Video(r.second, ""), startSec = app.tubehaus.ui.linkTime(url))
                 "playlist" -> state.go(Screen.Playlist(r.second))
                 "channel" -> state.go(Screen.Channel(r.second))
             }

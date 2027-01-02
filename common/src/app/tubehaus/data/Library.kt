@@ -145,7 +145,7 @@ data class Settings(
     val timeLeft: Boolean = false,
     /** channels whose sponsors and other marked parts are not skipped by themselves */
     val sponsorKeep: List<String> = emptyList(),
-    /** songs from the Music tab stay out of the watch history and of what Home learns */
+    /** songs from the Music tab stay out of the watch history, the liked videos and what Home learns (rec/Recommend.kt Songs) */
     val musicApart: Boolean = false,
     /** Voice-over: the captions read aloud in this language ("" the app's), and how fast */
     val voiceLang: String = "",
@@ -305,6 +305,9 @@ data class Settings(
     val serverPlayback: Boolean = true,
     /** the server is a public instance (tube.haus): its account only lets videos through, the library stays here */
     val serverPublic: Boolean = false,
+    /** the name and picture its owner gave the server (HT_NAME, HT_LOGO): shown in place of TubeHaus' own, as on its website */
+    val serverName: String = "",
+    val serverLogo: String = "",
     /** the connected server's account: "Personal recommendations" (home) and "Learn from what I watch" (learn), as it last said (data/RecSync) */
     val recHome: Boolean = false,
     val recLearn: Boolean = true,
@@ -379,6 +382,9 @@ data class Settings(
     val tvMode: Int = 0,
     /** dark theme: the video's colours glow softly around it, as on YouTube */
     val ambient: Boolean = true,
+    /** the same on a computer, where it is off until it's switched on: the glow is one more thing to draw for every
+     *  frame, and older ones are busy enough with the video (#742) */
+    val ambientPc: Boolean = false,
     /** the video playing, in the list box beside the video: a plain highlight instead of the neon frame */
     val noNeon: Boolean = false,
     /** Android: video bytes over Chrome's network stack (Cronet, QUIC) instead of OkHttp; off = OkHttp only */

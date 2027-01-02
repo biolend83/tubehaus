@@ -1,4 +1,5 @@
 yt-dlp's EJS solver (https://github.com/yt-dlp/ejs), release 0.9.0, Unlicense (meriyah: ISC, astring: MIT, bundled).
+Its source is in lite/src; `npm ci && node build.mjs` in lite/ makes both .min.js files, byte for byte as released, with our lines around.
 It reads YouTube's player script and answers its `n` and signature challenges; the Android app runs it in a
 hidden WebView (Cipher.kt / WebSolver.kt) for the videos only the TV client serves (made for kids, some labels).
 
