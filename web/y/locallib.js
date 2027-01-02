@@ -89,7 +89,7 @@ export function libPost(path, b) {
     d.pos[vid] = [Math.floor(+b.t || 0), Math.floor(+b.len || 0), t];
     trimPos(d);
     const m = b.meta ? meta(b.meta) : null, old = d.hist.find((h) => h.id === vid);
-    if (m || old) d.hist = [{ ...(old || {}), ...(m || {}), at: t, id: vid }, ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
+    if (m || old) d.hist = [mergeHistoryMeta(old, m, vid, t), ...d.hist.filter((x) => x.id !== vid)].slice(0, 3000);
   } else if (path === "sub") {
     const cid = String(b.id || "");
     if (!UCID.test(cid)) fail(400, "bad channel");
@@ -197,14 +197,17 @@ export function libMerge(p) {
   // as on the server: a video once per playlist (#499); a playlist already here, or one with the same name (#497),
   // gets the videos it didn't have; anything else is a new playlist
   const uniq = (items) => { const seen = new Set(); return items.filter((x) => !seen.has(x.id) && seen.add(x.id)); };
-  const byTitle = {};
-  for (const [k, have] of Object.entries(d.playlists)) byTitle[have.title || "Imported"] ??= k;
+  const byTitle = new Map();
+  for (const [k, have] of Object.entries(d.playlists)) {
+    const t0 = have.title || "Imported";
+    if (!byTitle.has(t0)) byTitle.set(t0, k);
+  }
   for (const pl of p.playlists || []) {
     const items = uniq(pl.items || []);
     if (!items.length) continue;
     const title = pl.title || "Imported";
     const pid = PLID.test(pl.id || "") ? pl.id : null;
-    const into = pid && Object.hasOwn(d.playlists, pid) ? pid : byTitle[title];
+    const into = pid && Object.hasOwn(d.playlists, pid) ? pid : byTitle.get(title);
     if (into) {
       const have = d.playlists[into], ids = new Set(have.items.map((x) => x.id));
       const add = items.filter((x) => !ids.has(x.id));
@@ -213,7 +216,7 @@ export function libMerge(p) {
     }
     const id = pid || "HP" + [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
     d.playlists[id] = { title, items: items.slice(0, 5000), updated: t };
-    byTitle[title] ??= id;
+    if (!byTitle.has(title)) byTitle.set(title, id);
     n.playlists++;
   }
   save(d);

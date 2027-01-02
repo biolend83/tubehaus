@@ -283,4 +283,32 @@ assert.equal(libMerge(plBackup).playlists, 3);
 assert.equal(libMerge(plBackup).playlists, 0);
 assert.equal(Object.keys(libAll().playlists).length, plBefore + 3);
 
+// 13) Prototype-property playlist titles merge cleanly without hitting Object.prototype
+const protoBackup = { format: "tubehaus-backup", playlists: [
+  { title: "toString", items: [{ id: VID_A }] },
+  { title: "constructor", items: [{ id: VID_B }] },
+  { title: "valueOf", items: [{ id: VID_WL }] },
+  { title: "__proto__", items: [{ id: VID_LIKE }] },
+  { title: "toString", items: [{ id: VID_A }, { id: VID_B }] },
+] };
+const protoBefore = Object.keys(libAll().playlists).length;
+assert.equal(libMerge(protoBackup).playlists, 4);
+assert.equal(libMerge(protoBackup).playlists, 0);
+assert.equal(Object.keys(libAll().playlists).length, protoBefore + 4);
+const toStringPl = Object.values(libAll().playlists).find((p) => p.title === "toString");
+assert.deepEqual(toStringPl.items.map((x) => x.id), [VID_A, VID_B]);
+
+// 14) Saving progress with partial metadata keeps existing history fields
+const VID_META = "eeeeeeeeeee";
+libPost("pos", { id: VID_META, t: 30, len: 600, meta: { id: VID_META, title: "Full Title", author: "Full Author", authorId: CH, len: 600, published: 1234, views: 5678, live: true } });
+libPost("pos", { id: VID_META, t: 90, len: 600, meta: { id: VID_META, title: "", author: "", authorId: "", len: 0, published: 0, views: 0 } });
+const keptHist = libQuery("hist", new URLSearchParams("")).items.find((x) => x.id === VID_META);
+assert.equal(keptHist.title, "Full Title");
+assert.equal(keptHist.author, "Full Author");
+assert.equal(keptHist.authorId, CH);
+assert.equal(keptHist.len, 600);
+assert.equal(keptHist.published, 1234);
+assert.equal(keptHist.views, 5678);
+assert.equal(keptHist.live, true);
+
 console.log("watched state: ok");
