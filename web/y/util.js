@@ -452,7 +452,8 @@ export function safeHtml(html) {
         for (const a of [...c.attributes]) if (!(tag === "a" && a.name === "href")) c.removeAttribute(a.name);
         if (tag === "a") {
           let h = c.getAttribute("href") || "";
-          h = h.replace(/^https?:\/\/(www\.|m\.)?youtube\.com(?=\/)/, "").replace(/^https?:\/\/youtu\.be\/([\w-]{11})\??/, "/watch?v=$1&");
+          h = h.replace(/^https?:\/\/(www\.|m\.)?youtube\.com(?=\/)/i, "")
+            .replace(/^https?:\/\/youtu\.be\/([\w-]{11})(?:\?([^#]*))?(#.*)?$/i, (_, id, q, hash) => `/watch?v=${id}${q ? "&" + q : ""}${hash || ""}`);
           h = safeHref(h);
           c.setAttribute("href", h);
           if (/^https?:/.test(h)) { c.setAttribute("target", "_blank"); c.setAttribute("rel", "noopener noreferrer"); }
@@ -467,7 +468,22 @@ export function safeHtml(html) {
 }
 export function linkify(text) {
   return esc(text)
-    .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
+    .replace(/https?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s<])+/g, (u) => {
+      let tail = "";
+      while (u.length) {
+        const ch = u[u.length - 1];
+        if (ch === ")") {
+          const open = (u.match(/\(/g) || []).length;
+          const close = (u.match(/\)/g) || []).length;
+          if (close > open) { tail = ch + tail; u = u.slice(0, -1); continue; }
+          break;
+        }
+        if (ch === ";" && /&amp;$/.test(u)) break;
+        if (/[.,;:!?]/.test(ch)) { tail = ch + tail; u = u.slice(0, -1); continue; }
+        break;
+      }
+      return `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${tail}`;
+    })
     .replace(/(^|\s)((?:\d{1,2}:)?\d{1,2}:\d{2})(?=\s|$)/g, (m, s, t) => `${s}<a href="#" data-seek="${parseT(t)}">${t}</a>`)
     .replace(/(^|\s)#([\p{L}\p{N}_]+)/gu, (m, s, tag) => `${s}<a href="/hashtag/${encodeURIComponent(tag)}" data-nav dir="auto">#${tag}</a>`)
     .replace(/\n/g, "<br>");

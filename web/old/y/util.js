@@ -502,7 +502,7 @@ function safeHtml(html) {
         for (const a of [...c.attributes]) if (!(tag === "a" && a.name === "href")) c.removeAttribute(a.name);
         if (tag === "a") {
           let h = c.getAttribute("href") || "";
-          h = h.replace(/^https?:\/\/(www\.|m\.)?youtube\.com(?=\/)/, "").replace(/^https?:\/\/youtu\.be\/([\w-]{11})\??/, "/watch?v=$1&");
+          h = h.replace(/^https?:\/\/(www\.|m\.)?youtube\.com(?=\/)/i, "").replace(/^https?:\/\/youtu\.be\/([\w-]{11})(?:\?([^#]*))?(#.*)?$/i, (_, id, q, hash) => `/watch?v=${id}${q ? "&" + q : ""}${hash || ""}`);
           h = safeHref(h);
           c.setAttribute("href", h);
           if (/^https?:/.test(h)) {
@@ -518,7 +518,30 @@ function safeHtml(html) {
   return doc.body.firstChild.innerHTML;
 }
 function linkify(text) {
-  return esc(text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`).replace(/(^|\s)((?:\d{1,2}:)?\d{1,2}:\d{2})(?=\s|$)/g, (m, s, t) => `${s}<a href="#" data-seek="${parseT(t)}">${t}</a>`).replace(/(^|\s)#([\p{L}\p{N}_]+)/gu, (m, s, tag) => `${s}<a href="/hashtag/${encodeURIComponent(tag)}" data-nav dir="auto">#${tag}</a>`).replace(/\n/g, "<br>");
+  return esc(text).replace(/https?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s<])+/g, (u) => {
+    let tail = "";
+    while (u.length) {
+      const ch = u[u.length - 1];
+      if (ch === ")") {
+        const open = (u.match(/\(/g) || []).length;
+        const close = (u.match(/\)/g) || []).length;
+        if (close > open) {
+          tail = ch + tail;
+          u = u.slice(0, -1);
+          continue;
+        }
+        break;
+      }
+      if (ch === ";" && /&amp;$/.test(u)) break;
+      if (/[.,;:!?]/.test(ch)) {
+        tail = ch + tail;
+        u = u.slice(0, -1);
+        continue;
+      }
+      break;
+    }
+    return `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>${tail}`;
+  }).replace(/(^|\s)((?:\d{1,2}:)?\d{1,2}:\d{2})(?=\s|$)/g, (m, s, t) => `${s}<a href="#" data-seek="${parseT(t)}">${t}</a>`).replace(/(^|\s)#([\p{L}\p{N}_]+)/gu, (m, s, tag) => `${s}<a href="/hashtag/${encodeURIComponent(tag)}" data-nav dir="auto">#${tag}</a>`).replace(/\n/g, "<br>");
 }
 const P = {
   menu: "M160-240q-17 0-28.5-11.5T120-280q0-17 11.5-28.5T160-320h640q17 0 28.5 11.5T840-280q0 17-11.5 28.5T800-240H160Zm0-200q-17 0-28.5-11.5T120-480q0-17 11.5-28.5T160-520h640q17 0 28.5 11.5T840-480q0 17-11.5 28.5T800-440H160Zm0-200q-17 0-28.5-11.5T120-680q0-17 11.5-28.5T160-720h640q17 0 28.5 11.5T840-680q0 17-11.5 28.5T800-640H160Z",
