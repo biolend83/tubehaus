@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const src = readFileSync(new URL("../web/y/pages.js", import.meta.url), "utf8");
 const dir = mkdtempSync(join(tmpdir(), "mixseed-"));
@@ -18,7 +19,8 @@ try {
     writeFileSync(join(dir, mod), names.split(",").map((n) => n.trim()).filter(Boolean)
       .map((n) => `export const ${n} = ${known[n] || "() => {}"};`).join("\n"));
   writeFileSync(join(dir, "pages.js"), src);
-  const { loadPlaylist } = await import(join(dir, "pages.js"));
+  const pages = pathToFileURL(join(dir, "pages.js")).href;
+  const { loadPlaylist } = await import(pages);
   const seedOf = async (id, seed) => { await loadPlaylist(id, seed); return new URL(asked.at(-1), "http://x").searchParams.get("seed"); };
 
   const mix = "RDGMEMQ1dJ7wXfLlqCjwV0xfSNbA";
@@ -26,7 +28,7 @@ try {
   assert.equal(await seedOf(mix, ""), "S1aaaaaaaaa");              // its later videos (&index=): the same mix
   assert.equal(await seedOf(mix, "S2bbbbbbbbb"), "S2bbbbbbbbb");   // the same mix opened again under video B starts at B
   assert.equal(await seedOf(mix, ""), "S2bbbbbbbbb");              // and goes on from there
-  const again = await import(join(dir, "pages.js") + "?reload");      // the page loaded again (same tab)
+  const again = await import(pages + "?reload");      // the page loaded again (same tab)
   await again.loadPlaylist(mix, "");
   assert.equal(new URL(asked.at(-1), "http://x").searchParams.get("seed"), "S2bbbbbbbbb");   // still the same mix
   assert.equal(await seedOf("RDEMENjbpvgLdYbcoTJt9iqLKg", ""), null);   // never opened with a seed: the server's fallback
